@@ -25,3 +25,82 @@ subscriptions:
     stage: A
     diff_threshold_pct: 15
   keyword_recall_mode: or
+  intent_profiles:
+    - tag: uav-vision
+      description: 请帮我检索无人机导航的最新进展，使用视觉信息，规划/强化学习类方法
+      enabled: true
+      paper_sources:
+        - arxiv
+        - biorxiv
+      keywords:
+        - keyword: visual navigation
+          keyword_cn: 视觉导航
+          query: vision-based navigation for aerial robots using camera imagery
+        - keyword: reinforcement learning navigation
+          keyword_cn: 强化学习导航
+          query: reinforcement learning methods for autonomous UAV navigation
+        - keyword: visual perception
+          keyword_cn: 视觉感知
+          query: visual perception and scene understanding for UAV autonomous navigation
+        - keyword: obstacle avoidance
+          keyword_cn: 避障
+          query: vision-based obstacle avoidance for UAV navigation
+        - keyword: end-to-end navigation
+          keyword_cn: 端到端导航
+          query: end-to-end policy learning for visual UAV navigation
+        - keyword: autonomous drone navigation
+          keyword_cn: 自主无人机导航
+          query: autonomous drone navigation with visual sensing and planning
+      intent_queries:
+        - query: >-
+            Recent advances in UAV navigation that use visual information and reinforcement learning for autonomous
+            flight
+          query_cn: 利用视觉信息和强化学习实现自主飞行的无人机导航最新进展
+          enabled: true
+          source: manual
+          note: ''
+        - query: >-
+            Vision based planning and reinforcement learning methods for unmanned aerial vehicle navigation in unknown
+            environments
+          query_cn: 未知环境中基于视觉的无人机导航规划与强化学习方法
+          enabled: true
+          source: manual
+          note: ''
+        - query: Deep reinforcement learning and learning based motion planning approaches for visual drone navigation
+          query_cn: 面向视觉无人机导航的深度强化学习与基于学习的运动规划方法
+          enabled: true
+          source: manual
+          note: ''
+        - query: Sim to real visual navigation policies and obstacle avoidance for autonomous aerial robots
+          query_cn: 自主空中机器人的仿真到现实视觉导航策略与避障
+          enabled: true
+          source: manual
+          note: ''
+      updated_at: '2026-12-04T02:38:45.794Z'
+source_backends:
+  arxiv:
+    papers_table: arxiv_papers
+    use_vector_rpc: true
+    vector_rpc: match_arxiv_papers
+    vector_rpc_exact: match_arxiv_papers_exact
+    use_bm25_rpc: true
+    bm25_rpc: match_arxiv_papers_bm25
+    sync_table: arxiv_sync_status
+    sync_success_value: success
+    schema: public
+    kind: supabase
+    enabled: true
+    url: https://lyucdwgefyfbmaiopjbk.supabase.co
+    anon_key: sb_publishable_lX-oi64Uxyd7SIVv3_w2Uw_MTOojeKq
+  biorxiv:
+    papers_table: biorxiv_papers
+    use_vector_rpc: true
+    vector_rpc: match_biorxiv_papers_exact
+    vector_rpc_exact: match_biorxiv_papers_exact
+    use_bm25_rpc: true
+    bm25_rpc: match_biorxiv_papers_bm25
+    schema: public
+    kind: supabase
+    enabled: true
+    url: https://lyucdwgefyfbmaiopjbk.supabase.co
+    anon_key: sb_publishable_lX-oi64Uxyd7SIVv3_w2Uw_MTOojeKq
