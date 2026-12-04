@@ -1,0 +1,1151 @@
+Towards Autonomous UAV Visual Object Search in City Space:
+Benchmark and Agentic Methodology
+Yatai Ji1, 3, Zhengqiu Zhu*1, 3, Yong Zhao1, 3, Beidan Liu1, 3, Chen Gao2, Yihao Zhao2, Sihang
+Qiu1, 3, Yue Hu*1, 3, Quanjun Yin1, 3
+1State Key Laboratory of Digital Intelligent Modeling and Simulation, National University of Defense Technology
+2BNRist, Tsinghua University
+3College of Systems Engineering, National University of Defense Technology
+{jiyatai 1209, zhuzhengqiu12, zhaoyong15, liubangdan, huyue11}@nudt.edu.cn, {chgao96,
+yh-zhao21}@mails.tsinghua.edu.cn, sihangq@acm.org, yinquanjun@nudt.edu.cn
+Abstract
+Aerial Visual Object Search (AVOS) tasks in urban en-
+vironments require Unmanned Aerial Vehicles (UAVs) to
+autonomously search for and identify target objects based
+on visual inputs without external guidance. Existing ap-
+proaches struggle in complex urban environments due to re-
+dundant semantic processing, similar object ambiguity, and
+the exploration-exploitation dilemma. To advance research
+and support the AVOS task, we introduce CityAVOS, the
+first benchmark dataset for autonomous search of static ur-
+ban objects. It features 2,420 tasks of varying difficulty across
+six object categories, designed to rigorously evaluate UAV
+search strategies. To solve the AVOS task, we also propose
+PRPSearcher (Perception-Reasoning-Planning Searcher),
+a novel agentic method powered by multi-modal large lan-
+guage models (MLLMs) that enables a UAV agent to rea-
+son like humans on visual cues when searching for objects.
+Specifically, PRPSearcher constructs three specialized 3D
+maps: an object-centric dynamic semantic map enhancing
+spatial perception, a cognitive map based on semantic “at-
+traction” values for target reasoning, and an uncertainty map
+for balanced exploration-exploitation search. Moreover, we
+propose a denoising mechanism to mitigate interference from
+similar objects and design an “Inspiration Promote Thought”
+prompting mechanism for adaptive action planning. Experi-
+mental results on CityAVOS demonstrate that PRPSearcher
+surpasses existing baselines in both success rate and search
+efficiency (on average: +37.69% SR, +28.96% SPL, -30.69%
+MSS, and -46.40% NE). Our work paves the way for future
+advances in embodied visual target search.
+Code — https://github.com/jiyatai/CityAVOS
+1
+Introduction
+Unmanned Aerial Vehicles (UAVs) have found extensive
+applications in object search missions within city envi-
+ronments. Notable use cases encompass last-mile delivery
+in logistics systems
+(She and Ouyang 2021) and rescue
+search operations in emergency response scenarios (Zhao
+et al. 2019). Traditional solutions for UAV-based object
+*Corresponding author.
+Copyright © 2026, Association for the Advancement of Artificial
+Intelligence (www.aaai.org). All rights reserved.
+AVOS Task: the 
+UAV is searching 
+for visual objects 
+in the city. 
+Object: a 
+store named 
+“Cheesspod”
+Related objects: 
+Cheesspod. 
+Sign. Building. 
+Wall Lamp. 
+Perception
+Uncertainty 
+0.86
+Uncertainty 
+0.65
+Observation
+Planning with 
+Exploration Advice
+Go Forward
+Go Right
+F,Up,Down,Left,Right
+0.59,0.61,0.63,0.52,0.51
+Semantic Map
+Cognitive Map
+Planning with 
+Exploit-Advice
+MLLM
+Reasoning
+Go Left
+Attraction: 0.95
+Denoising
+Go Right
+MLLM
+Stop
+Figure 1. An illustration case of a UAV performing the
+AVOS task in an unfamiliar urban environment. In the search
+process, the UAV agent perceives the surrounding urban en-
+vironment and reasons about the potential locations of the
+target object. In steps 1 and 2, the agent plans exploratory
+actions to probe the unknown space with the highest uncer-
+tainty. In steps 3 and 4, the agent plans exploitative actions
+to search in the area with the highest attractions. The agent’s
+adaptive switching between exploration and exploitation is
+governed by the IPT mechanism. Finally, in step 5, the agent
+finds the target object and stops.
+search typically leverage metaheuristics or deep reinforce-
+ment learning methods to improve search efficiency through
+optimized flight path planning (Xing et al. 2022; Hou et al.
+2023). However, the potential of dynamic visual observa-
+tions of UAVs is often overlooked in these traditional meth-
+ods. Recent advancements in embodied intelligence have
+enabled UAV-based agents driven by Multi-modal Large
+Language Models (MLLMs) to exhibit human-like profi-
+ciency in visual understanding, cognitive reasoning, and ac-
+tion decision-making (Liu et al. 2024; Huang et al. 2025).
+Consequently, the traditional object search task is transition-
+ing towards Aerial Visual Object Search (AVOS) tasks, in
+which UAVs are expected to autonomously find visual ob-
+jects (initial input: the images and text descriptions of the
+The Fortieth AAAI Conference on Artificial Intelligence (AAAI-26)
+18342
+
+
+target object are provided) in unfamiliar urban settings based
+on dynamic visual inputs without any navigational assis-
+tance or external instructions.
+The AVOS task shares a similar task formulation (but dif-
+ferent) from the indoor Image Goal Navigation (ImageNav)
+task. In the ImageNav domain, modular approaches (Al-
+Halah, Ramakrishnan, and Grauman 2022) often construct
+semantic maps to retrieve semantic information related to
+the image goal from memory, subsequently navigating step-
+by-step to the goal location (Mezghan et al. 2022). In indoor
+environments, agents can typically infer the goal location
+through world knowledge and navigate to it by analyzing
+the relationship between the image goal and its surround-
+ings (Li et al. 2025). However, in urban environments, ex-
+tensive spaces contain abundant semantic information and
+similar objects. Successfully locating the image goal in such
+scenarios requires the agent not only to infer potential target
+locations from visual cues but also to possess efficient spa-
+tial exploration capabilities, which represents the primary
+difference between the AVOS task and the ImageNav task.
+In addition, since image goals in outdoor environments of-
+ten contain multiple semantic objects, a text description is
+added to each AVOS task to specify which particular object
+in the image is the target.
+This paper investigates the AVOS task in city spaces, fac-
+ing three unique challenges compared with previous studies:
+1) Complex and rich semantics of objects pose chal-
+lenges to spatially-aware environmental representations:
+Existing approaches primarily rely on point clouds or se-
+mantic grid maps for spatial awareness, but they often fall
+short in computational efficiency and mapping accuracy due
+to the redundant semantic information in complex urban en-
+vironments. Therefore, a critical need exists for novel se-
+mantic mapping methods designed for urban contexts that
+are both computationally efficient and accurate.
+2) Visual resemblance among objects poses challenges
+to target reasoning and identification: Urban scenes often
+feature multiple similar objects, such as shops, billboards,
+and cars, which are hard to distinguish remotely. Accurate
+identification typically requires closer observation. There-
+fore, a key challenge lies in mitigating interference from
+these visually analogous yet incorrect targets during the tar-
+get reasoning.
+3) Vast urban space and complex spatial structures
+pose challenges to action planning: In large, complex ur-
+ban settings, building, tree, and other occlusions can create
+visual blind spots in agent-constructed semantic maps. This
+leads to a difficult trade-off: searching only for semantic tar-
+gets ignores unexplored areas, while exploring broadly is of-
+ten inefficient. Thus, balancing this exploration-exploitation
+dilemma in action planning is a challenge.
+As an initial step, we develop a benchmark dataset,
+CityAVOS, to evaluate a UAV agent’s performance on
+AVOS tasks. We summarize the differences between this
+dataset and other benchmark datasets in Appendix. The
+CityAVOS dataset categorizes six common target types and
+defines two levels of search difficulty. The targets are de-
+scribed by both images and text, within complex scenes fea-
+turing intricate semantic information and spatial structures.
+Notably, a UAV agent receives no guiding instructions, re-
+quiring itself to perform a zero-shot autonomous search.
+To address AVOS tasks, we introduce PRPSearcher
+(Perception-Reasoning-Planning UAV Searcher), a novel
+agentic method powered by MLLMs, designed to follow the
+three-stage process that humans typically employ when per-
+forming search tasks, as illustrated in Fig. 1. In the percep-
+tion phase, PRPSearcher leverages the semantic reasoning
+capabilities of MLLMs to filter out irrelevant semantic el-
+ements during the segmentation process, thereby construct-
+ing an object-centric 3D semantic map. The semantic fil-
+tering and dynamic updating mechanisms enhance the effi-
+ciency and accuracy of semantic map construction. More-
+over, PRPSearcher constructs and updates a 3D uncertainty
+map to record the extent of spatial exploration in the sur-
+rounding environment. In the reasoning phase, a 3D cog-
+nitive map is created based on ‘attraction’ values deducted
+by the MLLM that quantifies the semantic attraction of an
+object to a UAV agent. Moreover, we design a denoising
+mechanism to eliminate the influence of non-target objects.
+In the planning phase, we introduce an Inspiration Promote
+Thought (IPT) prompting mechanism based on the cognitive
+map and the uncertainty map to help the agent strike a bal-
+ance between exploration and exploitation during the action
+decision-making process. Results show that PRPSearcher
+achieves 53.50% of SR and 40.57% of SPL in CityAVOS
+tasks, significantly surpassing the performance of the SOTA
+baselines. In summary, the contributions of this work are as
+follows:
+• To the best of our knowledge, we are the first to intro-
+duce a benchmark dataset for the AVOS task in city space,
+namely CityAVOS.
+• Inspired by human three-tier cognition, we propose an
+MLLM-based agentic method to address the AVOS task.
+It is mainly owing to the construction of three maps — a
+semantic map, a cognitive map, and an uncertainty map
+— to enhance agents’ spatial perception, target reasoning,
+and action planning capabilities.
+• Experimental results demonstrate that our approach out-
+performs existing baselines in tackling the AVOS task.
+However, the performance gap compared to humans high-
+lights opportunities for future research to improve seman-
+tic reasoning and spatial exploration in AVOS tasks.
+2
+Related Work
+2.1
+Image Goal Navigation
+Image-goal navigation tasks require agents to navigate in
+response to a target described by an image (Chaplot et al.
+2020; Li et al. 2025; Qin et al. 2025). Since objects in in-
+door environments are typically correlated with their loca-
+tions, most studies (Mousavian et al. 2019; Al-Halah, Ra-
+makrishnan, and Grauman 2022; Du et al. 2023) train end-
+to-end models using deep reinforcement learning (DRL) to
+translate visual information into agent actions. Although
+these approaches have demonstrated promising results in
+simulators, they still suffer from high computational com-
+plexity and poor generalization capabilities. Modular ap-
+proaches effectively address these issues to some extent.
+18343
+
+
+620
+280
+300
+340
+320
+560
+Building
+Vehicle
+Shop
+Billboard
+Sign
+Facility
+CityAVOS
+Building
+Buildings such 
+as government 
+offices, houses, 
+apartments,
+etc
+Shop
+Shops include 
+bookstores, 
+cafes, 
+convenience 
+stores, etc
+Sign
+Signs include 
+signboards, 
+warning signs, 
+slogans, etc
+Vehicle
+Vehicles in the 
+city includes 
+cars, bicycles, 
+motorcycles,
+etc
+Billboard
+Billboards such 
+as investment 
+billboards, 
+public 
+billboards, etc
+Facility
+Facilities such 
+as bus stops, 
+garbage 
+stations, traffic 
+lights, etc
+1320
+1100
+Density
+Length of Path (m)
+-100
+0.008
+0.000
+500
+Figure 2. Examples of six object categories and dataset statistics of the CityAVOS.
+Kim et al. (Kim et al. 2023) introduced a pretrained semantic
+segmentation model to process visual inputs. UniGoal (Yin
+et al. 2025) proposed a multi-stage exploration strategy, uti-
+lizing graph matching techniques to align navigation targets.
+While Qin et al. (Qin et al. 2025) developed a relational pol-
+icy network to predict agent actions. Moreover, Large Lan-
+guage Models (LLMs) have been widely applied in these
+indoor object navigation methods (Dorbala, Mullen, and
+Manocha 2023; Cai et al. 2024a). For instance, L3MVN (Yu,
+Kasaei, and Cao 2023) used LLMs for commonsense rea-
+soning to improve ImageNav efficiency.
+These studies primarily focus on indoor scenes and can
+hardly be directly applied to AVOS tasks in urban environ-
+ments. However, their semantic mapping and cognitive rea-
+soning approaches offer meaningful insights, which inspire
+us to develop outdoor exploration techniques that mimic hu-
+man cognition, improving agents’ spatial perception, target
+reasoning, and action planning capabilities.
+2.2
+Urban Object Search
+Traditional urban object search methods (Xing et al. 2022;
+Hou et al. 2023) typically rely on optimization algorithms
+like meta-heuristics (Wu et al. 2023) to generate search
+paths. Some other approaches incorporate graph neural net-
+works (Zhang et al. 2025) with DRL (Wu et al. 2019) to ad-
+dress this problem. However, these approaches often lack the
+capability to process or incorporate the initially given im-
+age, linguistic instructions, and on-board visual observations
+effectively. Recent advancements in embodied intelligence
+and LLMs have significantly advanced urban object search
+methodologies. For instance, Doschl et al. (D¨oschl and
+Kiam 2024) proposed Say-REAPEx, an LLM-modulo on-
+line planning framework that prunes target-irrelevant actions
+from the planning process. To enhance LLM interpretabil-
+ity within urban contexts, NEUSIS (Cai et al. 2024b) inte-
+grates neuro-symbolic methods to aid environmental reason-
+ing. Currently, research on AVOS tasks within city spaces
+remains in its nascent stage, but the rapid evolution of urban
+embodied environments and benchmark platforms, such as
+AerialVLN (Liu et al. 2023), OpenUAV (Wang et al. 2024),
+EmbodiedCity (Gao et al. 2024a), has already provided fer-
+tile ground for its growth.
+Nevertheless, there remains a notable absence of a dedi-
+cated AVOS benchmark tailored for urban environments, as
+well as a corresponding effective baseline model. Thus, this
+work contributes a comprehensive benchmark dataset for
+the AVOS task, and an effective MLLM-based agent base-
+line for autonomous visual search in urban environments.
+3
+CityAVOS Dataset
+In this section, we first define the AVOS task. Then, we in-
+troduce the construction process of the CityAVOS dataset
+and perform the dataset statistics.
+3.1
+Task Definition
+In an AVOS task, a UAV agent is required to explore an un-
+seen urban environment and search for a visual object with
+task information G = (I, T), where I represents the visual
+information (image) of the object and T represents the text
+information of the object. At each step t, the agent perceives
+the RGB image Vt and depth image Dt in its current pose
+Pt = [post, orit]. With observations Ot = {Vt, Dt, Pt},
+the agent establishes an estimation of the visual object Et.
+Then, a search policy π(at|G, Et) is employed to generate
+an action at. The agent determines whether to search or lo-
+cate the target based on observations. Finally, the search task
+ends when the agent executes the stop action.
+3.2
+Dataset Construction
+We develop CityAVOS based on EmbodiedCity (Gao et al.
+2024a), a platform built on Unreal Engine 5.3 that features
+high-fidelity simulations of urban streets, buildings, trees,
+vehicles, and pedestrians (Zhao et al. 2025). By integrating
+AirSim (Shah et al. 2018), the platform provides a realistic
+18344
+
+
+environment for evaluating the performance of autonomous
+UAVs in urban settings. Using this environment, we define
+six distinct search scenarios (e.g., streets, neighborhoods,
+parks), with areas ranging from 5,600 to 82,800 square me-
+ters. To adapt these scenarios for the AVOS task, we embed
+specific recognizable objects within the scenes.
+3.3
+Dataset Statistics
+The CityAVOS dataset contains 2,420 AVOS tasks and their
+corresponding trajectories, which consist of objects in the
+following six categories: building, vehicle, shop, billboard,
+sign, and facility. The distribution of these categories of
+tasks is illustrated in the top right corner of Fig. 2. The tasks
+in the dataset are categorized into two levels of difficulty:
+easy and hard. For easy tasks, the agent is required to lo-
+cate a unique object within a small-scale scene. Hard tasks
+require the agent to identify non-unique targets in a large-
+scale scene. The bottom right corner of Fig. 2 illustrates the
+distribution of the corresponding difficulty levels.
+4
+The Agentic Method
+4.1
+Overview
+An overview of the proposed PRPSearcher agent for the
+AVOS task is illustrated in Fig. 3. In the perception phase,
+the UAV agent creates an object-centric 3D dynamic seman-
+tic map of its surroundings by employing an MLLM to rea-
+son about target-related objects and extract corresponding
+semantics. To provide a quantitative measure of the envi-
+ronment’s exploration status at each timestep, PRPSearcher
+also updates a 3D uncertainty map within the UAV’s field of
+view. In the reasoning phase, the UAV agent uses a 3D cog-
+nitive map to estimate the target’s position. The map created
+by an MLLM encodes an “attraction” field that quantifies the
+semantic pull each object exerts on the UAV agent. To ensure
+accuracy, this work designs a denoising mechanism to miti-
+gate the influence of objects unrelated to the target. Finally,
+in the planning phase, we introduce the Inspiration Pro-
+motes Thought prompting mechanism for the UAV agent’s
+action planning. This mechanism inputs target location esti-
+mates into the prompt as “exploitation advice”, guiding the
+agent’s search and target identification. This is balanced by
+selectively adding “exploration advice” from the 3D uncer-
+tainty map, serving as “Inspiration” to encourage exploring
+unknown areas alongside exploiting known ones.
+4.2
+Object-Centric 3D Dynamic Semantic Map
+Construction Based on Spatial Perception
+To represent semantic distribution in urban environments,
+we construct an object-centric 3D dynamic semantic map S
+in a 3D-grid form based on visual observations and the UAV
+pose. For each task n, we employ an MLLM to reason about
+target-related objects based on task information (including
+image In and text description Tn) and obtain relevant se-
+mantic elements:
+En = MLLM(Promptrel, In, Tn),
+(1)
+where Promptrel is the prompt input for an MLLM to gen-
+erate the relevant semantic elements. These elements are in-
+tegrated into the prompt for segmentation, eliminating se-
+mantics unrelated to the target object. The semantic segmen-
+tation process is defined as:
+Rs = Segment(En, V ),
+(2)
+where V is the RGB image from observation, Rs denotes the
+results of semantic segmentation, including masks, boxes,
+and labels of each semantic element. Segment() repre-
+sents the semantic segmentation process by Ground-SAM
+model (Bousselham et al. 2024). Based on the semantic seg-
+mentation results Rs and the depth image D, the world coor-
+dinates corresponding to each semantic element can be ob-
+tained.
+For each grid (i, j, k) in the semantic map S, we count
+all the semantic labels it contains, and select the most fre-
+quently occurring semantic label as the semantic representa-
+tion of that grid:
+S(i, j, k) = arg max
+c∈En
+X
+(u,v)∈pixels in (i,j,k)
+I(L(u, v) = c),
+(3)
+where I(·) is the indicator function, L(u, v) is the semantics
+of the pixel (u, v) stored in the results of semantic segmenta-
+tion Rs, and c is the semantic category. This step is executed
+at each observation of the agent to achieve dynamic updates
+of the semantic map.
+4.3
+Attraction-Driven Target Reasoning
+Based on the semantic map, we represent the agent’s esti-
+mation of the target’s position by constructing a 3D cogni-
+tive map. Additionally, a denoising mechanism is applied
+to eliminate interference from non-target objects during the
+search process.
+3D Cognitive Map. The 3D cognitive map C is a 3D grid
+map that is equal in size to the semantic map S. We employ
+an MLLM to measure how strongly an object’s semantics
+attract the UAV agent, i.e., how relevant the object is to the
+target. For each semantic category c in S, the attraction value
+is computed as:
+A = MLLM(Promptatt, c ∈S).
+(4)
+By calculating the attraction values A(Si,j,k) for each grid
+(i, j, k) in the semantic map, we can assign these values to
+the corresponding grids in the cognitive map:
+Ci,j,k = A(Si,j,k).
+(5)
+Denoising Mechanism. A mirrored cognitive map C′ is
+created to keep track of whether each grid has been recog-
+nized by the UAV agent. The state of each grid in C′ is rep-
+resented as follows:
+• C′(i, j, k) = 1 if the grid (i, j, k) has not been recog-
+nized.
+• C′(i, j, k) = 0 if the grid (i, j, k) has been recognized.
+18345
+
+
+ RGB Image
+Depth 
+Image
+UAV Pose
+Observation
+Action Planning
+Target Reasoning
+Denoising
+Non-
+Target
+Objects
+Spatial Perception
+ 
+Object Info
+Image
+Text
+𝑎𝑡
+Object-Centric 3D
+Dynamic Semantic Map
+MLLM
+Related 
+Semantics
+MLLM
+Object Info
+Action 
+Space
+Exploitation 
+Advice
+Exploration 
+Advice
+Inspiration Promotes Thought
+𝑅eward 
+> 𝜃𝑇
+3D Projection
+Object-Centric 
+Semantic 
+Segmentation
+3D Uncertainty 
+Map
+Attraction 
+Value
+MLLM
+Attraction-driven Object Estimation
+3D Cognitive Map
+Updated by Steps
+Prompt 
+for 
+Action 
+Planning
+Clustering
+A Coffee 
+shop named 
+“CENTRAL 
+ALL-STAR”
+Most Attractive 
+Point
+Most Exploratory 
+Action
+Semantic 
+Objects
+Figure 3. Overview of the agentic method–PRPSearcher.
+When the UAV agent performs an observation action, it
+leverages its current position and viewing angle to determine
+which grid cells in the cognitive map are visible. For each
+visible grid (i, j, k), if it is within the distance defined by the
+step size of the agent, it is updated in the mirrored cognitive
+map C′ as recognized: C′(i, j, k) = 0.
+To enhance the quality of the cognitive map by filtering
+out noise from recognized areas, we apply a denoising pro-
+cess using the mirrored cognitive map, formulated as below:
+Ci,j,k = Ci,j,k · C′(i, j, k).
+(6)
+4.4
+E-E Balanced Action Planning
+To find the target with higher efficiency and success rate, we
+require the UAV agent to achieve an exploration-exploitation
+balance in action planning.
+3D Uncertainty Map. Each cell (i, j, k) of the 3D uncer-
+tainty map is associated with an uncertainty value Ui,j,k ∈
+[0, 1]. At the start of the search, all cells have an uncertainty
+value of 1, indicating complete uncertainty.
+A UAV agent performs an observation at position p =
+(X, Y, Z) and orientation o = (ox, oy, oz). Based on the
+current position and orientation, the set of visible grid cells
+V is computed. For each visible cell (i, j, k) ∈V, we attenu-
+ate its uncertainty Ui,j,k based on distance. The uncertainty
+of different faces of a cell is calculated independently. The
+attenuation function f(d) is defined as:
+f(d) = 1 −e−α·d,
+(7)
+where d =
+p
+(X −xi)2 + (Y −yj)2 + (Z −zk)2 is the
+Euclidean distance from the grid cell (i, j, k) to the agent’s
+position p, α is the attenuation coefficient, controlling the
+rate at which uncertainty decreases with distance. Each time
+the agent performs an observation, the above process is re-
+peated, and the 3D uncertainty map is updated as follows:
+U new
+i,j,k =
+(
+U old
+i,j,k · f(d)
+if (i, j, k) ∈V
+U old
+i,j,k
+otherwise
+.
+(8)
+Exploration Advice. To model the exploration process
+with the 3D uncertainty map, we define a reward function
+that quantifies the reduction in uncertainty achieved by each
+potential action within the agent’s action space. The reward
+Rexploration(a) for an action a is defined as follows.
+Rexploration(a) =
+X
+(i,j,k)∈Va
+ U old
+i,j,k −U new
+i,j,k
+
+,
+(9)
+where U new
+i,j,k is the updated uncertainty for grid cell (i, j, k)
+after executing action a, computed by Formula 8. The action
+that maximizes the reward can be formulated as:
+a∗
+exploration = arg max
+a∈A Reward(a),
+(10)
+where a∗
+exploration is the exploration advice for the agent.
+Exploitation Advice. The 3D cognitive map reflects the
+“attraction” of these semantic elements to the search ob-
+ject. Areas with the highest attraction values are the most
+likely locations for the target object. Let G be the set of high-
+relevance grids, defined as:
+G = {(i, j, k) | Ci,j,k = max(Ci,j,k)}.
+(11)
+By using the DBSCAN clustering method (Schubert et al.
+2017), several clusters C1, C2, . . . , Cn can be identified as
+high-relevance regions. For the largest cluster Cm, the cen-
+ter point pm = (Xm, Ym, Zm) is calculated as the target
+point for the exploitation process. The action a∗
+exploitation
+that navigates to the point pm is the generated exploitation
+advice for the UAV agent.
+IPT-based E-E Balanced Planning. When humans
+search for objects, they typically begin by considering the
+most likely locations of the target and then investigate those
+areas thoroughly. During the process, spontaneous thoughts
+such as “There’s a place I haven’t checked yet” often
+arise—this type of inspiration helps avoid overlooking po-
+tential locations. Such behavior reflects a natural balance be-
+tween exploration and exploitation in human cognition. Mo-
+tivated by this insight, we replicate this cognitive process by
+proposing the IPT prompting mechanism.
+This mechanism integrates exploitation advice as long-
+term guidance into the agent’s action planning prompt to
+continuously guide the agent in finding and identifying
+known objects. In contrast, exploration advice will be se-
+lectively incorporated into the prompt in the form of “In-
+spiration”. To facilitate this, we introduce a threshold θT to
+18346
+
+
+Method
+Easy Tasks
+Hard Tasks
+Total Tasks
+SR↑
+MSS↓SPL↑NE↓
+SR↑
+MSS↓SPL↑
+NE↓
+SR↑
+MSS↓SPL↑
+NE↓
+Human
+85.45 17.40 76.58 20.74 70.61 17.13 64.30
+47.84
+78.68 17.26 70.92
+32.90
+RE
+10.30 49.35
+6.90
+89.00
+5.05
+74.40
+2.47
+182.94
+7.93
+60.97
+4.90
+131.41
+FBE
+13.64 39.47 10.04 97.48
+8.07
+59.57
+6.34
+195.98 11.07 48.62
+8.33
+142.33
+L3MVN
+26.82 34.51 21.54 87.89
+7.13
+59.90
+4.02
+187.06 17.87 46.05 13.57 132.90
+WMNav
+20.62 38.54 18.05 75.06
+7.75
+72.45
+5.10
+146.07 14.82 54.02 12.20 106.99
+STMR
+32.68 34.25 23.86 66.07 20.96 57.24 13.23 121.09 27.35 44.70 19.03
+91.33
+PRPSearcher w/o exploitation 16.36 38.87 13.25 95.25
+3.28
+60.32
+2.20
+143.09 10.41 48.63
+8.23
+116.57
+PRPSearcher w/o exploration 60.47 30.22 47.89 50.19 35.82 45.94 28.73 116.65 49.19 37.37 39.06
+80.16
+PRPSearcher
+66.32 28.85 49.82 43.62 38.31 42.89 29.76
+90.67
+53.50 35.26 40.57
+64.86
+Table 1. Performance comparisons with SOTA baselines on CityAVOS benchmark.
+Method
+Total
+SR↑
+MSS↓
+SPL↑
+NE↓
+free-prompt
+50.52
+37.89
+38.11
+84.03
+human-design
+38.46
+41.41
+30.27
+105.68
+object-centric
+53.50
+35.26
+40.57
+64.86
+Table 2. Ablation study of the object-centred 3D dynamic
+semantic map for PRPSearcher.
+assess whether the benefits of exploration actions are signifi-
+cant enough. When the benefits exceed this threshold, explo-
+ration advice will be added to the planning prompt to remind
+the agent to shift its focus toward exploring unknown spaces.
+Promptplan = Adviceexploit
++ (Reward(a∗) > θT ) · Adviceexplore
+, (12)
+where I() is the Boolean function, I(Reward(a∗)
+>
+θT ) = 1 when Reward(a∗) > θT is true, otherwise
+I(Reward(a∗) > θT ) = 0.
+5
+Experiments
+5.1
+Experiment Setup
+Evaluation Metrics. We adopt four standard metrics to
+measure the performance, i.e., Success Rate (SR), Success
+Rate Weighted by Inverse Path Length (SPL) (Wu et al.
+2024), Mean Search Steps (MSS) (Zhao et al. 2022), and
+Navigation Error (NE) (Ramakrishnan et al. 2022; Liu et al.
+2023).
+Implementation Details. For PRPSearcher, the input im-
+age is resized to 640 × 480 for convenient processing. The
+MLLMs leveraged for visual analysis and reasoning during
+the spatial perception, target reasoning, and action planning
+phases is GPT-4o in this work. The dataset used for the ex-
+periment is CityAVOS, and the platform is the Embodied-
+City modified for AVOS. Due to API limitations, 605 tasks
+(25%) are randomly selected from the CityAVOS dataset for
+extensive experiments.
+Baselines. We compare against a diverse range of base-
+line methods, including basic methods such as Random Ex-
+ploration (RE) and Frontier-Based Exploration (FBE), in-
+door image goal navigation methods such as L3MVN (Yu,
+θT
+SR
+MSS
+SPL
+NE
+Nθ
+1
+49.19
+37.37
+39.06
+80.16
+0.00
+0.5
+49.38
+38.44
+38.83
+78.62
+0.00
+0.2
+51.38
+35.30
+39.89
+67.78
+4.37
+0.1
+53.50
+35.26
+40.57
+64.86
+8.62
+0.05
+43.99
+41.71
+32.48
+89.47
+26.09
+0.02
+38.20
+44.59
+30.05
+97.58
+44.59
+0
+38.37
+44.82
+29.90
+95.11
+44.82
+Table 3. Ablation study of the IPT prompting mechanism for
+PRPSearcher.
+Kasaei, and Cao 2023) and WMNav (Nie et al. 2025), and
+the outdoor approach STMR (Gao et al. 2024b). In addition,
+we invite five postgraduates with drone-operating expertise
+to participate in the experiment as the Human Agent.
+5.2
+Comparisons with SOTA Methods
+As shown in Tab. 1, our proposed approach significantly out-
+performs the baseline methods (on average: +37.69% SR,
++28.96% SPL, -30.69% MSS, and -46.40% NE) in total
+tasks, demonstrating the effectiveness of the designed mech-
+anisms and the constructed maps. Some important observa-
+tions can be obtained:
+• Basic Methods. The random exploration method and
+frontier-based exploration methods perform poorly on
+tasks of various difficulties. As both types of methods are
+blind space exploration approaches, their performance re-
+flects that the AVOS tasks cannot be solved through basic
+space exploration patterns.
+• Indoor ImageNav Methods. The L3MVN method has
+increased the success rate (SR) by 13.18% on the sim-
+ple difficulty task set compared to the basic method. The
+WMNav method achieves good performance on hard tasks
+through a curiosity mechanism. These results not only
+highlight the importance of understanding semantics for
+AVOS tasks but also reflect the limitations of indoor meth-
+ods in city environments.
+• Outdoor Methods. STMR facilitates the storage of out-
+door semantic information by constructing a Top-down
+18347
+
+
+map in the air. Meanwhile, it enhances the ability of agent
+action planning based on the CoT reasoning. Therefore,
+the SR in hard tasks can reach 20.96%. This result reflects
+the importance of the reasoning ability of agents in highly
+difficult tasks.
+• Human Agent. Human agents performed best in all task
+classifications. With the increase of task difficulty, the per-
+formance of human agents also decreased slightly, which
+indicates that there are certain challenges for human be-
+ings to successfully complete AVOS tasks.
+Overall, the comparisons with baseline models reveal that
+excluding interference from redundant object information
+during semantic extraction and effectively distinguishing
+target-like objects in urban environments are crucial for im-
+proving search efficiency. Additionally, achieving a higher
+success rate in AVOS tasks depends on striking an optimal
+balance between exploitation and exploration.
+5.3
+Ablation Study
+Effect of the object-centred 3D dynamic semantic map.
+We design two other semantic segmentation prompts: free-
+prompt and human-designed. The former does not provide
+prompts to the semantic segmentation model, allowing the
+model to determine the segmentation targets on its own. The
+latter involves humans actively setting the prompts, with-
+out further adjustments for different tasks. The experimen-
+tal results indicated in Tab. 2 show that the human-designed
+semantic segmentation prompts achieve the worst experi-
+mental results, and the performance of the free-prompt is
+slightly lower than our method. The results demonstrate that
+our proposed object-centric semantic map can reason about
+the most relevant semantics for different task, enabling the
+agent to locate the target object more efficiently.
+Effect of the exploration and exploitation design. We
+validate the effectiveness of our proposed 3D uncertainty
+map and 3D cognitive map by separately ablating explo-
+ration and exploitation suggestions for the agent. The exper-
+imental results are shown in Tab. 1. The PRPSearcher w/o
+exploration method still maintains a high performance, but
+the absence of suggestions for exploring unknown spaces
+results in a decline in both SR and SPL. Conversely, the
+PRPSearcher w/o exploitation method performs poorly,
+yet still outperforms the FBE method.
+Effect of the IPT prompting mechanism. The IPT
+prompt mechanism is designed to balance exploration and
+exploitation during the agent’s action planning. A key pa-
+rameter in this mechanism, denoted as θT , controls the fre-
+quency of exploration advice provided to the agent. We con-
+ducted numerical experiments to evaluate the impact of dif-
+ferent θT values, and the results are summarized in Table
+3. When θT = 0.5 or θT = 1, the number of exploration
+prompts received by the agent drops to zero (Nθ = 0), lead-
+ing to a decline in performance due to the lack of exploratory
+guidance. Conversely, when θT = 0, the agent receives ex-
+ploration advice at every decision step, which overwhelms
+its decision-making process and significantly reduces the
+SR. Results show that θT = 0.1 is the optimal setting in
+balancing the exploration and exploitation.
+ 
+A clothing 
+store called 
+Cheesspod
+Image
+Text
+Object Info
+Related Objects
+ 
+A black car 
+parked next 
+to the wall
+Image
+Text
+Object Info
+MLLMs: Car. Windows. 
+Building. Wall. 
+Related Objects
+Successful Case
+Failed Case
+Attraction Value
+Uncertainty Value
+Pos of Agent
+Direction of Agent
+Move Target
+High Value Area
+MLLMs: “Cheesspod. sign. 
+Trees. Lamp. posts. Stairs. 
+Postbox. Spotlights”
+Figure 4. Two case studies of PRPSearcher.
+5.4
+Case Study
+As shown in Fig. 4, we present a successful case and a
+failed case of PRPSearcher. In the successful case, the agent
+first explores its surroundings based on exploration advice.
+Guided by exploitation suggestions from the 3D cognitive
+map, the agent searches along a row of shops with nearby
+trees under a building. The denoising mechanism helps the
+agent remain focused, ignoring similar but irrelevant shops,
+ultimately locating the target. Crucially, associating trees
+with the target enhances efficiency by directing the search
+toward the correct area.
+In a representative failure case, the target is “A black car
+parked next to the wall.” Sparse visual information results in
+limited semantic cues: “Car, Windows, Building, Wall.” Ini-
+tially, PRPSearcher directs the UAV agent toward buildings.
+However, the search ultimately fails due to step limitations.
+Among evaluated baseline methods, only human agents and
+the FBE method succeed in this scenario. This highlights
+PRPSearcher’s limitations in spatial exploration efficiency
+and the gap between its semantic reasoning and human ca-
+pabilities.
+6
+Conclusion
+In this study, we introduced a Visual Object Search (AVOS)
+task for UAVs in urban environments. We formalized the
+AVOS task and introduced the CityAVOS benchmark. To
+tackle this task, we proposed an agentic method, namely
+PRPSearcher, which mimics human perception, reasoning,
+and planning through specialized semantic, cognitive, and
+uncertainty maps. The experimental results demonstrate
+PRPSearcher’s significant advantages over existing meth-
+ods. This work represents a substantial step towards en-
+abling embodied UAV target search capabilities in complex
+city spaces. In the future, we will attempt to further improve
+PRPSearcher by incorporating collaborative human-agent or
+multi-agent strategies to handle more complex AVOS tasks.
+18348
+
+
+Acknowledgments
+We thank all co-authors and team members for their valuable
+contributions to this project. This work is supported by the
+National Natural Science Foundation of China (72501291,
+62306329, 62173337) and the Natural Science Foundation
+of Hunan Province, China (Grant No. 2023JJ40676).
+References
+Al-Halah, Z.; Ramakrishnan, S. K.; and Grauman, K. 2022.
+Zero experience required: Plug & play modular transfer
+learning for semantic visual navigation. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 17031–17041.
+Bousselham, W.; Petersen, F.; Ferrari, V.; and Kuehne, H.
+2024. Grounding everything: Emerging localization prop-
+erties in vision-language transformers. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 3828–3837.
+Cai, W.; Huang, S.; Cheng, G.; Long, Y.; Gao, P.; Sun, C.;
+and Dong, H. 2024a.
+Bridging zero-shot object naviga-
+tion and foundation models through pixel-guided navigation
+skill. In 2024 IEEE International Conference on Robotics
+and Automation (ICRA), 5228–5234. IEEE.
+Cai, Z.; Cardenas, C. R.; Leo, K.; Zhang, C.; Backman,
+K.; Li, H.; Li, B.; Ghorbanali, M.; Datta, S.; Qu, L.; et al.
+2024b. NEUSIS: A Compositional Neuro-Symbolic Frame-
+work for Autonomous Perception, Reasoning, and Plan-
+ning in Complex UAV Search Missions.
+arXiv preprint
+arXiv:2409.10196.
+Chaplot, D. S.; Salakhutdinov, R.; Gupta, A.; and Gupta, S.
+2020. Neural topological slam for visual navigation. In Pro-
+ceedings of the IEEE/CVF conference on computer vision
+and pattern recognition, 12875–12884.
+Dorbala, V. S.; Mullen, J. F.; and Manocha, D. 2023. Can
+an embodied agent find your “cat-shaped mug”? llm-based
+zero-shot object navigation. IEEE Robotics and Automation
+Letters, 9(5): 4083–4090.
+D¨oschl, B.; and Kiam, J. J. 2024. Say-REAPEx: An LLM-
+Modulo UAV Online Planning Framework for Search and
+Rescue. In 2nd CoRL Workshop on Learning Effective Ab-
+stractions for Planning.
+Du, H.; Li, L.; Huang, Z.; and Yu, X. 2023. Object-goal vi-
+sual navigation via effective exploration of relations among
+historical navigation states. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+2563–2573.
+Gao, C.; Zhao, B.; Zhang, W.; Mao, J.; Zhang, J.; Zheng, Z.;
+Man, F.; Fang, J.; Zhou, Z.; Cui, J.; et al. 2024a. Embodied-
+City: A Benchmark Platform for Embodied Agent in Real-
+world City Environment. arXiv preprint arXiv:2410.09604.
+Gao, Y.; Wang, Z.; Jing, L.; Wang, D.; Li, X.; and Zhao,
+B. 2024b.
+Aerial Vision-and-Language Navigation via
+Semantic-Topo-Metric Representation Guided LLM Rea-
+soning. arXiv preprint arXiv:2410.08500.
+Hou, Y.; Zhao, J.; Zhang, R.; Cheng, X.; and Yang, L. 2023.
+UAV swarm cooperative target search: A multi-agent rein-
+forcement learning approach. IEEE Transactions on Intelli-
+gent Vehicles, 9(1): 568–578.
+Huang, J.; Xu, Y.; Wang, Q.; Wang, Q. C.; Liang, X.;
+Wang, F.; Zhang, Z.; Wei, W.; Zhang, B.; Huang, L.; et al.
+2025. Foundation models and intelligent decision-making:
+Progress, challenges, and perspectives. The Innovation.
+Kim, N.; Kwon, O.; Yoo, H.; Choi, Y.; Park, J.; and Oh,
+S. 2023. Topological semantic graph memory for image-
+goal navigation. In Conference on Robot Learning, 393–
+402. PMLR.
+Li, P.; Wu, K.; Fu, J.; and Zhou, S. 2025. REGNav: Room
+Expert Guided Image-Goal Navigation. In Proceedings of
+the AAAI Conference on Artificial Intelligence, volume 39,
+4860–4868.
+Liu, S.; Zhang, H.; Qi, Y.; Wang, P.; Zhang, Y.; and Wu, Q.
+2023. Aerialvln: Vision-and-language navigation for uavs.
+In Proceedings of the IEEE/CVF International Conference
+on Computer Vision, 15384–15394.
+Liu, Y.; Chen, W.; Bai, Y.; Liang, X.; Li, G.; Gao, W.; and
+Lin, L. 2024. Aligning cyber space with physical world:
+A comprehensive survey on embodied ai.
+arXiv preprint
+arXiv:2407.06886.
+Mezghan, L.; Sukhbaatar, S.; Lavril, T.; Maksymets, O.; Ba-
+tra, D.; Bojanowski, P.; and Alahari, K. 2022.
+Memory-
+augmented reinforcement learning for image-goal naviga-
+tion. In 2022 IEEE/RSJ International Conference on Intelli-
+gent Robots and Systems (IROS), 3316–3323. IEEE.
+Mousavian, A.; Toshev, A.; Fiˇser, M.; Koˇseck´a, J.; Wahid,
+A.; and Davidson, J. 2019. Visual representations for se-
+mantic target driven navigation. In 2019 International Con-
+ference on Robotics and Automation (ICRA), 8846–8852.
+IEEE.
+Nie, D.; Guo, X.; Duan, Y.; Zhang, R.; and Chen, L.
+2025. WMNav: Integrating Vision-Language Models into
+World Models for Object Goal Navigation. arXiv preprint
+arXiv:2503.02247.
+Qin, Z.; Wang, L.; Wang, Y.; Zhou, S.; Hua, G.; and Tang, W.
+2025. RSRNav: Reasoning Spatial Relationship for Image-
+Goal Navigation. arXiv preprint arXiv:2504.17991.
+Ramakrishnan, S. K.; Chaplot, D. S.; Al-Halah, Z.; Malik,
+J.; and Grauman, K. 2022. Poni: Potential functions for ob-
+jectgoal navigation with interaction-free learning. In Pro-
+ceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, 18890–18900.
+Schubert, E.; Sander, J.; Ester, M.; Kriegel, H. P.; and Xu,
+X. 2017. DBSCAN revisited, revisited: why and how you
+should (still) use DBSCAN. ACM Transactions on Database
+Systems (TODS), 42(3): 1–21.
+Shah, S.; Dey, D.; Lovett, C.; and Kapoor, A. 2018. Airsim:
+High-fidelity visual and physical simulation for autonomous
+vehicles. In Field and Service Robotics: Results of the 11th
+International Conference, 621–635. Springer.
+18349
+
+
+She, R.; and Ouyang, Y. 2021. Efficiency of UAV-based last-
+mile delivery under congestion in low-altitude air. Trans-
+portation Research Part C: Emerging Technologies, 122:
+102878.
+Wang, X.; Yang, D.; Wang, Z.; Kwan, H.; Chen, J.; Wu,
+W.; Li, H.; Liao, Y.; and Liu, S. 2024. Towards realistic
+uav vision-language navigation: Platform, benchmark, and
+methodology. arXiv preprint arXiv:2410.07087.
+Wu, C.; Ju, B.; Wu, Y.; Lin, X.; Xiong, N.; Xu, G.; Li, H.;
+and Liang, X. 2019. UAV autonomous target search based
+on deep reinforcement learning in complex disaster scene.
+IEEe Access, 7: 117227–117245.
+Wu, P.; Mu, Y.; Wu, B.; Hou, Y.; Ma, J.; Zhang, S.;
+and Liu, C. 2024.
+Voronav: Voronoi-based zero-shot ob-
+ject navigation with large language model. arXiv preprint
+arXiv:2401.02695.
+Wu, Y.; Nie, M.; Ma, X.; Guo, Y.; and Liu, X. 2023. Co-
+evolutionary algorithm-based multi-unmanned aerial vehi-
+cle cooperative path planning. Drones, 7(10): 606.
+Xing, L.; Fan, X.; Dong, Y.; Xiong, Z.; Xing, L.; Yang, Y.;
+Bai, H.; and Zhou, C. 2022. Multi-UAV cooperative sys-
+tem for search and rescue based on YOLOv5. International
+Journal of Disaster Risk Reduction, 76: 102972.
+Yin, H.; Xu, X.; Zhao, L.; Wang, Z.; Zhou, J.; and Lu, J.
+2025. Unigoal: Towards universal zero-shot goal-oriented
+navigation. In Proceedings of the Computer Vision and Pat-
+tern Recognition Conference, 19057–19066.
+Yu, B.; Kasaei, H.; and Cao, M. 2023. L3mvn: Leveraging
+large language models for visual target navigation. In 2023
+IEEE/RSJ International Conference on Intelligent Robots
+and Systems (IROS), 3554–3560. IEEE.
+Zhang, J.; Li, M.; Xu, Y.; He, H.; Li, Q.; and Wang, T.
+2025. StrucGCN: Structural enhanced graph convolutional
+networks for graph embedding. Information Fusion, 117:
+102893.
+Zhao, N.; Lu, W.; Sheng, M.; Chen, Y.; Tang, J.; Yu, F. R.;
+and Wong, K.-K. 2019. UAV-assisted emergency networks
+in disasters. IEEE Wireless Communications, 26(1): 45–51.
+Zhao, Y.; Chen, B.; Wang, X.; Zhu, Z.; Wang, Y.; Cheng,
+G.; Wang, R.; Wang, R.; He, M.; and Liu, Y. 2022. A deep
+reinforcement learning based searching method for source
+localization. Information Sciences, 588: 67–81.
+Zhao, Y.; Xu, K.; Zhu, Z.; Hu, Y.; Zheng, Z.; Chen, Y.; Ji, Y.;
+Gao, C.; Li, Y.; and Huang, J. 2025. Cityeqa: A hierarchical
+llm agent on embodied question answering benchmark in
+city space. arXiv preprint arXiv:2502.12532.
+18350

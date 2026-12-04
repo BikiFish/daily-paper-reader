@@ -1,0 +1,1197 @@
+AerialVLA: A Vision-Language-Action Model for Aerial Navigation with Online
+Dialogue
+Jinyu Chen1*, Hongyu Li1*, Zongheng Tang1,2, Xiaoduo Li1, Wenjun Wu1, Si Liu1†
+1Beihang University
+2 Hangzhou International Innovation Institute, Beihang University
+Abstract
+Visual Dialogue Navigation (VDN) aims to enable agents to
+reach target locations through dialogue with humans. The in-
+tegration of VDN into Unmanned Aerial Vehicle (UAV) sys-
+tems enhances human-machine interaction by enabling intu-
+itive, hands-free operation, thereby unlocking vast applica-
+tions. However, existing VDN models for UAVs can only
+perform navigation based on dialogue history, lacking proac-
+tive interaction capabilities to correct trajectories. More-
+over, their sequential observation history recording mech-
+anism struggles to accurately localize landmarks observed
+in the historical context, leading to ineffective utilization of
+referential information in new user instructions. To address
+these, we present AerialVLA, an end-to-end UAV naviga-
+tion framework integrating dialogue comprehension, action
+decision-making, and navigational question generation. Aeri-
+alVLA comprises three core components: i) we propose the
+Progress-Driven Navigation-Query Alternation mechanism
+to determine optimal questioning timing through navigation
+progress estimation autonomously. ii) To effectively model
+long-horizon history observation sequences, we develop the
+History Spatial-Temporal Fusion module that extracts dis-
+criminative spatial-temporal representations from historical
+observations. iii) Furthermore, to overcome data scarcity in
+training, we devise the Online Task-Driven Augmentation
+strategy that enhances learning through action-conditioned
+data augmentation. Experimental results demonstrate that
+AerialVLA achieves state-of-the-art navigation performance
+while exhibiting effective dialogue capabilities. Moreover, to
+better evaluate the agent’s proactive dialogue and navigation
+abilities, our evaluation benchmark, named UAV Navigation
+with Online Dialogue (UNOD), incorporates an online dia-
+logue interaction module. The UNOD assesses UAV agents’
+real-time questioning capabilities by leveraging an Air Com-
+mander Large Language Model to simulate human-UAV in-
+teractions during testing.
+1
+Introduction
+The goal of vision-and-language navigation (VLN) (Ander-
+son et al. 2018) is to enable agents to navigate based on
+human language instructions and visual observations au-
+*These authors contributed equally.
+†The corresponding author is Si Liu.
+Copyright © 2026, Association for the Advancement of Artificial
+Intelligence (www.aaai.org). All rights reserved.
+Follow the street, turn right at the 
+crossroads, go straight down the road 
+with buildings on both sides, and stop 
+at the blue rooftop.
+I am at the crossroad. should 
+I go left now?
+Current Obs.
+No, Go back to the previous 
+one and turn left. 
+Previous 
+Crossroad
+Next Goal
+1 
+AerialVLA
+Start
+I’m getting further 
+from the goal.
+S
+crossroad
+Spatial-Temporal Navigation Memroy
+Proactive Questioning 
+𝑡
+𝑡−1
+𝑡−2
+𝑡−3
+Figure 1: AerialVLA is capable of proactively ask questions
+to users during navigation and maintain a spatial-temporal
+Navigation memory.
+tonomously. The inherent ambiguity in linguistic descrip-
+tions often renders single-turn instructions insufficient for
+precisely localizing target positions, analogous to how hu-
+mans typically engage in multi-round dialogues for route
+clarification. This underscores the significance of vision-
+and-dialogue navigation (Thomason et al. 2020) (VDN),
+which has garnered substantial attention in ground-agent
+scenarios. With the growing ubiquity of unmanned aerial
+vehicles (UAVs) in daily applications such as delivery and
+aerial photography, UAV-based VDN (Fan et al. 2023) ex-
+hibits broad application potential across various domains,
+enabling hands-free operation and broader spatial coverage.
+Compared to ground agents, UAVs exhibit distinct charac-
+teristics in action space, navigation scale, and observational
+perspective, presenting novel research challenges.
+However, two critical shortcomings of prior VDN meth-
+ods for UAVs remain unsolved. First, existing models rely
+solely on human-human dialogue history for navigation,
+which limits their ability to query destinations during the
+navigation process actively (Zheng et al. 2024; Fan et al.
+2023). Consequently, the UAV agent cannot detect direc-
+tional errors and proactively seek corrective guidance, nor
+can it refine its navigation trajectory through online inter-
+active dialogue incrementally. Second, in the dialogue pro-
+cess, newly acquired instructions often correlate with obser-
+The Fortieth AAAI Conference on Artificial Intelligence (AAAI-26)
+18161
+
+
+vations or dialogue from several steps earlier, for instance,
+in Figure 1, a directive such as “turn left at the previous
+one you passed.”. Understanding this directive necessitates
+spatial and temporal reasoning across observations from dif-
+ferent time steps. However, existing approaches (Fan et al.
+2023; Wang et al. 2024a) typically process observational his-
+tory as a video sequence, which fails to preserve the under-
+lying spatial relationships adequately.
+To address these limitations, we propose AerialVLA, an
+end-to-end framework that integrates navigation decision-
+making, conversational comprehension, and context-aware
+questioning abilities. i) To allow the agent to actively
+query humans’ response at an appropriate time based on
+real-time scene observations, we introduce the Progress-
+Driven Navigation-Query Alternation (PNaQ) for Aeri-
+alVLA. PNaQ dynamically determines whether to query the
+human for guidance or continue navigation based on the
+agent’s confidence in the current route. A decline in naviga-
+tion progress estimation indicates reduced confidence, trig-
+gering a human query for route correction, as shown in Fig-
+ure 1 left. To prevent interference between AerialVLA’s ac-
+tion prediction and language decoding, we introduce an ad-
+ditional action prediction head in PNaQ, which simultane-
+ously estimates the UAV’s flight azimuth and altitude ad-
+justments. ii) To effectively utilize the spatio-temporal rela-
+tions across historical observations, we propose the History
+Spatio-Temporal Fusion (HSTF) module. In HSTF, we con-
+struct a global map by aggregating historical observations
+to preserve spatial information, while employing a Spatio-
+Temporal Attention module (STA) to build a multi-grained
+relation between time-sequential observations and the global
+map, thereby maintaining both temporal and spatial coher-
+ence for navigation memories. iii) Given the limited data
+available in VDN for UAV, the training process necessitates
+efficient utilization of the scarce navigation data. We imple-
+ment a One-Trial Data Augmentation (OTDA) strategy that
+enriches trajectory samples by iteratively recording and cor-
+recting the model’s action predictions during training. The
+components together make AerialVLA the state-of-the-art
+VDN model for UAVs. On the unseen testing split of AVDH-
+Full (Fan et al. 2023), AerialVLA achieves a relative im-
+provement of 105% in SPL.
+To validate the capability of AerialVLA in conducting on-
+line dialogue and navigation, we design the UAV Navigation
+with Online Dialogue (UNOD) benchmark, which simu-
+lates human users who can answer the UAV’s questions at
+any time during the navigation process. To achieve this, we
+build the Aerial Commander LLM (AC-LLM), which is
+trained on multimodal datasets involving remote sensing im-
+agery (Kuckreja et al. 2024) and aerial VDN data from the
+AVDH dataset (Fan et al. 2023). AC-LLM can provide sta-
+ble, accurate, and diverse navigation instruction responses to
+questions from UAVs based on the navigation state.
+In summary, our contributions are fourfold:
+• We introduce AerialVLA, an end-to-end model that can
+proactively dialogue with humans during navigation via
+PNaQ, and achieves state-of-the-art performance AVDH.
+• We propose the HSTF module, maintaining spatial re-
+lationships of historical observations alongside temporal
+exploration order, delivering high-fidelity spatio-temporal
+representations critical for aerial navigation.
+• We introduce the OTDA training strategy, which inte-
+grates intermediate action predictions into training data
+to increase the trajectory diversity.
+• We propose the UNOD benchmark, enabling simulation
+of human interlocutors’ response to evaluate UAV agents’
+VDN capabilities in online dialogue scenarios.
+2
+Related Works
+2.1
+Vision-and-Dialogue Navigation
+Significant advancements have been achieved in the
+language-guided navigation area. Anderson et al. (Ander-
+son et al. 2018) introduce the first VLN dataset that utilizes
+fine-grained language instructions within a graph-based ac-
+tion space, leveraging the Matterport3D dataset (Chang et al.
+2017). Furthermore, established benchmarks including (Qi
+et al. 2020; Jain et al. 2019; Ku et al. 2020; Chen et al. 2019;
+Krantz et al. 2020) significantly enhance the coverage of
+visual-language navigation tasks through diversified linguis-
+tic instructions and heterogeneous environmental configura-
+tions. CVDN (Thomason et al. 2020) pioneers dialog-aware
+navigation by incorporating human conversation histories
+as textual inputs, while AVDN (Fan et al. 2023) extends
+this paradigm to UAV navigation. Conventional VDN so-
+lutions typically treat dialog history as specialized linguistic
+instructions, employing action prediction strategies similar
+to VLN frameworks (Chen et al. 2021; Hao et al. 2020; Qiao
+et al. 2022). To enable real-time conversational capabilities,
+RMM (Roman et al. 2020; Nguyen and Daum´e III 2019) in-
+troduces auxiliary dialog agents for online interaction man-
+agement, whereas SCoA (Zhu* et al. 2021) proposes the
+When-to-Ask (WeTA) mechanism for dynamic question-
+ing timing determination. Current online VDN architectures,
+however, exhibit limitations in unified dialogue-action in-
+tegration due to over-simplified action spaces or template-
+based dialogue generation approaches that constrain flexi-
+bility in conversational interactions.
+2.2
+Drone-based Navigation
+The previous works on UAV-based navigation have primar-
+ily concentrated on vision-based navigation capabilities (Lo-
+quercio et al. 2018; Giusti et al. 2015; Smolyanskiy et al.
+2017; Fan et al. 2020; Bozcan and Kayacan 2020; Majdik,
+Till, and Scaramuzza 2017; Kang et al. 2019) and obstacle
+avoidance abilities (Xu et al. 2025; Singla, Padakandla, and
+Bhatnagar 2019). The integration of both vision and lan-
+guage for aerial navigation remains a relatively underex-
+plored area of study. Methods like (Liu et al. 2023, 2024)
+introduce the VLN task for drones using fine-grained in-
+structions. The OpenUAV (Wang et al. 2024b) features a
+UAV-specific dynamic movement simulation environment
+and introduces the UAV-Need-Help benchmark, a human-
+assisted navigation task. CityNav (Lee et al. 2024) provides
+32, 637 human-demonstrated trajectories paired with natural
+language instructions across real-world cities. OpenFly (Gao
+18162
+
+
+Language Tokenizer
+LLM Head
+Language Output
+I am many bushes, Am I near 
+the are destination?
+Dialog History
+I am near a cross road, Am I near the target?
+The target is a tree on the side of street you 
+currently see. Move to your 2 o'clock.
+/
+Large Language Model
+Action Head
+∆𝑥, ∆𝑦
+∆ℎ
+Stop?
+Progress
+[que]
+[act]
+STA
+Image Encoder
+Merge
+…
+…
+ℛ!
+𝐼!"#
+𝑝!"#
+𝐼!"$
+𝑝!"$
+𝐼!
+𝑝!
+𝐼#
+𝑝#
+…
+𝒂% 𝒂& 𝒂' 𝒂(
+🔥
+🔥
+LoRA
+🔥
+🔥HSTF
+Image Encoder
+PNaQ
+𝑯!
+"
+𝑿!
+(𝒗!
+𝑯!
+#
+𝑝!
+𝑝!"#
+𝑝!"$
+𝑝)
+Legend
+Current View
+History
+🔥
+Frozen
+Tuned
+Text
+Action
+AerialVLA
+*𝜶𝒕𝒉
+*𝜶𝒕
+𝒗
+*𝜶𝒕
+𝒔
+*𝜶𝒕
+𝒑
+Figure 2: AerialVLA comprises three input streams: (1) the current visual observations, (2) historical visual information pro-
+cessed through HSTF module before being fed into the LLM, and (3) encoded dialogue history. These multimodal streams are
+jointly processed through the LLM. PNaQ is employed to determine whether asking or moving.
+et al. 2025) introduces a large-scale dataset comprising real-
+istic urban layouts paired with natural language instructions.
+AVDN (Fan et al. 2023) establishes a benchmark for drone
+navigation driven by dialogue history, featuring 3, 064 aerial
+navigation trajectories with human-human dialogue.
+3
+Task Formulation
+In VDN for UAV task, navigation process initiates with
+the UAV at p1 = [x1, y1, z1] receiving a linguistic in-
+struction r0 specifying the target observation Ig located
+at coordinates pg
+=
+[xg, yg, zg]. At each time step t,
+the agent positioned at pt = [xt, yt, zt] captures a visual
+observation It. The agent then executes a decision pro-
+tocol: either generating an inquiry qt to request supple-
+mental guidance, or directly predicting navigation actions.
+When initiating an inquiry, the AC-LLM module generates
+a context-aware response rt, with each question-answer pair
+⟨qt, rt⟩being sequentially recorded in the dialogue history
+Dt = {r0, ⟨qtd1 , rtd1 ⟩, ..., ⟨qtdk , rtdk ⟩}. The navigation ac-
+tion space comprises continuous 3D waypoint adjustments
+at = [∆xt, ∆yt, ∆zt]. A navigation episode is deemed
+successful if the agent’s terminal position pstop satisfies
+∥pstop −pg∥< dg. If the agent exceeds the maximum step
+limit T or fails to stop within the vicinity of the target posi-
+tion, the episode is considered a failure.
+3.1
+Method Overview
+The architecture of AerialVLA is shown in Figure 2. At each
+time step t, the model processes three modalities: dialog his-
+tory, historical observations, and current visual input. The
+dialogue history Dt is first encoded into text embeddings
+through the pretrained LLM’s tokenizer:
+Xt = Tokenizer(Dt) ∈RD×Nd,
+(1)
+where D denotes the dimension of the LLM’s embedding
+space and Nd represents the sequence length of language to-
+kens. For the current visual observation It, we extract visual
+feature vt using a vision encoder fv followed by a flattening
+operation and a linear projection layer ϕ(·) (Guo et al. 2025)
+to align with the text embedding space:
+vt = fv(It),
+(2)
+ˆvt = ϕ(flatten(vt)),
+(3)
+where ˆvt ∈RD×Nv and Nv indicates the number of visual
+tokens, and D is the dimension of LLM’s hidden state. His-
+torical features are captured through the HSTF module:
+[Hs
+t , Hτ
+t ] = HSTF(I1:t, p1:t).
+(4)
+The LLM backbone integrates [ˆvt, Hs
+t , Hτ
+t , Xt] along with
+four trainable special tokens. The corresponding outputs of
+the special tokens are routed to the PNaQ for action pre-
+diction. Details of HSTF and PNaQ modules are elaborated
+in §3.2 and §3.3. During training, we employ OTDA to en-
+hance training data, which is discussed in §3.4.
+3.2
+History Spatial-Temporal Fusion Module
+We propose HSTF to comprehensively capture and integrate
+historical observations in both spatial and temporal aspects,
+as shown in Figure 3. In HSTF, we begin by constructing a
+global map to obtain a comprehensive spatial representation
+of historical trajectories. Subsequently, we employ the STA
+mechanism to extract the multi-grained correlation between
+observation sequence of the UAV and this global map. This
+design enables AerialVLA to simultaneously achieve spatial
+18163
+
+
+Cross Attn
+Cross Attn
+Encoder̂
+𝑝!!
+Global Map 𝑣"
+#
+𝜼$!, "", " ̂
+𝑝!!"#̂
+𝑝!!$#
+𝜼$#, "", " 
+𝜼$$, "", " 
+Cross Attn
+𝑣 ""
+'
+#𝜼(, "", " 
+#𝜼), "", " 
+#𝜼*, "", " 
+𝐼""
+Figure 3: The architecture of the Spatial-Temporal Atten-
+tion (STA) module. It processes visual features from each
+time step and fuses them with multi-scale features from the
+merged global map through cross-attention layers.
+reasoning for navigation while effectively aligning temporal
+relations with dialogue content.
+Global Map Construction. We first construct a continu-
+ously evolving global map from the agent’s observational
+history to enhance spatial reasoning. Given the history BEV
+perspective of the UAV, we first aggregate the observation
+images based on their geolocations p1:t, yielding a spatial
+representation of the global map Mt. To address irregu-
+lar boundaries of Mt, we compute the minimum bounding
+rectangle encompassing all pixels in Mt, followed by zero-
+padding implementation for invalid regions within it to build
+a global map Rt. The history spatial feature is calculated as:
+Hs
+t = ϕ(flatten(fv(Rt))) ∈RD×Ns,
+(5)
+where the Ns is the number of visual tokens of Hs
+t . Hs
+t is
+inputted into the LLM as part of the history representation in
+Equation 4. At the same time, Rt is subsequently processed
+by STA to build correlations with the exploration order.
+Spatial-Temporal Attention (STA). While AerialVLA
+captures the spatial relationships of observations up to the
+current moment in the global map, the exploration sequence,
+i.e., the order in which observations are acquired—remains
+undetermined. However, the exploration sequence is impor-
+tant information to align with the dialogue content for nav-
+igation decision. we take the observation sequence at each
+time step v1:t−1 as the temporal representation, and apply a
+2D average pooling along the spatial dimensions of v1:t−1
+to reduce computational load.
+vτ
+1:t−1 = flatten(pooling2D(v1:t−1)),
+(6)
+where vτ
+1:t−1 ∈RDv×Nτ ×(t−1). As for Rt, we utilize the
+AnyRes image encoder ˆfv in (Li et al. 2024) to obtain a high-
+resolution global map representation vg
+t = ˆfv(Rt), where
+ˆfv operates by splitting the image into grids and encoding
+them independently.
+We then employ a multi-grained attention mechanism to
+link the vg
+t with vτ
+1:t−1, as illustrated in Figure 3. The nav-
+igation waypoints p1:t−1 are projected onto vg
+t and obtain
+the positions ˆp1:t−1 on the feature map. ˆp1:t−1 are employed
+as anchor points to establish the association between vτ
+1:t−1
+and vg
+t . For each time step ti < t, we crop the visual em-
+beddings from vg
+t within a Euclidean distance of dj to ˆpti:
+ηdj,ti,t = crop(vg
+t , dj, ˆpti),
+(7)
+where ηdj,ti,t ∈RD×Ndj . ηdj,ti,t subsequently computes
+the cross attention with vτ
+ti to integrate global relative posi-
+tional information, where vτ
+tj serves as the query:
+ˆηdj,ti,t = cross attn(vτ
+ti, ηdj,ti,t),
+(8)
+where ˆηdj,ti,t ∈RDv×Nτ and ϵti is the temporal embed-
+ding for time step ti. To incorporate multi-scale feature in-
+formation and enhance the representation density, we lever-
+age three distinct distances dj ∈{d1, d2, d3} to extract hi-
+erarchical features from vg
+t , yielding the aggregated repre-
+sentation ηd1:3,ti,t. Subsequently, the representation of the
+history time step ti can be computed as:
+hτ
+ti,dj,t = ˆηdj,k,t + vτ
+ti + ϵti,
+(9)
+hτ
+ti,t = [hτ
+ti,d1,t, hτ
+ti,d2,t, hτ
+ti,d3,t],
+(10)
+where hτ
+ti,t ∈RDv×(Nτ ×3) and ϵti represents the positional
+embedding at time step ti. Finally, the features of hτ
+1:t−1,t
+are concatenated and processed through ϕ(·) to obtain Hτ
+t :
+Hτ
+t = ϕ(hτ
+1:t−1,t) ∈RD×(Nτ ×3×(t−1)).
+(11)
+Hτ
+t is then incorporated into the LLM as the exploration
+sequence-related historical context, enabling PNaQ to exe-
+cute navigation decisions and dynamically trigger question
+generation depending on the navigation state.
+3.3
+Progress-Driven Navigation-Query
+Alternation
+To address the inherent divergence between action decision-
+making and language generation, PNaQ employs dedicated
+prediction heads for each task, thereby minimizing poten-
+tial interference, as shown in Figure 2. Furthermore, we in-
+troduce two special tokens, [act] and [que], appended
+to the end of the input sequence. These tokens explicitly
+prompt the model to initiate task-specific feature aggrega-
+tion—[act] for action prediction and [que] for language
+generation. At each time step, AerialVLA first appends the
+[act] token to the input sequence to predict the following
+action, where asking a question is treated as a valid action.
+If the action head selects to ask a question, the [que] to-
+ken is appended to the LLM’s input, triggering the question-
+generation process to acquire more navigation guidance.
+To predict the next action, we append four learnable to-
+kens: αh, αv, αs, and αp, after the [act] token. Their cor-
+responding outputs ( ˜αh
+t , ˜αv
+t , ˜αs
+t, ˜αp
+t ) jointly govern UAV’s
+behavior. Horizontal and vertical displacement vectors are
+derived from ˜αh
+t and ˜αv
+t :
+[∆ˆxt, ∆ˆyt] = ϕh( ˜αh
+t ), ∆ˆzt = ϕv( ˜αv
+t ),
+(12)
+where ϕh(·),ϕv(·) are MLP layers. ˜αs
+t is used to predict the
+trajectory termination probability:
+ˆst = σ(ϕs( ˜αs
+t)),
+(13)
+18164
+
+
+where σ(·) is the sigmoid function and ϕs(·) is a MLP layer.
+AerialVLA stops when ˆst > 0.5.
+A straightforward approach to determining when to ask
+questions is to use pre-recorded human demonstration data
+as imitation learning targets, thereby learning human-like
+questioning timing. However, due to the limited volume of
+available VDN data for UAVs, we instead adopt a progress-
+based estimation method to decide the questioning mo-
+ments. Here, progress is defined as:
+φt =
+∥pt −p1∥
+∥pt −pg∥+ ∥pt −p1∥.
+(14)
+AerialVLA uses ˜αp
+t to estimate φt via MLP ϕφ:
+ˆφt = σ(ϕφ( ˜αp
+t )).
+(15)
+The question generation process is activated when the de-
+crease in navigation progress estimation exceeds a prede-
+fined threshold ( ˆφt−1 −ˆφt > 0.2). This mechanism prior-
+itizes cases where the UAV detects a decline in navigation
+progress after movement, indicating potential trajectory de-
+viations that necessitate human intervention.
+3.4
+One-Trial Data Augmentation
+Due to the scarcity of aerial VDN’s training data, relying
+exclusively on limited human-annotated navigation data for
+imitation learning hinders the convergence of AerialVLA
+and compromises its self-correction ability. Meanwhile, the
+manually annotated data often fails to comprehensively ex-
+plore the scene, resulting in insufficient utilization of en-
+vironmental data during the training process. To address
+this, we designed OTDA to increase the available data dur-
+ing training by leveraging action predictions from the Aeri-
+alVLA. After completing the sample from the full training
+set V at timestep t, the UAV executes the predicted ac-
+tion ˆat = [∆ˆxt, ∆ˆyt, ∆ˆzt] to transition to position ˆpt+1.
+The optimal action ˆa∗
+t+1 required at ˆpt+1 to reach in the
+ground-truth trajectory is then computed. This dialogue-
+action-trajectory triplet is cached into the buffer Vg. At the
+start of each epoch, we build a new V by sampling from both
+the human-annotated dataset Vo and Vg at a predefined ratio.
+Initially, OTDA introduces samples with only one-step
+deviation from the ground-truth trajectory in V . As train-
+ing progresses, the repeated augmentation process gradu-
+ally generates samples with multi-step deviations, thereby
+increasing the proportion of challenging examples that re-
+quire the agent to rectify the route. The sampling strategy
+ensures that Vg retains a portion of the original or minimally
+perturbed data throughout training to prevent excessive de-
+viation in data distribution.
+4
+Air Control Large Language Model
+In the UNOD benchmark, we leverage the trajectories and
+dialogue-initiation instructions from the AVDH-Full unseen
+validation set as the foundation. During navigation, the AC-
+LLM answers the UAV agent’s navigation-related queries in
+real time to replace the dialogue history in AVDH. This sec-
+tion details AC-LLM’s architecture and training process.
+Large Language Model
+🔥 LoRA
+Dialog History
+Go to the roof top 
+with blue…
+I am near many 
+bushes, Am I near 
+the destination?
+𝐼!
+𝐼"
+𝐼#
+Trajectory
+Image Encoder
+AnyRes
+Language Tokenizer
+𝝁!:#!
+𝒗$
+𝒗%
+𝑿&
+Figure 4: The architecture of AC-LLM. It integrates the
+UAV’s current view, the destination’s view, intermediate re-
+gions along the trajectory, and dialogue history to produce
+contextually appropriate navigational responses.
+Model Architecture. AC-LLM utilizes two key inputs: the
+visual context around the destination and the planned route
+from the agent’s current position to the target. First, we en-
+code the visual observations at the goal location as vg =
+fv(Ig), where vg captures the visual features of the desti-
+nation’s nearby field of view, providing landmark cues for
+target determination. To integrate trajectory information into
+AC-LLM, we first sample a feasible path toward the target.
+The path is visually represented by a BEV image Ia, which
+captures its bounding rectangle. Ia is processed through the
+AnyRes feature extractor ˆfv(·):
+va = ϕ(flatten( ˆfv(Ia))).
+(16)
+To further encode the trajectory’s geometric waypoints,
+we employ QwenVL’s grounding-related special tokens for
+image-coordinate representation (Bai et al. 2023), convert-
+ing the trajectory waypoints on Ia into a sequence of em-
+beddings µ1:Ng. This ensures precise trajectory condition-
+ing for the LLM. Finally, AC-LLM fuses the multimodal in-
+puts [vg, va, µ1:Ng, Xt] for response prediction, where Xt
+represents the prior dialogue history.
+Training Process. We train AC-LLM using a pretraining-
+finetuning pipeline. In the pretraining stage, we leverage
+remote sensing image-language data from (Kuckreja et al.
+2024), capitalizing on the similarity between the UAV’s
+top-down perspective and high-resolution remote sensing
+imagery. This stage incorporates multiple vision-language
+alignment tasks, including image captioning, visual ground-
+ing, region-based caption generation, and referring ex-
+pression comprehension. Through this process, AC-LLM
+learns to align UAV’s observations with textual descriptions.
+Subsequently, we fine-tune the AC-LLM on the AVDH
+dataset (Fan et al. 2023) for dialogue-based instruction gen-
+eration. This AVDH contains navigation trajectories paired
+with each question-answer in dialogues. For each training
+instance, we provide AC-LLM with the trajectory and the
+dialogue history preceding the final navigation instruction,
+training the LLM to predict the navigation guidance.
+18165
+
+
+ANDH
+ANDH-Full
+Seen Validation
+Unseen Validation
+Unseen Testing
+Seen Validation
+Unseen Validation
+Unseen Testing
+Model
+SPL SR
+GP OSR SPL SR
+GP
+OSR SPL SR
+GP
+SPL SR
+GP OSR SPL SR
+GP OSR SPL SR
+GP
+E.T.
+10.3 12.7 51.2 25.4 17.1 19.9 52.3 34.8 11.8 12.4 55.2
+3.8
+4.5 46.7 10.6
+4.6
+5.1 43.3 13.1
+3.8
+4.2 50.0
+HAA-T
+13.9 15.6 55.1 24.6 16.8 19.9 56.3 30.7 12.5 15.2 54.3
+7.1
+8.6 58.3 12.2
+6.5
+7.0 64.0 12.2
+4.3
+4.6 53.4
+LSTM
+8.9 10.0 49.2 17.0 15.7 16.8 48.8 23.4 11.7 12.8 51.2
+3.8
+4.1 62.8
+4.6
+4.5
+4.6 66.9
+6.1
+1.1
+1.1 61.1
+HAA-L
+12.3 13.5 47.3 18.9 16.7 18.4 50.5 24.5 12.5 13.9 50.7
+4.5
+4.6 53.9
+5.1
+6.7
+7.0 55.5
+7.9
+2.5
+2.6 35.2
+Ours
+25.4 29.1 66.4 43.7 26.6 30.9 68.1
+47.4 24.1 28.3 66.7
+20.5 29.4 77.6 39.1 19.2 28.0 78.4 41.1 17.1 25.2 82.7
+Table 1: Results on AVDH benchmark and AVDH-Full benchmark.
+HSTF
+Seen Validation
+Unseen Validation
+Index
+OTDA
+GM
+STA
+SPL
+SR
+GP
+OSR
+SPL
+SR
+GP
+OSR
+1
+3.1
+3.2
+-10.0
+14.8
+5.5
+6.0
+-9.5
+17.25
+2
+!
+13.0
+22.9
+50.9
+32.1
+17.3
+26.5
+51.2
+34.2
+3
+!
+!
+21.1
+27.8
+58.6
+45.1
+19.5
+25.3
+60.70
+45.26
+4
+!
+!
+!
+25.4
+29.2
+66.4
+43.8
+26.6
+30.9
+68.2
+47.5
+Table 2: Ablations on AVDH benchmark. Where GM indicates the utilization of the global map described in §3.2
+5
+Experiments
+We evaluate AerialVLA against state-of-the-art methods on
+both AVDH (Fan et al. 2023) and UNOD benchmarks (§5.1).
+Additionally, we conduct ablation studies to analyze the con-
+tributions of its key components (§5.2). The visualisation re-
+sults on UNOD are provided in §5.3.
+5.1
+Main Comparison
+Comparison Baselines. We compare our approach with
+four baseline methods: the Episodic Transformer (E.T.),
+the Human Attention Aided Transformer (HAA-T), and
+the Human Attention Aided LSTM (HAA-L), all adopted
+from (Fan et al. 2023).
+Results on AVDH. As shown in Table 1, AerialVLA
+achieves significant improvements over previous VDN
+methods for UAVs. On the AVDH (Fan et al. 2023) bench-
+mark, AerialVLA increases the SPL metric from 17.1%
+to 26.6% on the unseen validation split and from 4.3%
+to 24.1% on the unseen testing split compared to the pre-
+vious state-of-the-art HAA-Transformer (Fan et al. 2023),
+demonstrating superior trajectory efficiency and navigation
+success. The improvement becomes more pronounced on
+AVDH-Full, which has longer dialogue and trajectory. The
+SPL improves from 4.3% to 17.1% on the unseen testing
+split, indicating enhanced capability in historical context un-
+derstanding, particularly for long-horizon navigation tasks.
+Results on UNOD. As shown in Table 3, we evaluate
+AerialVLA’s proactive dialogue-based navigation capabil-
+ity on UNOD. Since existing methods lack the interac-
+tive dialogue ability during navigation, we compare against
+baselines using pre-collected human questions from the
+AVDH-Full dataset and AC-LLM-generated responses to
+compare AerialVLA with proactive dialogue. While AC-
+LLM-generated dialogues degrade navigation performance
+compared to human-annotated dialogues, AerialVLA with
+PNaQ-based online VDN achieves a significant improve-
+ment, increasing SPL by 7.9% over AerialVLA with pre-
+recorded dialogues and even surpassing AerialVLA with
+human-annotated dialogue history by 2.4% on the validation
+unseen split. These results demonstrate the critical role of
+context-aware proactive questioning in navigation and high-
+light the necessity of an online benchmark for Aerial VDN.
+5.2
+Ablation Study
+In this section, we conduct ablation studies on the key com-
+ponents of the AerialVLA model over AVDH to validate the
+effectiveness of the proposed modules, as summarized in Ta-
+ble 2. Additional ablation experiments for OTDA and STA
+are comprehensively verified in Table 4 and Table 5. The
+baseline implementation (the # 1 of Table 2) processes the
+navigation history observations with the video feature ex-
+tractor of LLaVA-OneVision (Li et al. 2024) for action pre-
+diction through the same action decoder of AerialVLA.
+About OTDA. We validate the effectiveness of OTDA.
+Compared with the baseline model trained solely on human-
+annotated trajectories in Table 2 #1, OTDA improves SPL
+by 9.9% and SR by 19.7% on the seen validation set. A no-
+table enhancement of 11.8% in SPL is also observed on the
+unseen validation set. These results demonstrate that OTDA
+significantly enhance navigation performance by enriching
+trajectory diversity. Furthermore, Table 4 examines the im-
+pact of the ratio between original and generated data per
+epoch on navigation performance. The model achieves opti-
+mal performance when the ratio of original to generated data
+is 1:2, while further increasing the proportion of generated
+data leads to performance degradation. This indicates that
+an excessive amount of generated data may interfere with
+the model’s ability to learn optimal paths.
+About Global Map. We evaluate the effectiveness of the
+global map feature Hs
+t , which aggregates historical observa-
+18166
+
+
+Seen Validation
+Unseen Validation
+Models
+SPL
+SR
+GP
+OSR
+SPL
+SR
+GP
+OSR
+HAA-T†
+3.9
+5.1
+10.7
+9.6
+6.4
+8.4
+34.2
+14.5
+HAA-L†
+2.9
+3.1
+16.3
+4.6
+5.2
+4.6
+18.4
+7.0
+AerialVLA†
+17.3 24.3 59.9 35.0
+13.7 20.0
+71.2
+30.4
+AerialVLA
+22.6 26.9 99.3 40.1
+21.6 26.2 101.8 37.3
+Table 3: Results on UNOD. †indicates models utilizing pre-
+collected human questions and AC-LLM responses.
+Seen Validation
+Unseen Validation
+Vo:Vg
+SPL
+SR
+GP
+OSR
+SPL
+SR
+GP
+OSR
+1:1
+15.4
+21.6
+61.7
+34.3
+14.4
+20.9
+57.8
+32.1
+1:2
+25.5
+29.2
+66.4
+43.8
+26.6
+30.9
+68.2
+47.5
+1:3
+20.1
+28.9
+65.8
+42.0
+20.5
+31.6
+67.0
+48.3
+Table 4: Abation studies on AVDH benchmark about OTDA
+for the data ratio of Vo to Vg in §3.4.
+Goal
+Hi drone, turn 
+backwards and fly 
+over the parking and 
+your destination is 
+the long building.
+1
+1
+2
+4
+5
+6
+start
+3
+"I see the long building. Is the destination in my 
+view? How does the destination look like?
+Yes, the destination is in your view. The 
+destination looks like a long building with a 
+light blue roof.
+5
+No, you are not near. 
+The destination is on 
+your twelve.
+Am I near the 
+destination? I can 
+see a long building.
+4
+Goal
+Figure 5: Interaction of AerialVLA and AC-LLM visualization on UNOD. Blue arrows indicate the drone’s forward orientation.
+The dialogue content’s adaptive flexibility while maintaining alignment with the UAV’s observational states.
+Seen Validation
+Unseen Validation
+STA Res
+SPL
+SR
+GP
+OSR
+SPL
+SR
+GP
+OSR
+1, 1, 1
+21.3
+27.9
+64.7
+42.3
+23.0
+30.0
+62.8
+44.3
+1, 2, 3
+25.4
+29.2
+66.4
+43.7
+26.6
+30.9
+68.2
+47.4
+1, 3, 5
+22.4
+28.5
+65.1
+41.2
+24.0
+29.7
+57.4
+43.3
+Table 5: Abation studies on AVDH benchmark about STA
+for the value of d1,2,3 in §3.2.
+tions to a global map. In #3 of Table 2, we replace the video
+processing module in #1 with the global map. Compared to
+#2, the model with global map achieves significant improve-
+ments, with 8.1% and 2.2% SPL gains on seen and unseen
+validation sets, respectively. HSG effectively provides spa-
+tial layout relationships of observations to the LLM, which
+enhances the model’s directional awareness and substan-
+tially improves AerialVLA’s navigation efficiency.
+About STA. Compared to Table 2 #3, the model with STA
+in #4 demonstrates significant improvements in both SR and
+SPL. On the seen validation set, SPL increases by 4.3% and
+SR by 1.4%, while achieved enhancements of 7.1% in SPL
+and 5.6% in SR are observed on the unseen validation set.
+These results suggest that the traversal order information
+provides a benefit for navigation in unseen environments.
+About Spatial Resolution of STA. As shown in Table 5, we
+investigate the impact of different resolution combinations
+in STA’s attention mechanism over the global spatial map on
+model accuracy. We observe that the model achieves higher
+accuracy when resolutions are set to d1 = 1, d2 = 2, and
+d3 = 3. Higher resolutions introduce excessive redundant
+details in aggregated features, leading to performance degra-
+dation, while lower resolutions fail to yield significant accu-
+racy improvements due to insufficient correlation between
+the temporal and spatial features of navigation history.
+5.3
+Visualization Results
+As illustrated in Fig. 5, we visualize the navigation trajecto-
+ries of AC-LLM and AerialVLA on UNOD validation set.
+Along this path, AerialVLA poses queries at positions 4
+and 5. This example demonstrates that AC-LLM can effec-
+tively provide accurate responses to the navigation model’s
+inquiries.
+6
+Conclusion
+We present AerialVLA, integrating proactive dialogue and
+spatial-temporal historical states for VDN navigation. The
+proactive dialogue ability is crucial for target localization,
+as it enables the agent to acquire trajectory-aligned instruc-
+tions from human. The effectiveness of HSTF indicates that
+spatial-temporal reasoning over historical observations is
+critical for enhancing the capability of UAV’s VDN. OTDA
+demonstrates that trajectory diversity also plays a vital role
+in enabling LLMs to accomplish navigation tasks effectively
+for improving the error correction ability.
+18167
+
+
+Acknowledgements
+This research is supported in part by National Key R&D
+Program of China (2022ZD0115502), National Natural
+Science Foundation of China (No. 62461160308, No.
+62576024, U23B2010), “the Fundamental Research Funds
+for the Central Universities” (No. 501RCQD2025), “Pio-
+neer” and “Leading Goose” R&D Program of Zhejiang
+(No. 2024C01161), Beijing Natural Science Foundation
+(QY25227), Ningbo Science and Technology Innovation
+2025 Major Project (2025Z034), NSFCRGC Project (N
+CUHK498/24).
+References
+Anderson, P.; Wu, Q.; Teney, D.; Bruce, J.; Johnson, M.;
+S¨underhauf, N.; Reid, I.; Gould, S.; and Van Den Hen-
+gel, A. 2018.
+Vision-and-language navigation: Interpret-
+ing visually-grounded navigation instructions in real envi-
+ronments. In CVPR.
+Bai, J.; Bai, S.; Chu, Y.; Cui, Z.; Dang, K.; Deng, X.; Fan,
+Y.; Ge, W.; Han, Y.; Huang, F.; Hui, B.; Ji, L.; Li, M.; Lin,
+J.; Lin, R.; Liu, D.; Liu, G.; Lu, C.; Lu, K.; Ma, J.; Men,
+R.; Ren, X.; Ren, X.; Tan, C.; Tan, S.; Tu, J.; Wang, P.;
+Wang, S.; Wang, W.; Wu, S.; Xu, B.; Xu, J.; Yang, A.; Yang,
+H.; Yang, J.; Yang, S.; Yao, Y.; Yu, B.; Yuan, H.; Yuan, Z.;
+Zhang, J.; Zhang, X.; Zhang, Y.; Zhang, Z.; Zhou, C.; Zhou,
+J.; Zhou, X.; and Zhu, T. 2023. Qwen Technical Report.
+arXiv preprint arXiv:2309.16609.
+Bozcan, I.; and Kayacan, E. 2020. AU-AIR: A Multi-modal
+Unmanned Aerial Vehicle Dataset for Low Altitude Traffic
+Surveillance. arXiv preprint.
+Chang, A.; Dai, A.; Funkhouser, T.; Halber, M.; Niessner,
+M.; Savva, M.; Song, S.; Zeng, A.; and Zhang, Y. 2017. Mat-
+terport3D: Learning from RGB-D Data in Indoor Environ-
+ments. 3DV.
+Chen, H.; Suhr, A.; Misra, D.; Snavely, N.; and Artzi, Y.
+2019. Touchdown: Natural language navigation and spatial
+reasoning in visual street environments. In CVPR.
+Chen, S.; Guhur, P.-L.; Schmid, C.; and Laptev, I. 2021. His-
+tory aware multimodal transformer for vision-and-language
+navigation. NeurIPS.
+Fan, Y.; Chen, W.; Jiang, T.; Zhou, C.; Zhang, Y.; and Wang,
+X. E. 2023. Aerial Vision-and-Dialog Navigation. In Find-
+ings of the Association for Computational Linguistics: ACL
+2023, 3043–3061. Toronto, Canada: Association for Com-
+putational Linguistics.
+Fan, Y.; Chu, S.; Zhang, W.; Song, R.; and Li, Y. 2020. Learn
+by observation: Imitation learning for drone patrolling from
+videos of a human navigator. In IROS.
+Gao, Y.; Li, C.; You, Z.; Liu, J.; Li, Z.; Chen, P.; Chen, Q.;
+Tang, Z.; Wang, L.; Yang, P.; et al. 2025. OpenFly: A ver-
+satile toolchain and large-scale benchmark for aerial vision-
+language navigation. arXiv e-prints, arXiv–2502.
+Giusti, A.; Guzzi, J.; Cires¸an, D. C.; He, F.-L.; Rodr´ıguez,
+J. P.; Fontana, F.; Faessler, M.; Forster, C.; Schmidhuber, J.;
+Di Caro, G.; et al. 2015. A machine learning approach to
+visual perception of forest trails for mobile robots. IEEE
+RAL.
+Guo, Z.; Xu, R.; Yao, Y.; Cui, J.; Ni, Z.; Ge, C.; Chua, T.-S.;
+Liu, Z.; and Huang, G. 2025. Llava-uhd: an lmm perceiving
+any aspect ratio and high-resolution images. In ECCV.
+Hao, W.; Li, C.; Li, X.; Carin, L.; and Gao, J. 2020. Towards
+learning a generic agent for vision-and-language navigation
+via pre-training. In CVPR.
+Jain, V.; Magalhaes, G.; Ku, A.; Vaswani, A.; Ie, E.; and
+Baldridge, J. 2019. Stay on the path: Instruction fidelity in
+vision-and-language navigation. arXiv preprint.
+Kang, K.; Belkhale, S.; Kahn, G.; Abbeel, P.; and Levine, S.
+2019. Generalization through simulation: Integrating sim-
+ulated and real data into deep reinforcement learning for
+vision-based autonomous flight. arXiv preprint.
+Krantz, J.; Wijmans, E.; Majumdar, A.; Batra, D.; and Lee,
+S. 2020. Beyond the nav-graph: Vision-and-language navi-
+gation in continuous environments. In ECCV.
+Ku, A.; Anderson, P.; Patel, R.; Ie, E.; and Baldridge,
+J. 2020.
+Room-Across-Room: Multilingual Vision-and-
+Language Navigation with Dense Spatiotemporal Ground-
+ing. In EMNLP.
+Kuckreja, K.; Danish, M. S.; Naseer, M.; Das, A.; Khan, S.;
+and Khan, F. S. 2024. GeoChat: Grounded Large Vision-
+Language Model for Remote Sensing. CVPR.
+Lee, J.; Miyanishi, T.; Kurita, S.; Sakamoto, K.; Azuma,
+D.; Matsuo, Y.; and Inoue, N. 2024. CityNav: Language-
+Goal Aerial Navigation Dataset with Geographic Informa-
+tion. arXiv preprint.
+Li, B.; Zhang, Y.; Guo, D.; Zhang, R.; Li, F.; Zhang, H.;
+Zhang, K.; Li, Y.; Liu, Z.; and Li, C. 2024.
+LLaVA-
+OneVision: Easy Visual Task Transfer.
+arXiv preprint
+arXiv:2408.03326.
+Liu, S.; Zhang, H.; Qi, Y.; Wang, P.; Zhang, Y.; and Wu, Q.
+2023. Aerialvln: Vision-and-language navigation for uavs.
+In ICCV.
+Liu, Y.; Yao, F.; Yue, Y.; Xu, G.; Sun, X.; and Fu, K.
+2024. NavAgent: Multi-scale Urban Street View Fusion For
+UAV Embodied Vision-and-Language Navigation.
+arXiv
+preprint.
+Loquercio, A.; Maqueda, A. I.; Del-Blanco, C. R.; and
+Scaramuzza, D. 2018. Dronet: Learning to fly by driving.
+IEEE RAL, 3(2): 1088–1095.
+Majdik, A. L.; Till, C.; and Scaramuzza, D. 2017.
+The
+Zurich urban micro aerial vehicle dataset. The IJRR.
+Nguyen, K.; and Daum´e III, H. 2019. Help, Anna! Visual
+Navigation with Natural Multimodal Assistance via Ret-
+rospective Curiosity-Encouraging Imitation Learning.
+In
+EMNLP.
+Qi, Y.; Wu, Q.; Anderson, P.; Wang, X.; Wang, W. Y.; Shen,
+C.; and Hengel, A. v. d. 2020. Reverie: Remote embodied
+visual referring expression in real indoor environments. In
+CVPR.
+Qiao, Y.; Qi, Y.; Hong, Y.; Yu, Z.; Wang, P.; and Wu,
+Q. 2022. HOP: History-and-Order Aware Pre-training for
+Vision-and-Language Navigation. In CVPR.
+18168
+
+
+Roman, H. R.; Bisk, Y.; Thomason, J.; Celikyilmaz, A.; and
+Gao, J. 2020. RMM: A Recursive Mental Model for Dia-
+logue Navigation. In EMNLP.
+Singla, A.; Padakandla, S.; and Bhatnagar, S. 2019.
+Memory-based deep reinforcement learning for obstacle
+avoidance in UAV with limited environment knowledge.
+IEEE TIST.
+Smolyanskiy, N.; Kamenev, A.; Smith, J.; and Birchfield, S.
+2017. Toward low-flying autonomous MAV trail navigation
+using deep neural networks for environmental awareness. In
+IROS.
+Thomason, J.; Murray, M.; Cakmak, M.; and Zettlemoyer,
+L. 2020. Vision-and-dialog navigation. In CoRL.
+Wang, X.; Yang, D.; Wang, Z.; Kwan, H.; Chen, J.; Wu,
+W.; Li, H.; Liao, Y.; and Liu, S. 2024a. Towards realistic
+uav vision-language navigation: Platform, benchmark, and
+methodology. arXiv preprint arXiv:2410.07087.
+Wang, X.; Yang, D.; Wang, Z.; Kwan, H.; Chen, J.; Wu,
+W.; Li, H.; Liao, Y.; and Liu, S. 2024b. Towards Realistic
+UAV Vision-Language Navigation: Platform, Benchmark,
+and Methodology.
+Xu, Z.; Han, X.; Shen, H.; Jin, H.; and Shimada, K. 2025.
+Navrl: Learning safe flight in dynamic environments. IEEE
+RAL.
+Zheng, D.; Huang, S.; Zhao, L.; Zhong, Y.; and Wang, L.
+2024. Towards learning a generalist model for embodied
+navigation. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 13624–13634.
+Zhu*, Y.; Weng*, Y.; Zhu, F.; Liang, X.; Ye, Q.; Lu, Y.;
+and jiao, J. 2021. Self-Motivated Communication Agent for
+Real-World Vision-Dialog Navigation. In ICCV.
+18169
