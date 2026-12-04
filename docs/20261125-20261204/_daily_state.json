@@ -1,0 +1,345 @@
+{
+  "date": "20261125-20261204",
+  "date_label": "2026-11-25 ~ 2026-12-04",
+  "generated_at": "2026-12-04 02:48:51 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.34046v1",
+      "route": "20261125-20261204/2611.34046v1-end-to-end-image-goal-navigation-for-agile-quadrotors-via-recurrent-state-distillation",
+      "title": "End-to-End Image-Goal Navigation for Agile Quadrotors via Recurrent State Distillation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "面向敏捷四旋翼的端到端图像目标导航",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.37888v1",
+      "route": "20261125-20261204/2611.37888v1-localization-is-sufficient-for-gps-denied-aerial-navigation",
+      "title": "Localization Is Sufficient for GPS-Denied Aerial Navigation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "利用零样本视觉地点识别实现GPS拒止下的无人机视觉导航",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.38471v1",
+      "route": "20261125-20261204/2611.38471v1-tiny-dreamer-lightweight-world-models-for-rgb-uav-control",
+      "title": "Tiny Dreamer: Lightweight World Models for RGB UAV Control",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向RGB无人机控制的轻量世界模型与演员-评论家策略学习",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.38564v1",
+      "route": "20261125-20261204/2611.38564v1-memory-augmented-scene-understanding-and-exploration-for-open-world-aerial-object-goal-navigation",
+      "title": "Memory-Augmented Scene Understanding and Exploration for Open-World Aerial Object-Goal Navigation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "八叉树记忆增强的视觉场景理解用于空中目标导航",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.40010v1",
+      "route": "20261125-20261204/2611.40010v1-encoder-only-efficient-uav-control-and-obstacle-avoidance-through-environmental-dynamics-and-epistemic-surprisal",
+      "title": "Encoder-only Efficient UAV Control and Obstacle Avoidance through Environmental Dynamics and Epistemic Surprisal",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "强化学习用于高效无人机控制与避障",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2612.01211v1",
+      "route": "20261125-20261204/2612.01211v1-fab-fly-foresight-and-backtracking-for-aerial-vision-and-language-navigation",
+      "title": "FaB-Fly: Foresight and Backtracking for Aerial Vision-and-Language Navigation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "空中视觉语言导航的前瞻与回溯规划",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2612.03001v1",
+      "route": "20261125-20261204/2612.03001v1-aerovla-a-minimalist-end-to-end-vision-language-action-framework-for-uav-navigation-with-onboard-deployment",
+      "title": "AeroVLA+: A Minimalist End-to-End Vision-Language-Action Framework for UAV Navigation with Onboard Deployment",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向无人机导航的极简端到端视觉-语言-动作框架并支持机载部署",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2612.03100v1",
+      "route": "20261125-20261204/2612.03100v1-wave-nav-weather-aware-visual-forecasting-for-uav-object-navigation",
+      "title": "WAVE-Nav: Weather-Aware Visual Forecasting for UAV Object Navigation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向退化感知下无人机视觉目标导航的天气感知世界模型",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2612.03337v1",
+      "route": "20261125-20261204/2612.03337v1-aerochrono-a-geometry-guided-temporal-vision-language-action-model-for-fine-grained-uav-flight",
+      "title": "AeroChrono: A Geometry-Guided Temporal Vision-Language-Action Model for Fine-Grained UAV Flight",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "端到端视觉-语言-动作策略用于无人机精细飞行控制",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2612.04110v1",
+      "route": "20261125-20261204/2612.04110v1-spatiosight-from-motion-intent-to-spatially-informed-flight-actions-for-aerial-vision-language-navigation",
+      "title": "SpatioSight: From Motion Intent to Spatially Informed Flight Actions for Aerial Vision-Language Navigation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "无人机空中视觉语言导航与空间几何预测",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.34485v1",
+      "route": "20261125-20261204/2611.34485v1-skysearcher-high-altitude-onboard-vlm-reasoning-for-aerial-semantic-search",
+      "title": "SkySearcher: High-Altitude Onboard VLM Reasoning for Aerial Semantic Search",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "基于机载视觉语言模型推理的空中语义搜索导航",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.38696v1",
+      "route": "20261125-20261204/2611.38696v1-pawn-progress-aware-world-action-models-for-uav-vision-and-language-navigation",
+      "title": "PAWN: Progress-Aware World Action Models for UAV Vision-and-Language Navigation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "面向无人机视觉语言导航的进度感知世界动作模型",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.39376v1",
+      "route": "20261125-20261204/2611.39376v1-alt-uav-altitude-aware-agent-for-uav-navigation",
+      "title": "Alt-UAV: Altitude-Aware Agent for UAV Navigation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "基于视觉的无人机目标搜索高度与视点规划",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2612.01021v1",
+      "route": "20261125-20261204/2612.01021v1-uav-on-20-towards-realistic-aerial-object-goal-navigation",
+      "title": "UAV-ON 2.0: Towards Realistic Aerial Object-Goal Navigation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "涵盖遮挡搜索、动态目标与执行感知飞行的空中目标导航基准",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.33934v1",
+      "route": "20261125-20261204/2611.33934v1-towards-360circ-embodied-uav-tracking-without-turning",
+      "title": "Towards 360$^\\circ$ Embodied UAV Tracking Without Turning",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向无人机全景视觉-语言-动作策略",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.34115v1",
+      "route": "20261125-20261204/2611.34115v1-a-simple-yet-effective-agent-for-open-world-aerial-object-search",
+      "title": "A Simple Yet Effective Agent for Open-World Aerial Object Search",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "视觉语言模型驱动的空中目标搜索与深度避障检查",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.37301v1",
+      "route": "20261125-20261204/2611.37301v1-what-transfers-in-navigation-scaling-across-embodiments-with-shared-and-corrective-experience",
+      "title": "What Transfers in Navigation? Scaling Across Embodiments with Shared and Corrective Experience",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "统一世界-动作模型涵盖空中指令跟随与视觉导航",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.39384v1",
+      "route": "20261125-20261204/2611.39384v1-uav-cinepilot-can-embodied-foundation-models-master-autonomous-aerial-cinematography",
+      "title": "UAV-CinePilot: Can Embodied Foundation Models Master Autonomous Aerial Cinematography?",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向无人机视觉航拍的端到端具身策略基准",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.33779v1",
+      "route": "20261125-20261204/2611.33779v1-duowmintegrating-dual-6-dof-visual-flows-into-action-conditioned-drone-world-model",
+      "title": "DuoWM:Integrating Dual 6-DoF Visual Flows into Action-Conditioned Drone World Model",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "融合6自由度视觉流的动作条件无人机世界模型",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.34020v1",
+      "route": "20261125-20261204/2611.34020v1-ask-to-land-learning-a-mask-conditioned-open-vocabulary-landing-policy-via-differentiable-physics",
+      "title": "Ask to Land: Learning a Mask-Conditioned Open-Vocabulary Landing Policy via Differentiable Physics",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "结合开放词汇视觉感知与学习型闭环控制的无人机降落",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    },
+    {
+      "paper_id": "2611.34561v1",
+      "route": "20261125-20261204/2611.34561v1-compact-vision-language-navigation-in-continuous-environmentsvia-on-policy-training-and-route-bearing-output",
+      "title": "Compact Vision-Language Navigation in Continuous Environmentsvia On-Policy Training and Route-Bearing Output",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向连续环境的单目RGB视觉导航策略与同策略训练",
+      "first_seen_at": "2026-12-04 02:48:51 UTC",
+      "updated_at": "2026-12-04 02:48:51 UTC"
+    }
+  ]
+}

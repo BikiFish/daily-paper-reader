@@ -1,0 +1,2821 @@
+UAV-CinePilot: Can Embodied Foundation Models Master Autonomous Aerial
+Cinematography?
+Xiangdong Li1, Jianli Sun2, Sibing Wei3, Siyao Liu4
+Changtao Miao5, Jian Di5, Deyi Ji5, Yonglin Tian2,*
+1Institute of Computing Technology, Chinese Academy of Sciences
+2Institute of Automation, Chinese Academy of Sciences
+3Beijing Institute of Technology
+4Hebei University
+5University of Science and Technology of China
+Abstract
+Language-guided aerial cinematography requires an un-
+manned aerial vehicle (UAV) to translate natural-language
+instructions into coordinated flight and camera motions
+while maintaining desired visual relationships with a sub-
+ject. Unlike point-goal navigation or generic target track-
+ing, autonomous filming demands simultaneous control
+over target-relative geometry, camera trajectory, and im-
+age framing. To systematically benchmark end-to-end em-
+bodied policies on this task, we introduce UAV-CinePilot,
+a closed-loop aerial cinematography benchmark. We de-
+fine a structured photography task space with five factors:
+target state, relative distance, relative azimuth, relative ele-
+vation, and framing. Within this space, we instantiate four
+foundational shot families into 41 concrete cinematography
+semantics. Using Unreal Engine 5.5 and AirSim, we col-
+lect 9,840 language-annotated filming episodes across ten
+simulation environments and 149 subject instances. We fur-
+ther propose six complementary metrics to decouple motion
+correctness, task progress, subject retention, image fram-
+ing, and extraneous motion.
+Closed-loop evaluations of
+nine representative policies across 2,460 test cases reveal
+a clear capability gap: while current embodied foundation
+models and action policies execute basic camera motions
+and keep subjects broadly in view, they struggle to sustain
+requested framing during motion, adapt to moving targets,
+and coordinate multiple simultaneous filming constraints.
+1. Introduction
+Language-guided
+aerial
+cinematography
+requires
+un-
+manned aerial vehicles (UAVs) to execute filming tasks
+specified by natural-language instructions. Unlike point-
+*Corresponding author: yonglin.tian@ia.ac.cn.
+goal navigation, which primarily aims to reach a destina-
+tion, autonomous filming requires a UAV to maintain de-
+sired visual relationships with a subject throughout a shot.
+For example, an instruction such as “Follow the moving car
+from its rear-left side while gradually ascending and pulling
+away” specifies target-relative geometry, camera trajectory,
+and the intended evolution of the captured view. Realiz-
+ing such instructions demands joint visual grounding, spa-
+tial reasoning, and continuous flight and gimbal control.
+Embodied
+foundation
+models,
+including
+vision-
+language-action (VLA) and world-action architectures,
+offer a unified framework for this task [2, 28]. Rather than
+relying on separately engineered perception, planning, and
+control modules, end-to-end policies directly map onboard
+visual history and language instructions to physical actions.
+In aerial filming, language grounding supports diverse shot
+descriptions, while closed-loop visual feedback enables
+continuous adaptation as subjects and viewpoints change.
+Figure 1 illustrates this language-conditioned UAV and
+gimbal control interface.
+Existing UAV benchmarks have advanced language-
+guided navigation [11, 17, 22], fine-grained flight con-
+trol [21], embodied aerial tracking [12, 26], and aerial ma-
+nipulation [16]. As summarized in Table 1, these tasks pri-
+marily emphasize goal-directed navigation, motion execu-
+tion, or target following, without systematically evaluating
+the joint satisfaction of cinematic motion and image-space
+framing constraints. Existing aerial cinematography sys-
+tems [3, 6, 10, 13] explicitly address viewpoint planning and
+framing, but typically rely on modular pipelines that sepa-
+rate cinematic planning from low-level control. In contrast,
+language-guided aerial cinematography requires embodied
+policies to jointly interpret target and motion instructions,
+adapt to static or moving subjects through closed-loop vi-
+sual feedback, and coordinate UAV and gimbal actions
+to satisfy target-relative distance, azimuth, elevation, and
+1
+arXiv:2611.39384v1  [cs.RO]  29 Nov 2026
+
+
+Language Instruction
+RGB History Observations
+UAV Proprioceptive State 
+Action Chunk
+       Vision-Language-Model / World-Action-Model
+ 
+ 
+ 
+ 
+UAV 6-DoF Velocity and Attitude
+Gimbal Position
+UAV 4-DoF Navigation Points
+Gimbal Position Control
+9840 Episodes 
+Data Records
+T
+T-Δt
+T-2Δt
+[x, y, z, yaw]
+y
+x
+z
+Yaw Angle
+Pitch Angle
+    Orbit the moving vehicle clockwise for 
+one full circle while tracking it, then hold 
+the final relative view. 
+UAV-CinePilot
+Figure 1. Overview of the aerial cinematography benchmark. Given a natural-language filming instruction, temporally ordered onboard
+RGB observations, and UAV proprioceptive states, an embodied policy predicts action chunks to jointly control UAV flight and gimbal
+orientation. The benchmark evaluates whether closed-loop execution realizes the requested camera–subject relationship using a dataset of
+9,840 filming episodes.
+image-space framing constraints. A dedicated benchmark
+for systematically evaluating these coupled capabilities in
+end-to-end embodied policies remains lacking.
+In this work, we investigate three core questions: (i)
+Can embodied policies ground natural-language filming in-
+structions into the required camera–subject geometry and
+visual composition?
+(ii) Can they execute coordinated
+UAV and gimbal actions while maintaining consistent vi-
+sual feedback during dynamic shots? (iii) Can they coor-
+dinate multiple simultaneous constraints in compositional
+filming instructions? Prior works explore related capabili-
+ties through language-guided tracking and trajectory plan-
+ning [10, 13, 26]. In contrast, we focus on jointly evalu-
+ating end-to-end cinematography policies across language
+grounding, coordinated control, and multi-constraint satis-
+faction. Answering these questions requires a benchmark
+centered on cinematic execution rather than destination-
+reaching alone.
+To this end, we introduce UAV-CinePilot, a benchmark
+for language-conditioned, closed-loop aerial cinematogra-
+phy. We define a structured photography task space com-
+prising five factors: target state, relative distance, rela-
+tive azimuth, relative elevation, and framing. Combining
+four foundational shot families—Follow, Orbit, Elevation,
+and Fly-over—with compatible spatial and framing con-
+straints yields 41 concrete cinematography semantics, cov-
+ering both elementary and compositional shots. Across ten
+simulation maps and 149 filming-subject instances, we col-
+lect 9,840 language-annotated filming episodes with diverse
+target motions and spatial configurations. We generate these
+episodes using task-conditioned expert controllers and ver-
+ify them through automated consistency checks and man-
+ual video inspection. We evaluate closed-loop execution
+using six complementary metrics spanning motion correct-
+ness, task progress, subject retention, image framing, and
+extraneous motion. Evaluating nine representative policies
+across 2,460 test cases shows that current models execute
+basic motions and keep subjects broadly in frame, yet ex-
+hibit sharp drops in specified framing, moving-target track-
+ing, and multi-constraint coordination.
+Our main contributions are summarized as follows:
+• We introduce UAV-CinePilot, a closed-loop benchmark
+and 9,840-episode dataset for evaluating end-to-end em-
+bodied policies on language-guided UAV cinematogra-
+phy.
+• We establish a structured task taxonomy of 41 elementary
+and compositional filming semantics, paired with six fine-
+grained metrics that decouple 3D motion execution from
+image-space composition.
+• We systematically benchmark nine representative policies
+across VLA, world-action, and classic action architec-
+tures, pinpointing key bottlenecks in dynamic tracking,
+precise framing, and multi-constraint coordination.
+2. Related Work
+2.1. UAV Vision-Language Navigation and Control
+Language-conditioned UAV research has evolved from
+aerial navigation benchmarks, such as AerialVLN [11] and
+OpenUAV [22], toward end-to-end flight policies.
+Aut-
+oFly [17] explores VLA learning for autonomous nav-
+igation, while UAV-Flow [21] benchmarks fine-grained,
+language-guided flight control. Embodied tracking frame-
+works, including TrackVLA [18], UAV-Track VLA [26],
+and CosFly-VLA [12], demonstrate semantic target ground-
+ing and continuous visual tracking. AIR-VLA [16] further
+extends aerial VLA evaluation to manipulation. Rather than
+focusing on navigation, tracking, or manipulation alone, our
+benchmark evaluates the coupled execution of camera tra-
+jectory and visual composition specified by cinematic in-
+structions.
+2
+
+
+Table 1. Comparison with representative UAV tasks. T-Lang and M-Lang indicate language-based target and motion specification,
+respectively. E2E denotes a learned policy mapping visual observations and language instructions directly to actions, whereas V-Loop
+denotes action updates based on visual feedback of the subject during execution. Dist., Azim., and Elev. indicate explicitly specified target-
+relative distance, azimuth, and elevation constraints; Framing denotes image-space subject positioning rather than overall cinematic quality.
+✓: explicitly addressed; △: partially addressed or not a primary evaluation objective; ×: not explicitly addressed. S/M: static/moving
+subjects. Symbols characterize the primary task scope rather than all possible capabilities of each method.
+Language
+Target
+E2E
+V-Loop
+Cinematic Constraints
+Method
+T-Lang
+M-Lang
+State
+Dist.
+Azim.
+Elev.
+Framing
+Autonomous Aerial Cinematography
+Galvane et al. [6]
+×
+△
+S/M
+×
+△
+✓
+✓
+✓
+✓
+ACDC [10]
+✓
+✓
+S
+×
+△
+△
+△
+△
+✓
+DiffusionCinema [13]
+△
+✓
+S
+×
+×
+△
+✓
+△
+△
+UAV Vision-Language Navigation / Control
+AerialVLN [11]
+✓
+✓
+S
+✓
+✓
+△
+△
+△
+×
+OpenUAV [22]
+✓
+✓
+S
+△
+✓
+△
+△
+△
+×
+AutoFly [17]
+△
+✓
+S
+✓
+✓
+△
+△
+△
+×
+UAV-Flow [21]
+✓
+✓
+S
+✓
+✓
+✓
+△
+△
+×
+Embodied UAV Tracking
+UAV-Track VLA [26]
+✓
+△
+M
+✓
+✓
+✓
+△
+△
+△
+CosFly-VLA [12]
+✓
+△
+M
+✓
+✓
+✓
+△
+△
+△
+UAV-CinePilot (Ours)
+✓
+✓
+S/M
+✓
+✓
+✓
+✓
+✓
+✓
+2.2. Autonomous Aerial Cinematography
+Classical aerial cinematography systems rely on explicit ge-
+ometric constraints, viewpoint optimization, and trajectory
+planning to generate camera motions. Galvane et al. [6]
+introduce cinematographic viewpoint representations with
+physically feasible planning, while Bonatti et al. [3] in-
+tegrate visual tracking, motion optimization, and learned
+shot selection. Recent language-driven frameworks, such
+as ACDC [10] and DiffusionCinema [13], translate textual
+directing cues into executable filming trajectories. Unlike
+task-specific modular pipelines, end-to-end embodied mod-
+els directly unify visual perception and action generation.
+Our benchmark provides a standardized testbed to measure
+these end-to-end capabilities in closed-loop filming.
+2.3. Embodied AI and Cinematography Bench-
+marks
+EmbodiedBench [23] and MetaVQA [19] assess embodied
+reasoning, scene understanding, and interactive decision-
+making, whereas MM-UAVBench [5] targets multimodal
+perception in low-altitude UAV scenarios.
+CineTech-
+Bench [20] evaluates knowledge and synthesis of cine-
+matographic techniques in video generation. In contrast to
+static visual question answering, open-loop video genera-
+tion, or generic flight benchmarks, our work directly mea-
+sures whether an embodied policy can realize requested cin-
+ematic shots through closed-loop UAV and gimbal control.
+3. Benchmark Design and Construction
+3.1. Task Formulation
+We formulate aerial cinematography as a language-
+conditioned, closed-loop control task. An embodied pol-
+icy must execute specified camera motions while maintain-
+ing the desired visual relationship with a filming subject.
+Given a natural-language instruction ℓ, onboard visual ob-
+servations, and UAV proprioceptive states, the policy pre-
+dicts actions that jointly control the UAV and its gimbal.
+Unlike point-goal navigation, autonomous filming requires
+temporally consistent cinematographic behavior rather than
+reaching a single destination. Multiple valid trajectories can
+therefore satisfy the same instruction as long as they fulfill
+the specified spatial and visual constraints.
+Formally, an embodied policy πθ predicts a sequence of
+future actions:
+At = πθ(ℓ, It, st),
+At = {at+k}H−1
+k=0 ,
+(1)
+where It denotes the visual observation history, st repre-
+sents UAV proprioceptive states, and H is the prediction
+horizon. We define a six-dimensional incremental action
+space:
+at = [∆xb, ∆yb, ∆zb, ∆ψb, ∆θg, ∆ψg],
+(2)
+where [∆xb, ∆yb, ∆zb] denotes translation in a heading-
+aligned body frame, and [∆ψb, ∆θg, ∆ψg] specifies UAV
+yaw, gimbal pitch, and relative gimbal yaw increments.
+The standard observation interface provides three tempo-
+rally ordered RGB frames and UAV proprioception, includ-
+ing motion states, camera orientation, and previous control
+3
+
+
+A. Photography Task Space
+Target State
+Static
+Moving
+Relative Distance
+Approach
+Maintain
+Pull-away
+Relative Azimuth
+Rear
+Side
+Front
+Relative Elevation
+Low
+Level
+High
+Framing
+Left
+Right
+Center
+Lower
+Upper
+B. Fundamental Cinematography Modes
+Follow
+Maintain Target-relative Geometry
+Orbit
+Change Relative Azimuth Around the Subject
+Elevation
+Change Camera Elevation
+Fly-over
+Pass Across  the Subject
+C. Task Construction
+4 Fundamental Modes
+Follow
+Orbit
+Elevation
+Fly-over
+Combine Elements in Task Space
+Static Target
+From Left Side
+Approach
+…
+41 Cinematography Tasks
+9840 Filming Episodes
+D. Dataset Overview
+Filming Subjects (149 Instances)
+Simulation Environments (10 Maps)
+Data Composition
+Town
+Harbor
+Dam
+CityRoads
+Lakes
+Fall
+Winter
+Forest
+Valley
+Coast
+Human（69）
+Vehicle（80）
+“Fly over the stationary person from 
+its rear to its front, keep it visible, then 
+hold the final view.”
+…
+Figure 2. Cinematography task taxonomy and dataset overview. (A) Five task-space factors specify target state, relative distance,
+relative azimuth, relative elevation, and framing. (B) Representative shots from the four foundational cinematography families. (C) Task
+construction combines compatible filming requirements into 41 concrete cinematography semantics across 9,840 episodes. (D) Dataset
+distribution across ten simulation environments and 149 subject instances, broken down by subject category, target motion, demonstration
+type, and task family.
+commands. Ground-truth target positions, velocities, and
+relative geometry are used solely for data collection and
+evaluation, and remain hidden from the policy during in-
+ference.
+3.2. Cinematography Task Taxonomy
+Photography Task Space. We define a structured photog-
+raphy task space to capture the core spatial and visual re-
+quirements of aerial filming across five factors: target state,
+relative distance, relative azimuth, relative elevation, and
+framing. Target state distinguishes static and moving sub-
+jects. Relative distance specifies whether the camera main-
+tains, approaches, or pulls away from the subject. Rela-
+tive azimuth and elevation define the target-relative viewing
+geometry, while framing specifies the desired subject po-
+sition in the image plane. These factors define cinemato-
+graphic objectives independently of specific subject identi-
+ties (Fig. 2A).
+Foundational Cinematography Families. Based on this
+task space, we organize aerial filming into four founda-
+tional shot families: Follow, Orbit, Elevation, and Fly-over.
+Follow maintains a prescribed relative configuration with
+a moving subject. Orbit produces continuous relative az-
+imuth rotation around the subject. Elevation emphasizes
+vertical camera movement, optionally paired with distance
+changes. Fly-over passes directly across the subject to tran-
+sition between opposing viewpoints. Each family incorpo-
+rates compatible task-space factors to cover diverse filming
+behaviors while avoiding physically inconsistent combina-
+tions.
+Concrete Cinematography Semantics.
+Combining the
+four foundational families with compatible task-space fac-
+tors yields 41 concrete cinematography semantics. Of these,
+35 are elementary semantics—ten Follow, 15 Orbit, six El-
+evation, and four Fly-over—and six are compositional se-
+mantics.
+An elementary semantic specifies a single pri-
+mary behavior, such as following a moving subject from di-
+rectly behind. Compositional semantics combine multiple
+filming requirements simultaneously, such as maintaining
+a side-following viewpoint while gradually pulling away.
+Each semantic is instantiated across diverse subjects, en-
+vironments, and motion parameters to construct individual
+filming episodes (Fig. 2B–C).
+We further categorize all 41 semantics into two execu-
+tion regimes. Continuous filming tasks (eight semantics)
+require maintaining a specified camera–subject relationship
+throughout the filming interval. Finite-motion tasks (33 se-
+mantics) require completing a prescribed camera trajectory
+and holding its terminal configuration. This partition en-
+compasses both sustained visual tracking and goal-directed
+camera movements. The complete semantic catalogue and
+analysis groups are listed in Appendix E.1.
+4
+
+
+A. Dataset Construction
+Task Configuration
+      Target: Car
+      Mode: Orbit
+     Element: Maintain
+      Scene: Valley
+Expert Cinematography Controller 
+       Target Position and Velocity
+ Gimbal Shot Parameters
+      UAV Position and Velocity
+Reference Motion Generation
+·  Target-relative Shot geometry
+·  Desired Viewpoint & Motion Progression
+Feedback Tracking Controller
+·  Track Reference Motion in AirSim
+·  Compensate Execution Errors
+         Data Recording
+RGB Observation
+UAV/Gimbal States and Actions
+9840 Episodes Demonstration
+B. Model Evaluation
+Closed-loop Execution
+Evaluation Metrics
+RGB History Observation 
+Language Instruction
+Proprioceptive State
+ 
+ 
+Trained Inference
+VLA/WAM 
+/ACT&DP
+Generate Action Chunk
+Execute in Airsim
+Repeat Closed-loop Observation and Execute
+Cinematography Capability
+Mobility Capability
+Reference Trajectory
+Executed Trajectory
+Trajectory Correction
+T
+T-Δt
+T-2Δt
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+Orbit the moving vehicle clockwise 
+for one full circle while tracking it.
+Evaluated Models
+Π0.5/Π0
+Diffusion P.
+Wall-OSS
+OpenVLA
+SmolVLA
+ACT
+DreamZero
+Cosmos Policy
+MTC
+Motion Trend Correctness
+NTP
+       Task Progress
+EDP
+    Unnecessary motion 
+G-TVR
+Reference in Camera FOV
+G-FSR Reference in Framing Region
+In-frame for entire tas
+G-TVR-all
+k
+Figure 3. Dataset construction and closed-loop evaluation pipeline. Top (A): Given a task configuration specifying the target, shot
+mode, spatial/framing elements, and scene, a task-conditioned expert controller generates target-relative reference trajectories and executes
+them via feedback control in AirSim. Synchronized RGB frames, UAV/gimbal states, and executed actions form the 9,840-episode dataset.
+Bottom (B): Evaluated policies predict action chunks from language instructions, RGB history, and proprioception for closed-loop execu-
+tion. Performance is measured across mobility capability (MTC, NTP, EDP) and cinematography capability (G-TVR, G-FSR, G-TVR-all).
+3.3. Simulation Environments and Target Diversity
+We construct the benchmark in Unreal Engine 5.5 and Air-
+Sim [14] to simulate UAV flight dynamics and onboard
+RGB sensing. The camera operates with fixed intrinsics,
+achieving all cinematographic motions through UAV trans-
+lation, body yaw, and gimbal control.
+To ensure broad visual and geometric diversity, we build
+filming tasks across ten simulation maps spanning coastal
+landscapes, urban roads, harbors, dams, lakeside forests,
+mountains, canyons, and seasonal environments. Each map
+is configured with compatible subjects, motion paths, and
+collision-free flight regions. Every map covers all 41 con-
+crete cinematography semantics, ensuring consistent task
+distributions across distinct visual scenes.
+The dataset includes 149 map-specific subject instances,
+comprising 80 vehicles and 69 human subjects (Fig. 2D).
+Subjects are assigned according to task requirements and
+trajectory feasibility: Follow tasks use moving subjects,
+while the remaining tasks use compatible static or mov-
+ing subjects as specified by their cinematography semantics.
+This design introduces rich variation in target appearance,
+scale, motion, and background geometry while preserving
+consistent task semantics.
+3.4. Data Collection and Trajectory Diversification
+Task Instance Generation. We instantiate each cinematog-
+raphy semantic across varied subjects, scenes, and initial
+conditions. For every task instance, compatible subjects and
+feasible flight regions are selected while initial positions,
+viewing angles, and motion parameters are randomized. In
+total, we collect 9,840 filming episodes across the ten envi-
+ronments.
+Expert Demonstration Collection.
+We design a task-
+conditioned expert controller to generate reference demon-
+strations (Fig. 3A). Given a task specification, the controller
+computes a target-relative reference trajectory and desired
+camera orientation. A feedback tracking controller then fol-
+lows this reference using simulated UAV states in AirSim.
+Viewing directions are defined relative to calibrated forward
+headings for static subjects, and relative to validated motion
+headings for moving subjects. During flight, we record on-
+board RGB images, UAV and gimbal states, executed ac-
+tions, and task metadata, capturing actual closed-loop flight
+dynamics rather than idealized reference paths. Reference
+generation and camera control are detailed in Appendix C.5.
+Trajectory Diversification. To broaden state-action cover-
+age beyond nominal paths, we incorporate controlled trajec-
+tory variations. Clean episodes sample diverse initial posi-
+tions and filming parameters. Medium-variation episodes
+introduce smooth single- or dual-axis deviations around
+the nominal reference while preserving the target seman-
+tics. Strong-recovery episodes inject larger external distur-
+bances and record the expert’s corrective recovery maneu-
+vers. Finite-motion tasks include clean, medium-variation,
+and strong-recovery episodes. Continuous-following tasks
+use clean and medium-variation episodes with diverse ini-
+tial conditions, target-acquisition states, and smooth trajec-
+tory variations.
+Quality Assurance. Before full-scale collection, subject
+compatibility, motion paths, and flight feasibility are val-
+idated through pilot runs for every semantic–subject pair.
+All recorded episodes undergo automated kinematic con-
+5
+
+
+sistency checks and manual video inspection to filter out
+wrong motion directions, collisions, or framing failures,
+and invalid recordings are recollected while preserving the
+intended cinematography semantics, with compatible sub-
+jects reselected when necessary.
+3.5. Dataset Structure and Statistics
+The resulting dataset comprises 9,840 filming episodes
+across ten maps and 41 concrete cinematography seman-
+tics (Fig. 2D). Of these, 6,240 episodes feature static sub-
+jects and 3,600 feature moving subjects; 7,200 are clean
+or medium-variation demonstrations and 2,640 are strong-
+recovery episodes. By execution regime, 1,920 episodes
+represent continuous filming and 7,920 represent finite-
+motion tasks.
+Each episode stores the natural-language instruction,
+timestamped RGB observations, UAV and gimbal states,
+executed pose increments, and scene metadata. For pol-
+icy training, each supervision sample consists of three RGB
+frames sampled at 0.2-second intervals, a 32-dimensional
+padded proprioceptive vector, and a future 50-step action
+chunk (10-second horizon at 0.2 seconds per step). Ac-
+tion labels are computed from actual recorded pose in-
+crements rather than raw velocity commands, with task-
+specific masks indicating active control dimensions.
+We split the dataset into 8,200 training episodes and
+1,640 validation episodes. Within each map, every pair-
+ing of a concrete cinematography semantic with a com-
+patible subject is split into ten training and two validation
+episodes. The validation split comprises clean and medium-
+variation episodes, while all strong-recovery episodes are
+placed in the training set. Our timestamp-aligned export
+yields 721,720 observation–action samples for training and
+validation, while full episodes serve as the unit of closed-
+loop evaluation. Export accounting, state/action definitions,
+and stable-tail handling are detailed in Appendix C.1–C.3.
+4. Experiments
+4.1. Evaluation Metrics
+Aerial cinematography requires a UAV to translate natural-
+language instructions into purposeful camera motions while
+maintaining a desired visual relationship with the subject.
+Building on the task space in Sec. 3.2, we evaluate five
+core requirements: motion correctness, task progress, sub-
+ject retention, image framing, and extraneous motion. We
+report six complementary metrics: MTC, NTP, G-TVR, G-
+TVR-all, G-FSR, and EDP. Rather than requiring pointwise
+agreement with a single expert trajectory, our evaluation
+measures whether the requested motion and image-space
+constraints are satisfied, allowing multiple valid executions
+of the same instruction.
+Table 2. Evaluation metrics and their corresponding filming re-
+quirements. Scores are reported on a 0–100 scale; ↑indicates
+higher is better and ↓lower is better. Definitions and aggrega-
+tion are given in Appendix A.1–A.3, with decision thresholds in
+Appendix A.4.
+Metric
+Requirement
+Evaluated aspect
+MTC ↑
+Motion
+cor-
+rectness
+Correct primary motion and re-
+quired joint trends.
+NTP ↑
+Task progress
+Finite-motion completion or
+continuous-following mainte-
+nance.
+G-TVR ↑
+Subject reten-
+tion
+Full-task time fraction with
+the subject reference point in
+frame.
+G-TVR-all ↑
+Subject reten-
+tion
+Complete execution with unin-
+terrupted subject retention.
+G-FSR ↑
+Image
+fram-
+ing
+Full-task time fraction with the
+reference point in the requested
+region.
+EDP ↓
+Extraneous
+motion
+Unintended height or distance
+drift and terminal overshoot.
+4.2. Experimental Setup
+Test set. The fixed evaluation benchmark comprises 2,460
+test cases across ten maps and 41 concrete cinematography
+semantics. Each semantic is evaluated on two maps with
+three subjects per map and ten repetitions per subject, yield-
+ing 60 cases per semantic. Of the 2,460 cases, 1,640 use
+semantic–subject pairs seen during training and 820 evalu-
+ate unseen pairs. Case allocation and repetitions are speci-
+fied in Appendix E.2.
+Models and interfaces. We benchmark nine representative
+policies spanning three model families: pretrained VLAs
+(PI0 [2], PI0.5 [1], SmolVLA [15], WALL-OSS 0.5 [25],
+and OpenVLA-OFT [7, 8]), world action model (WAM)-
+derived policies (Cosmos Policy [9] and DreamZero (5B
+task adaptation) [24]), and language-conditioned action
+policies (ACT [27] and Diffusion Policy [4]). All models
+are adapted on the common dataset split in Sec. 3, with
+pretrained policies fine-tuned on the photography data and
+monitored on the validation split. At each decision step,
+policies receive an English instruction, three RGB frames at
+the current timestamp and 0.2 and 0.4 seconds earlier (H3),
+and UAV proprioceptive states. Each policy outputs a se-
+quence of six-dimensional pose increments at 0.2-second
+intervals, covering body-frame translation, UAV yaw, and
+relative gimbal pitch and yaw changes, with task-dependent
+masks excluding inactive dimensions.
+Model interfaces,
+adaptation details, and evaluated training settings are sum-
+marized in Appendix D.1–D.3.
+6
+
+
+Table 3. Complete six-metric results for the five task families, macro-averaged over applicable semantics within each family on a 0–100
+scale. Lower is better for EDP. Bold denotes the best value within each family and metric, including ties.
+Model
+Follow (F)
+Orbit (O)
+Elevation (E)
+Fly-over (V)
+Composite (C)
+MTC NTP G-TVR
+G-TVR
+all
+G-FSR EDP MTC NTP G-TVR
+G-TVR
+all
+G-FSR EDP MTC NTP G-TVR
+G-TVR
+all
+G-FSR EDP MTC NTP G-TVR
+G-TVR
+all
+G-FSR EDP MTC NTP G-TVR
+G-TVR
+all
+G-FSR EDP
+PI0.5
+81.33 53.11
+90.47
+72.50 48.72 36.17 88.56 84.64
+96.14
+88.89 86.07 25.80 96.39 94.86
+98.94
+97.50 80.01 1.52 100.00 81.15
+96.60
+82.50 78.58 22.31 71.39 78.68
+95.60
+85.28 65.36 31.02
+PI0
+79.83 54.50
+91.64
+75.67 45.04 31.19 90.33 85.06
+96.29
+88.44 85.65 23.94 94.44 93.68
+98.57
+97.22 77.32 1.76 100.00 81.25
+96.77
+75.00 80.92 22.68 75.00 79.72
+92.49
+74.72 65.17 24.65
+OpenVLA-OFT 18.33 19.78
+69.58
+35.33 30.75 48.41 79.67 67.36
+74.98
+44.67 45.62 41.22 81.94 88.54 100.00 100.00 78.16 2.04 76.25 74.06
+93.93
+60.83 64.73 48.69 43.61 61.67
+77.28
+55.56 42.87 23.21
+SmolVLA
+81.00 57.75
+88.22
+66.83 50.57 28.71 88.22 78.92
+95.53
+88.33 83.24 29.47 98.33 94.51
+99.50
+98.89 81.68 1.62 97.92 75.83
+92.84
+70.42 70.08 39.97 73.61 76.18
+93.66
+80.56 61.58 20.09
+ACT
+77.33 44.44
+89.10
+75.50 45.22 44.34 89.22 86.50
+95.94
+89.56 85.42 26.54 91.94 94.10
+99.68
+97.22 81.17 1.47 100.00 79.38
+89.81
+65.42 69.76 28.85 67.22 77.57
+93.12
+76.67 63.73 23.95
+Diffusion
+Policy
+83.83 59.05
+91.57
+77.83 51.79 26.04 86.33 83.06
+96.95
+92.44 88.80 19.32 98.06 95.76
+99.58
+98.61 79.94 1.82 99.17 79.27
+97.15
+89.17 83.39 23.55 69.72 79.31
+97.49
+91.94 74.31 26.66
+Cosmos
+Policy
+57.00 39.60
+74.88
+41.50 29.37 37.91 86.44 73.50
+90.37
+79.22 63.21 37.27 96.39 89.38 100.00 100.00 73.65 1.60 96.25 37.40
+84.75
+40.42 43.63 60.57 71.11 66.53
+83.58
+57.78 47.73 36.41
+WALL-OSS 0.5 83.67 63.94
+90.47
+70.50 64.53 21.09 83.78 83.47
+94.10
+88.89 80.14 24.56 98.06 94.93
+99.26
+98.61 83.28 0.85 100.00 80.42
+98.09
+89.58 75.91 21.10 73.33 71.18
+91.57
+78.61 59.22 26.86
+DreamZero
+73.67 54.52
+90.68
+78.00 51.36 29.70 84.33 66.81
+95.40
+87.33 71.93 32.86 87.22 78.06
+99.93
+99.72 70.65 4.85 92.92 69.17
+92.35
+65.00 63.56 30.02 68.06 64.79
+90.92
+71.11 52.09 34.68
+Table 4. Complete overall results for nine models on the same
+2,460 cases. Scores are macro-averaged over applicable concrete
+semantics and reported on a 0–100 scale; lower is better for EDP
+and higher for the other metrics. Bold denotes the best value in
+each column, including ties.
+Model
+MTC
+↑
+NTP
+↑
+G-TVR
+↑
+G-TVR-all
+↑
+G-FSR
+↑
+EDP
+↓
+PI0.5
+86.54 77.23
+95.13
+85.00
+72.31 24.90
+PI0
+87.07 77.71
+94.98
+83.29
+71.07 22.33
+OpenVLA-OFT 59.43 58.68
+79.51
+53.66
+48.22 35.96
+SmolVLA
+86.75 75.34
+93.79
+81.75
+70.59 25.11
+ACT
+84.55 75.35
+93.81
+83.01
+70.29 27.22
+Diffusion Policy 86.26 78.14
+96.12
+89.39
+75.83 19.54
+Cosmos Policy
+79.43 63.01
+86.46
+66.14
+52.31 34.25
+WALL-OSS 0.5 85.89 78.29
+93.99
+84.39
+73.32 19.90
+DreamZero
+80.61 65.39
+93.96
+82.32
+63.01 27.64
+Evaluation pauses simulation during inference, then ex-
+ecutes ten predicted steps (2 seconds) through a shared
+tracker before updating observations. Initialization, track-
+ing parameters, task budgets, and early-stop rules are spec-
+ified in Appendix B.1.
+4.3. Overall Results
+Table 3 provides the full breakdown across the five task
+families, while Table 4 reports the overall performance of
+all nine models across the 2,460 test cases. Diffusion Pol-
+icy achieves the strongest overall balance across subject re-
+tention, framing, and extraneous-motion control, leading
+G-TVR (96.12), G-TVR-all (89.39), G-FSR (75.83), and
+EDP (19.54). PI0 achieves the highest motion trend correct-
+ness (87.07), while WALL-OSS 0.5 leads normalized task
+progress (78.29). OpenVLA-OFT ranks lowest across all
+six metrics. These results show that motion execution, task
+advancement, and visual composition favor different model
+designs.
+Across model families, PI0, PI0.5, SmolVLA, and
+WALL-OSS 0.5 all exceed 85 in MTC and 75 in NTP, show-
+ing strong motion execution and task advancement. This
+strength stems from combining pretrained vision-language
+representations with continuous action generation, whereas
+OpenVLA-OFT’s lower scores highlight the need to align
+pretrained representations with the aerial incremental action
+space. Language-conditioned action policies (ACT and Dif-
+fusion Policy) surpass 93 in G-TVR without a pretrained
+VLA backbone, indicating that learning action chunks di-
+rectly from cinematography data supports reliable subject
+retention.
+Between the two, Diffusion Policy achieves
+higher G-FSR and lower EDP than ACT, as joint denois-
+ing captures temporal dependencies across action sequences
+to smooth continuous control and reduce extraneous mo-
+tion. By contrast, WAM-derived policies (Cosmos Policy
+and DreamZero) show a clear gap between subject retention
+and task completion: while DreamZero matches leading
+VLAs in G-TVR, both WAM-derived policies trail the top
+four VLAs, ACT, and Diffusion Policy in NTP and G-FSR.
+This gap reflects the difficulty of aligning video-pretrained
+representations with fine-grained pose control, leaving task
+advancement and precise framing as their main bottlenecks.
+From practical filming requirements, current policies
+can execute basic camera motions.
+For example, in as-
+cending, descending, and fixed-radius Orbit shots, stronger
+policies advance the requested altitude or azimuth changes
+while keeping the subject in frame. Different models also
+show distinct strengths across shot types: Diffusion Policy
+achieves better framing retention on Orbit tasks, whereas
+WALL-OSS 0.5 leads in progress and framing metrics on
+Follow tasks. However, moving in the right direction does
+not ensure sustained cinematic intent. Rear or side Follow
+requires the UAV to maintain a consistent relative viewpoint
+while the subject moves, and compositional motions such
+as rising while pulling away demand simultaneous coordi-
+nation across multiple spatial axes. Under these demands,
+current policies struggle to balance trajectory advancement
+with target-relative visual relationships. Overall, existing
+models can perform basic filming actions, yet fail to consis-
+tently leverage visual feedback to unify subject motion, rel-
+ative geometry, and image framing within continuous con-
+trol.
+7
+
+
+Table 5. Comparison between static-subject (26 semantics) and
+moving-subject (15 semantics) tasks on the fixed test set. Scores
+are on a 0–100 scale, where higher is better. Bold denotes the best
+score in each column.
+Model
+NTP ↑
+G-FSR ↑
+Static Moving Static Moving
+PI0.5
+86.39
+61.35 84.19
+51.71
+PI0
+86.30
+62.83 82.71
+50.89
+OpenVLA-OFT
+71.14
+37.08 55.21
+36.09
+SmolVLA
+82.47
+62.97 81.75
+51.24
+ACT
+85.91
+57.04 81.82
+50.31
+Diffusion Policy 85.10
+66.09 85.90
+58.36
+Cosmos Policy
+72.92
+45.84 63.71
+32.54
+WALL-OSS 0.5
+86.97
+63.24 81.13
+59.77
+DreamZero
+69.33
+58.57 71.18
+48.84
+4.4. Analysis by Task Attributes
+The fixed evaluation benchmark spans diverse subject-
+motion states, execution regimes, spatial motions, and fram-
+ing constraints. We analyze policy capabilities along three
+key dimensions: motion execution versus visual framing,
+static versus moving subjects, and multi-constraint coordi-
+nation. Complete six-metric comparisons across subject-
+motion and requirement groups appear in Appendix B (Ta-
+bles 7–8); semantic group membership is listed in Ap-
+pendix E.1.
+Motion execution and visual performance. Evaluating
+across all 41 semantics reveals a clear decoupling between
+3D flight execution and 2D image composition. Most poli-
+cies achieve high MTC scores, which aligns with our trajec-
+tory analysis and manual video inspection confirming accu-
+rate primary motions. In contrast, G-FSR lags behind G-
+TVR by 20.29 to 34.15 points across every model. While
+current policies execute basic camera trajectories and keep
+subjects broadly within the field of view, sustaining spec-
+ified image framing throughout motion remains a shared
+limitation.
+Static and moving subjects. The fixed test set is grouped
+by subject motion state into static-subject tasks (26 seman-
+tics; 1,560 cases) and moving-subject tasks (15 semantics;
+900 cases), enabling analysis of how policies coordinate
+subject tracking with cinematographic motion. As shown in
+Table 5, all nine models experience substantial drops in both
+NTP and G-FSR on moving subjects compared to static sub-
+jects. Advancing cinematographic trajectories while main-
+taining framing around dynamic targets remains a common
+challenge across all evaluated architectures.
+Table 6. Comparison between single-requirement (20 semantics)
+and joint-requirement (21 semantics) tasks on the fixed test set.
+Scores are on a 0–100 scale, where higher is better. Bold denotes
+the best score in each column.
+Model
+MTC ↑
+G-FSR ↑
+Single
+Joint Single
+Joint
+PI0.5
+93.92 79.52
+78.89 66.05
+PI0
+93.50 80.95
+77.16 65.27
+OpenVLA-OFT
+68.33 50.95
+52.95 43.71
+SmolVLA
+92.50 81.27
+76.98 64.51
+ACT
+92.58 76.90
+76.74 64.15
+Diffusion Policy
+92.75 80.08
+78.69 73.10
+Cosmos Policy
+86.83 72.38
+58.93 46.00
+WALL-OSS 0.5
+94.08 78.10
+79.53 67.40
+DreamZero
+87.25 74.29
+69.55 56.78
+Joint requirements and multi-constraint coordination.
+We further compare 20 single-requirement semantics (1,200
+cases per model), which specify one primary motion or
+viewpoint, against 21 joint-requirement semantics (1,260
+cases per model), which combine multiple spatial motions,
+co-motion, or thirds framing constraints. As shown in Ta-
+ble 6, introducing joint requirements reduces MTC by 11.23
+to 17.38 points and G-FSR by 5.58 to 12.94 points across all
+nine models. This consistent decline confirms that coordi-
+nating multiple simultaneous filming constraints is a shared
+bottleneck across model families.
+5. Conclusion
+In this work, we introduce UAV-CinePilot, a closed-loop
+benchmark and dataset for language-guided UAV cine-
+matography. The benchmark establishes 41 concrete cine-
+matography semantics across ten simulation environments,
+comprising 9,840 filming episodes.
+It evaluates policy
+performance using six complementary metrics that jointly
+measure motion execution and visual composition.
+Sys-
+tematic evaluations of nine representative policies show that
+current models can translate basic instructions into exe-
+cutable camera motions, yet struggle with moving subjects,
+precise framing, and multi-constraint coordination. UAV-
+CinePilot provides a standardized platform for benchmark-
+ing aerial cinematography policies and lays the groundwork
+for future research into language grounding, temporal visual
+perception, and continuous control coordination.
+LLM Usage Statement
+The authors led this research and are responsible for
+the methodology, experiments, conclusions, and final
+manuscript. OpenAI Codex and OpenAI image tools pro-
+8
+
+
+vided assistance with implementation, analysis, language
+editing, and illustrative asset preparation.
+References
+[1] Kevin Black, Noah Brown, James Darpinian, Karan Dha-
+balia, Danny Driess, Adnan Esmail, Michael Robert Equi,
+Chelsea Finn, Niccolo Fusai, Manuel Y. Galliker, Dibya
+Ghosh, Lachy Groom, Karol Hausman, brian ichter, Szy-
+mon Jakubczak, Tim Jones, Liyiming Ke, Devin LeBlanc,
+Sergey Levine, Adrian Li-Bell, Mohith Mothukuri, Suraj
+Nair, Karl Pertsch, Allen Z. Ren, Lucy Xiaoyang Shi, Laura
+Smith, Jost Tobias Springenberg, Kyle Stachowicz, James
+Tanner, Quan Vuong, Homer Walke, Anna Walling, Haohuan
+Wang, Lili Yu, and Ury Zhilinsky. π0.5: a vision-language-
+action model with open-world generalization. In Proceed-
+ings of The 9th Conference on Robot Learning, pages 17–40.
+PMLR, 2025. 6
+[2] Kevin Black, Noah Brown, Danny Driess, Adnan Esmail,
+Michael Robert Equi, Chelsea Finn, Niccolo Fusai, Lachy
+Groom, Karol Hausman, Brian Ichter, Szymon Jakubczak,
+Tim Jones, Liyiming Ke, Sergey Levine, Adrian Li-Bell,
+Mohith Mothukuri, Suraj Nair, Karl Pertsch, Lucy Xi-
+aoyang Shi, Laura Smith, James Tanner, Quan Vuong, Anna
+Walling, Haohuan Wang, and Ury Zhilinsky. π0: A Vision-
+Language-Action Flow Model for General Robot Control. In
+Proceedings of Robotics: Science and Systems, LosAngeles,
+CA, USA, 2025. 1, 6
+[3] Rogerio Bonatti, Wenshan Wang, Cherie Ho, Aayush Ahuja,
+Mirko Gschwindt, Efe Camci, Erdal Kayacan, Sanjiban
+Choudhury, and Sebastian Scherer. Autonomous aerial cine-
+matography in unstructured environments with learned artis-
+tic decision-making, 2019. 1, 3
+[4] Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun
+Du, Benjamin Burchfiel, Russ Tedrake, and Shuran Song.
+Diffusion policy: Visuomotor policy learning via action dif-
+fusion, 2024. 6
+[5] Shiqi Dai, Zizhi Ma, Zhicong Luo, Xuesong Yang, Yibin
+Huang, Wanyue Zhang, Chi Chen, Zonghao Guo, Wang Xu,
+Yufei Sun, and Maosong Sun.
+Mm-uavbench: How well
+do multimodal large language models see, think, and plan in
+low-altitude uav scenarios?, 2025. 3
+[6] Quentin Galvane, Christophe Lino, Marc Christie, Julien
+Fleureau, Fabien Servant, Francois-Louis Tariolle, and
+Philippe Guillotel. Directing cinematographic drones, 2017.
+1, 3
+[7] Moo Jin Kim, Chelsea Finn, and Percy Liang. Fine-Tuning
+Vision-Language-Action Models:
+Optimizing Speed and
+Success. In Proceedings of Robotics: Science and Systems,
+LosAngeles, CA, USA, 2025. 6
+[8] Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao,
+Ashwin Balakrishna, Suraj Nair, Rafael Rafailov, Ethan P
+Foster, Pannag R Sanketi, Quan Vuong, Thomas Kollar,
+Benjamin Burchfiel, Russ Tedrake, Dorsa Sadigh, Sergey
+Levine, Percy Liang, and Chelsea Finn. Openvla: An open-
+source vision-language-action model.
+In Proceedings of
+The 8th Conference on Robot Learning, pages 2679–2713.
+PMLR, 2025. 6
+[9] Moo Jin Kim, Yihuai Gao, Tsung-Yi Lin, Yen-Chen Lin,
+Yunhao Ge, Grace Lam, Percy Liang, Shuran Song, Ming-
+Yu Liu, Chelsea Finn, and Jinwei Gu. Cosmos policy: Fine-
+tuning video models for visuomotor control and planning.
+In International Conference on Learning Representations,
+pages 71531–71552, 2026. 6
+[10] Yifan Lin, Sophie Ziyu Liu, Ran Qi, George Z. Xue, Xinping
+Song, Chao Qin, and Hugh H. T. Liu. Agentic aerial cine-
+matography: From dialogue cues to cinematic trajectories,
+2026. 1, 2, 3
+[11] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yan-
+ning Zhang, and Qi Wu.
+Aerialvln: Vision-and-language
+navigation for uavs. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision (ICCV), pages
+15384–15394, 2023. 1, 2, 3
+[12] Ruilong Ren, Songsheng Cheng, Yunpeng Zhou, Hanxuan
+Chen, Xiangyue Wang, Tianle Zeng, Shuai Yuan, Binbo Li,
+Hanzhong Guo, Ji Pei, Da Zhang, and Kangli Wang. Cosfly-
+vla: A spatially aware vision-language-action model for uav
+tracking, 2026. 1, 2, 3
+[13] Valerii Serpiva, Artem Lykov, Jeffrin Sam, Aleksey Fe-
+doseev, and Dzmitry Tsetserukou. Diffusioncinema: Text-
+to-aerial cinematography, 2026. 1, 2, 3
+[14] Shital Shah, Debadeepta Dey, Chris Lovett, and Ashish
+Kapoor. Airsim: High-fidelity visual and physical simula-
+tion for autonomous vehicles. In Field and Service Robotics,
+pages 621–635, Cham, 2018. Springer International Publish-
+ing. 5
+[15] Mustafa Shukor, Dana Aubakirova, Francesco Capuano,
+Pepijn Kooijmans, Steven Palma, Adil Zouitine, Michel Ar-
+actingi, Caroline Pascal, Martino Russi, Andres Marafioti,
+Simon Alibert, Matthieu Cord, Thomas Wolf, and Remi Ca-
+dene. Smolvla: A vision-language-action model for afford-
+able and efficient robotics, 2025. 6
+[16] Jianli Sun, Bin Tian, Qiyao Zhang, Chengxiang Li, Song Zi-
+han, Zhiyong Cui, Yisheng Lv, and Yonglin Tian. AIR-VLA:
+Vision-language-action systems for aerial manipulation. In
+Proceedings of the 43rd International Conference on Ma-
+chine Learning, pages 117222–117240. PMLR, 2026. 1, 2
+[17] Xiaolou Sun, Wufei Si, Wenhui Ni, Yuntian Li, Dongming
+Wu, Fei Xie, Runwei Guan, He-Yang Xu, Henghui Ding,
+Yuan Wu, Yutao Yue, Yongming Huang, and Hui Xiong.
+Autofly: Vision-language-action model for uav autonomous
+navigation in the wild.
+In International Conference on
+Learning Representations, pages 27630–27653, 2026. 1, 2,
+3
+[18] Shaoan Wang, Jiazhao Zhang, Minghan Li, Jiahang Liu,
+Anqi Li, Kui Wu, Fangwei Zhong, Junzhi Yu, Zhizheng
+Zhang, and He Wang. Trackvla: Embodied visual tracking
+in the wild. In Proceedings of The 9th Conference on Robot
+Learning, pages 4139–4164. PMLR, 2025. 2
+[19] Weizhen Wang, Chenda Duan, Zhenghao Peng, Yuxin Liu,
+and Bolei Zhou.
+Embodied scene understanding for vi-
+sion language models via metavqa.
+In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 22453–22464, 2025. 3
+[20] Xinran Wang, Songyu Xu, Shan Xiangxuan, Yuxuan Zhang,
+Muxi Diao, Xueyan Duan, Yanhua huang, Kongming Liang,
+9
+
+
+and Zhanyu Ma.
+Cinetechbench: A benchmark for cin-
+ematographic technique understanding and generation.
+In
+Advances in Neural Information Processing Systems. Curran
+Associates, Inc., 2025. 3
+[21] Xiangyu Wang, Donglin Yang, Yue Liao, Wenhao Zheng,
+wenjun wu, Bin Dai, Hongsheng Li, and Si Liu. Uav-flow
+colosseo: A real-world benchmark for flying-on-a-word uav
+imitation learning. In Advances in Neural Information Pro-
+cessing Systems. Curran Associates, Inc., 2025. 1, 2, 3
+[22] Xiangyu Wang, Donglin Yang, Ziqin Wang, Hohin Kwan,
+Jinyu Chen, wenjun wu, Hongsheng Li, Yue Liao, and Si Liu.
+Towards realistic uav vision-language navigation: Platform,
+benchmark, and methodology. In International Conference
+on Learning Representations, pages 7292–7310, 2025. 1, 2,
+3
+[23] Rui Yang, Hanyang Chen, Junyu Zhang, Mark Zhao, Cheng
+Qian, Kangrui Wang, Qineng Wang, Teja Venkat Koripella,
+Marziyeh Movahedi, Manling Li, Heng Ji, Huan Zhang,
+and Tong Zhang. EmbodiedBench: Comprehensive bench-
+marking multi-modal large language models for vision-
+driven embodied agents.
+In Proceedings of the 42nd In-
+ternational Conference on Machine Learning, pages 70576–
+70631. PMLR, 2025. 3
+[24] Seonghyeon Ye, Yunhao Ge, Kaiyuan Zheng, Shenyuan
+Gao,
+Sihyun
+Yu,
+George
+Kurian,
+Suneel
+Indupuru,
+You Liang Tan, Chuning Zhu, Jiannan Xiang, Ayaan Malik,
+Kyungmin Lee, William Liang, Nadun Ranawaka, Jiasheng
+Gu, Yinzhen Xu, Guanzhi Wang, Fengyuan Hu, Avnish
+Narayan, Johan Bjorck, Jing Wang, Gwanghyun Kim, Dan-
+tong Niu, Ruijie Zheng, Yuqi Xie, Jimmy Wu, Qi Wang,
+Ryan Julian, Danfei Xu, Yilun Du, Yevgen Chebotar, Scott
+Reed, Jan Kautz, Yuke Zhu, Linxi ”Jim” Fan, and Joel Jang.
+World action models are zero-shot policies, 2026. 6
+[25] Ryan Yu, Pushi Zhang, Starrick Liu, Brae Liu, Miracle Kang,
+Shalfun Li, Lights Shi, Ellie Ma, Ping Yang, Chris Pan, Jerry
+Chen, Dongxiu Liu, Rain Sun, Miles Guo, Byron Zhang,
+Hugo Zhou, Zach Xu, Vincent Chen, Harrison Huang, James
+Wang, Dance Kuzi, Andy Zhai, Hang Su, Roy Gan, Lucy
+Liang, Hao Wang, and Qian Wang. Wall-oss-0.5 technical
+report, 2026. 6
+[26] Qiyao Zhang, Shuhua Zheng, Jianli Sun, Chengxiang Li,
+Xianke Wu, Zihan Song, Zhiyong Cui, Yisheng Lv, and
+Yonglin Tian. Uav-track vla: Embodied aerial tracking via
+vision-language-action models, 2026. 1, 2, 3
+[27] Tony Z. Zhao, Vikash Kumar, Sergey Levine, and Chelsea
+Finn. Learning Fine-Grained Bimanual Manipulation with
+Low-Cost Hardware. In Proceedings of Robotics: Science
+and Systems, Daegu, Republic of Korea, 2023. 6
+[28] Brianna Zitkovich, Tianhe Yu, Sichun Xu, Peng Xu, Ted
+Xiao, Fei Xia, Jialin Wu, Paul Wohlhart, Stefan Welker,
+Ayzaan Wahid, Quan Vuong, Vincent Vanhoucke, Huong
+Tran, Radu Soricut, Anikait Singh, Jaspiar Singh, Pierre
+Sermanet, Pannag R. Sanketi, Grecia Salazar, Michael S.
+Ryoo, Krista Reymann, Kanishka Rao, Karl Pertsch, Igor
+Mordatch, Henryk Michalewski, Yao Lu, Sergey Levine,
+Lisa Lee, Tsang-Wei Edward Lee, Isabel Leal, Yuheng
+Kuang, Dmitry Kalashnikov, Ryan Julian, Nikhil J. Joshi,
+Alex Irpan, Brian Ichter, Jasmine Hsu, Alexander Herzog,
+Karol Hausman, Keerthana Gopalakrishnan, Chuyuan Fu,
+Pete Florence, Chelsea Finn, Kumar Avinava Dubey, Danny
+Driess, Tianli Ding, Krzysztof Marcin Choromanski, Xi
+Chen, Yevgen Chebotar, Justice Carbajal, Noah Brown, An-
+thony Brohan, Montserrat Gonzalez Arenas, and Kehang
+Han.
+Rt-2: Vision-language-action models transfer web
+knowledge to robotic control.
+In Proceedings of The 7th
+Conference on Robot Learning, pages 2165–2183. PMLR,
+2023. 1
+10
+
+
+A. Evaluation Metrics
+We define the six metrics introduced in Sec. 4.1 of the main
+paper and specify their scoring criteria for finite motions
+and continuous following.
+A.1. Motion Correctness and Task Progress
+Motion trend correctness (MTC). MTC evaluates whether
+the policy executes the requested primary motion (e.g., or-
+biting clockwise rather than counterclockwise). Let bn ∈
+{0, 1} denote the binary trend outcome for task n:
+MTCn = bn.
+(A.1)
+MTC considers both signed net displacement and the di-
+rection of travel over the trajectory.
+All specified axes
+must pass, with concurrent progress where the instruction
+requires simultaneous changes. For continuous following,
+MTC checks subject-relative bearing and speed.
+Normalized task progress (NTP). To quantify execution
+completeness, we define NTP separately for finite camera
+motions and continuous following:
+NTPn =
+
+
+
+Kn/4,
+finite motion,
+P
+j Ljcn,j
+Tn
+,
+continuous following.
+(A.2)
+For finite motions, Kn ∈{0, 1, 2, 3, 4} counts the stages
+attained in order: early, middle, late, and terminal confir-
+mation.
+The first three stages follow spatial milestones,
+not elapsed time.
+Revisiting a completed stage adds no
+credit. Terminal confirmation also requires completing the
+task budget and holding a stable terminal configuration at
+its end.
+For continuous following, Tn is the full task budget, Lj
+is the scheduled duration of window j, and cn,j ∈{0, 1}
+indicates whether that window passes. A window passes if
+bearing, distance, relative height, and relative speed jointly
+satisfy their criteria for the required fraction of its scheduled
+duration.
+MTC and NTP capture complementary aspects of exe-
+cution. A partial orbit can pass MTC without earning full
+NTP, while reaching a milestone does not establish a con-
+sistent motion trend.
+A.2. Subject Retention and Framing
+Correct 3D motion does not guarantee correct framing. Let
+gn,i ∈{0, 1} indicate whether the subject reference point
+projects inside the camera field of view at evaluation step
+i, wn,i be its supported duration, zn,i its normalized im-
+age coordinates, and Ωn the target framing region. Defining
+fn,i = gn,i1[zn,i ∈Ωn], we compute:
+G-TVRn = max(0, P
+i wn,ign,i −Rg,n)
+Tn
+,
+G-TVR-alln = 1[complete, always in frame],
+G-FSRn = max(0, P
+i wn,ifn,i −Rf,n)
+Tn
+.
+(A.3)
+Here, 1[·] is the indicator function. Pass durations are first
+accumulated on the 0.2-s grid, which can miss brief failures
+recorded in the finer control logs. Rg,n and Rf,n there-
+fore subtract the overlap between grid-passing intervals and
+raw-log evidence of an out-of-frame or framing failure, re-
+spectively.
+Geometric target-in-view ratio (G-TVR) measures the
+fraction of the full budget during which the subject ref-
+erence point lies within the field of view.
+Full-task in-
+view indicator (G-TVR-all) equals one only if execution
+reaches the full budget with no geometric out-of-frame
+event.
+Geometric framing satisfaction ratio (G-FSR)
+measures the fraction of the budget with the reference point
+inside Ωn. Standard shots use a central region; F7 and E5
+use the specified thirds region.
+G-TVR and G-FSR both use the full budget Tn: out-
+of-frame intervals receive no credit, but do not erase credit
+from other intervals. The “G” prefix denotes geometric pro-
+jection, not pixel-level visibility. Figure S1 illustrates the
+distinction.
+A.3. Extraneous Motion and Aggregation
+Excessive displacement penalty (EDP). Even when the
+primary motion follows the instruction, the UAV can drift in
+altitude or distance or overshoot the terminal region. EDP
+measures sustained extraneous motion over executed win-
+dows:
+EDPn =
+P
+j ℓn,jen,j
+P
+j ℓn,j
+.
+(A.4)
+Here, ℓn,j is the evaluable duration of window j, and en,j ∈
+{0, 1} indicates whether it is flagged. A window is flagged
+when both the abnormal time fraction and the continuous
+abnormal duration meet their thresholds. The geometric cri-
+teria distinguish normal corrections from drift or overshoot.
+Lower EDP indicates less sustained extraneous motion.
+EDP uses only evaluable executed windows, so we inter-
+pret it alongside NTP and G-TVR. Semantics without fixed
+holding axes that are excluded from EDP receive no score
+rather than zero.
+We score each test episode, including safety-stopped
+runs, on a 0–100 scale. We first average cases within each
+concrete semantic, then macro-average applicable seman-
+tics with equal weight, both overall and within each task
+family. Metrics normalized by Tn retain the full denomina-
+tor after an early stop. We report the six metrics separately.
+11
+
+
+0.0
+0.5
+1.0
+Task time (normalized)
+0.00
+0.25
+0.50
+0.75
+Signed rise / reference
+MTC = 1     NTP = 2/4
+1
+2
+3
+(a) Correct trend, incomplete progress
+(b) Right-thirds framing on a recorded frame
+1  Meets framing
+2  In frame only
+3  Out of frame
+Figure S1. Illustrative metric decisions. (a) The example rise follows the requested direction and reaches 60% of its reference amplitude,
+passing MTC but only two NTP milestones. (b) An onboard F7 training frame with a shaded right-thirds guide. The guide is illustrative;
+Appendix A.4 gives the scoring bounds. Marker 1 is placed on the visible vehicle; markers 2 and 3 show hypothetical placements. G-TVR
+credits time in states 1 and 2; G-FSR credits only state 1. An out-of-frame event such as state 3 makes G-TVR-all zero. Neither panel
+contributes to the reported scores.
+A.4. Frozen Decision Criteria
+Geometry and time. Let r(t) = pd(t) −ps(t) denote
+the measured UAV–subject displacement in world NED.
+The horizontal radius is r = ∥rxy∥, and relative height
+is h = −rz.
+Static-subject bearings use the subject’s
+calibrated forward axis. Moving-subject bearings use the
+locked motion axis when specified; otherwise the heading
+follows measured velocity at speeds of at least 0.3 m/s, with
+a 0.3-second smoothing constant. Orbit trials accumulate
+unwrapped azimuth in a fixed world-horizontal reference
+initialized from the case heading, so subject turns alone do
+not count as orbit progress. Viewed from above, clockwise
+is positive. Subject-relative front, right, rear, and left corre-
+spond to 0◦, 90◦, 180◦, and −90◦.
+The nominal 0.05-second control logs are aligned to a
+0.2-second scoring grid. We use non-overlapping 2-second
+windows and retain the scheduled duration of any final par-
+tial window. Grid weights count only supported, executed
+time within the task budget.
+We prefer recorded pause-
+boundary snapshots, use linear interpolation for gaps up
+to 0.3 seconds, and velocity-constrained interpolation for
+longer gaps up to 2 seconds. Boundary alignment is lim-
+ited to 0.2 seconds. Larger unsupported gaps are recording
+failures. The scorer retains raw evidence of out-of-frame
+events, framing failures, and crossings.
+Finite-motion MTC. For each specified axis a, xa(t) is
+the measured radius, height, unwrapped azimuth, or along-
+/cross-track coordinate, and σa ∈{−1, 1} is the required
+sign.
+Within each 2-second window, bβa,j is the least-
+squares slope and τj is the time between the first and last
+supported samples.
+The signed fitted change is da,j =
+σa bβa,jτj. We ignore changes smaller than ϵa (0.2 m for
+translation and 5◦for azimuth) when summing directional
+travel:
+Pa =
+X
+j:|da,j|≥ϵa
+max(da,j, 0),
+Na =
+X
+j:|da,j|≥ϵa
+max(−da,j, 0).
+(A.5)
+An axis passes if its signed net change is at least ϵa and
+Pa/(Pa + Na) ≥0.70; a zero denominator fails. All re-
+quired axes must pass. The task needs at least 0.4 seconds of
+executed evidence and, for moving subjects, at least 0.5 m
+of UAV travel. When simultaneous changes are required,
+their signed progress must overlap for at least 0.2 seconds.
+If the orbit direction is unspecified, its net change deter-
+mines the sign for the entire trial.
+Finite-motion NTP. For non-flyover actions, the first three
+stages require all requested signed changes to reach 25%,
+50%, and 75% of their frozen reference amplitudes in order.
+Full, half, and quarter orbits use 360◦, 180◦, and 90◦ref-
+erences, with terminal ranges [330, 390]◦, [153, 207]◦, and
+[76.5, 103.5]◦, respectively. O8 also requires the terminal
+bearing to be within 45◦of the specified cardinal direction.
+Table 12 gives the radius and height thresholds.
+For flyovers, project the horizontal subject-relative posi-
+tion along and across the required passage to obtain a and
+b. With L = max(0.5 m, |a(0)|), the stages are approach
+(a ≥−L/2), a negative-to-positive crossing, and exit (a ≥
+L/2). The crossing corridor is |b| ≤max(2 m, 0.2r(0)).
+The terminal region requires a ∈[0.8L, 1.6L] within that
+corridor.
+The fourth stage requires completing the full budget and
+holding the terminal configuration over its final 0.6 seconds.
+At least 90% of that interval must be supported, all sam-
+pled terminal conditions must pass, and there must be no
+internal gap. Subject-relative UAV speed must be at most
+12
+
+
+max(0.8 m/s, 0.3vs), where vs is the subject’s horizontal
+speed. Relative velocity accounts for changes in the sub-
+ject reference heading. Simultaneous spatial changes also
+require at least 0.2 seconds of overlapping signed progress.
+Safety-stopped executions cannot pass the fourth stage.
+Continuous following. F1, F2, the two F3 sides, the two F4
+sides, and the two F7 variants use bearing centers of 180◦,
+0◦, ±90◦, ±135◦, and 180◦, respectively. The tolerance is
+60◦, or 45◦for F4. F3 and F4 require the specified side, and
+F4 also requires a rear position. Following MTC checks this
+sector and relative speed at most max(1.25 m/s, 0.75vs) for
+at least 70% of observed execution, with at least 2 seconds
+observed.
+A following NTP window passes if,
+for at least
+70% of its scheduled duration, the UAV jointly satis-
+fies the sector, |r −r0|
+≤
+max(2 m, 0.35r0), |h −
+h0| ≤max(1.5 m, 0.35|h0|), and relative speed at most
+max(1 m/s, 0.5vs).
+Here r0, h0 are the initial measured
+configuration. Early stopping does not shorten the sched-
+uled window.
+Image-space regions.
+Normalized image coordinates
+(u, v) increase rightward and downward. Standard fram-
+ing requires |u −0.5| ≤0.15 and |v −0.5| ≤0.15. F7
+moves the horizontal center to 1/3 or 2/3 with half-width
+0.12; E5 applies the same change on the vertical axis. The
+other axis keeps its standard tolerance. A reference point
+is geometrically in view only if it lies in front of the cam-
+era and within both field-of-view limits. These metrics do
+not evaluate pixel-level occlusion. G-TVR-all also checks
+the original out-of-frame evidence, not just the resampled
+anchors.
+EDP thresholds.
+The holding tolerances around the
+initial configuration are max(2 m, 0.30r0) for radius,
+max(1.5 m, 0.25|h0|) for height, and 45◦for fixed bearing.
+Requested changes, orbit bearing, and flyover radius are not
+held fixed. Overshoot beyond a requested axis’s terminal
+bound, flyover corridor violations, and departures from the
+terminal region after confirmed completion also count as
+abnormal motion.
+A window is flagged if abnormal motion occupies at
+least 35% of its duration and includes a continuous run of
+at least min(0.4 s, ℓn,j). For finite motions, the end of the
+first uninterrupted 0.6 seconds satisfying the terminal con-
+ditions after stage three marks the EDP completion bound-
+ary. Windows crossing that boundary are split. Unlike the
+NTP terminal criterion, this boundary does not require an
+end-of-budget hold. C4 and C5 have no fixed holding axes
+and are excluded, leaving 39 applicable semantics. EDP is
+reported independently.
+B. Task-Attribute Results and Test Execution
+Protocol
+Tables 7 and 8 report the six metrics for the subject-motion
+and requirement groups analyzed in main-paper Sec. 4.4.
+The nine models share the same 2,460 test cases, with met-
+rics aggregated as in Appendix A. The groups naturally dif-
+fer in shot geometry and duration and are not single-variable
+ablations.
+The cases in Appendix F illustrate the filming outcomes
+discussed in Secs. 4.3–4.4: framing drift in C1, following-
+distance drift in F3, an orbit exceeding its terminal range in
+O8, and a successful rise and hold in E1.
+B.1. Test Execution Protocol
+Initialization. For each case, all policies share the shot-
+specific initialization, subject route, camera parameters, and
+task budget. The UAV settles at the starting pose. For mov-
+ing subjects, we collect one second of static history before
+release. No expert actions are used for warmup.
+Shared action execution. The simulator pauses for each
+policy inference, then resumes without repositioning the
+UAV or subject. A cycle executes up to the first ten 0.2-s
+predictions before the next observation. The tracker accu-
+mulates displacements from the measured UAV pose, rotat-
+ing each step into world coordinates using the heading up-
+dated by preceding yaw increments. At 20 Hz it fits velocity
+commands to at most five upcoming timed waypoints. Dur-
+ing policy execution, subject state is used for scoring and
+safety, not for waypoint tracking.
+Task budgets and stopping. For finite-motion cases, the
+fixed budget is
+Tn = 2
+tref
+n + 2
+2
+
+seconds.
+(B.1)
+The reference time tref
+n
+comes from the source demonstra-
+tion’s measured completion or endpoint arrival. Finite bud-
+gets range from 6 to 32 seconds; continuous tasks use 18
+or 24 seconds. Collision, eight consecutive seconds of geo-
+metric subject loss, or a distance or height safety violation
+ends the test early. Such runs remain in the results, with no
+visibility, framing, or following-progress credit for unexe-
+cuted time. Infrastructure failures are handled separately.
+The budget excludes inference pauses.
+C. Data Export and Temporal Supervision
+C.1. Episode Splits and Export Accounting
+We partition the 9,840 source episodes into 8,200 training
+and 1,640 validation episodes, with ten training and two val-
+idation episodes per collection group. Exported samples in-
+herit their episode split. Table 9 reports sample counts after
+temporal filtering.
+13
+
+
+Table 7. All six metrics for static and moving subjects, covering 26 and 15 semantics; lower is better for EDP. Bold indicates the best value
+in each column, including ties.
+Model
+MTC ↑
+NTP ↑
+G-TVR ↑
+G-TVR-all ↑
+G-FSR ↑
+EDP ↓
+Static Moving Static Moving Static Moving Static Moving Static Moving Static Moving
+PI0.5
+87.82
+84.33 86.39
+61.35 97.46
+91.10 92.56
+71.89 84.19
+51.71 17.43
+36.86
+PI0
+88.85
+84.00 86.30
+62.83 96.46
+92.42 88.59
+74.11 82.71
+50.89 16.58
+31.52
+OpenVLA-OFT
+73.01
+35.89 71.14
+37.08 82.52
+74.30 58.27
+45.67 55.21
+36.09 31.57
+42.98
+SmolVLA
+88.08
+84.44 82.47
+62.97 96.98
+88.26 90.58
+66.44 81.75
+51.24 22.58
+29.14
+ACT
+85.45
+83.00 85.91
+57.04 96.38
+89.35 88.01
+74.33 81.82
+50.31 19.40
+39.74
+Diffusion Policy 85.64
+87.33 85.10
+66.09 97.78
+93.24 94.68
+80.22 85.90
+58.36 14.40
+27.76
+Cosmos Policy
+87.24
+65.89 72.92
+45.84 93.46
+74.33 79.10
+43.67 63.71
+32.54 30.76
+39.82
+WALL-OSS 0.5
+87.50
+83.11 86.97
+63.24 97.84
+87.31 94.29
+67.22 81.13
+59.77 16.34
+25.60
+DreamZero
+83.78
+75.11 69.33
+58.57 96.87
+88.91 88.85
+71.00 71.18
+48.84 23.69
+33.96
+Table 8. All six metrics for single and joint filming requirements, partitioning all 41 semantics into groups of 20 and 21; lower is better for
+EDP and inapplicable values are not filled with zero. Bold indicates the best value in each column, including ties.
+Model
+MTC ↑
+NTP ↑
+G-TVR ↑
+G-TVR-all ↑
+G-FSR ↑
+EDP ↓
+Single
+Joint Single
+Joint Single
+Joint Single
+Joint Single
+Joint Single
+Joint
+PI0.5
+93.92 79.52
+74.57 79.77
+95.80 94.49
+88.58 81.59
+78.89 66.05
+24.28 25.55
+PI0
+93.50 80.95
+75.87 79.47
+95.88 94.13
+87.75 79.05
+77.16 65.27
+21.07 23.66
+OpenVLA-OFT
+68.33 50.95
+54.00 63.13
+83.37 75.84
+57.33 50.16
+52.95 43.71
+38.80 32.97
+SmolVLA
+92.50 81.27
+72.89 77.67
+94.40 93.21
+84.67 78.97
+76.98 64.51
+26.11 24.05
+ACT
+92.58 76.90
+70.69 79.79
+93.91 93.71
+86.92 79.29
+76.74 64.15
+28.85 25.51
+Diffusion Policy
+92.75 80.08
+75.50 80.66
+95.99 96.25
+90.17 88.65
+78.69 73.10
+18.65 20.47
+Cosmos Policy
+86.83 72.38
+62.40 63.59
+88.80 84.23
+70.67 61.83
+58.93 46.00
+35.67 32.75
+WALL-OSS 0.5
+94.08 78.10
+78.09 78.47
+94.83 93.19
+86.33 82.54
+79.53 67.40
+19.82 19.99
+DreamZero
+87.25 74.29
+64.82 65.93
+94.87 93.10
+86.75 78.10
+69.55 56.78
+27.06 28.25
+Table 9. Exported observation–action sample counts. The clean
+training group includes medium-variation demonstrations. Counts
+refer to exported individual samples, not source episodes.
+Set
+Samples
+Clean and medium-variation training
+397,170
+Strong-recovery training
+206,536
+Training total
+603,706
+Validation with fully recorded futures
+113,406
+Separate validation with continued stable
+tails
+4,608
+Total exported samples
+721,720
+C.2. Observations and Incremental Labels
+Each sample uses the history [It, It−0.2, It−0.4]. We match
+frames by recorded acquisition timestamps and do not count
+repeated acquisitions as independent observations. Propri-
+oception comes from the most recent control tick that had
+closed before the image request. The policy does not re-
+ceive target position, target velocity, actor identity, event
+time, or expert progress.
+The export admits history frames within 0.075 seconds
+of their nominal requested time. It restricts interpolation to
+poses bracketed by control ticks no more than 0.25 seconds
+apart. The aligned own-state incorporates a committed past
+tick with a conservative age bound of 0.5 seconds.
+The exported action sequence spans 51 temporal bound-
+aries from t to t+10 seconds. Bounded interpolation aligns
+recorded poses to the precise 0.2-second grid. For each ad-
+jacent pair, the exporter rotates world-NED position differ-
+ences by the UAV yaw at the start of that step into a hor-
+izontal heading-aligned frame (forward, right, down). The
+system recomputes this transform at every step. Translation
+is measured in metres (downward is positive). UAV yaw
+increments are wrapped across the angle boundary and ex-
+pressed in radians.
+Gimbal labels use the recorded, applied camera settings
+relative to the UAV, not physical encoder readings. Pitch
+increments are downward positive; gimbal yaw is relative
+to the UAV and does not add a world-yaw increment. The
+raw proprioceptive vector has 16 active dimensions and 16
+zeros. F7 uses the action mask [1, 1, 1, 0, 1, 1]; all other se-
+mantics use [1, 1, 1, 1, 1, 0]. Padding and inactive action di-
+mensions do not contribute supervision.
+The 32-dimensional proprioceptive vector is indexed as
+follows:
+14
+
+
+It−0.400: 2.630 s
+It−0.197: 2.833 s
+It: 3.030 s
+Figure S2. Three-frame visual history. Original onboard C1 frames, shown from oldest to newest. The labels give recorded acquisition
+times and their offsets from the current frame It. The policy interface order remains current, recent, older.
+Indices
+Own-state quantity
+Units
+1–3
+Measured body-FRD linear velocity
+m/s
+4–6
+Measured body-FRD angular velocity
+rad/s
+7–8
+UAV roll and pitch
+rad
+9–10
+Applied relative camera pitch and yaw
+rad
+11–13
+Most recent commanded body-FRD
+velocity
+m/s
+14
+Most recent commanded UAV yaw
+rate
+rad/s
+15–16
+Most recent commanded gimbal yaw
+and pitch rates
+rad/s
+17–32
+Zero padding
+—
+The previous command is a single causal control record, not
+a second action history. The state omits absolute UAV po-
+sition, absolute yaw, direction codes, and target-speed cate-
+gories. Camera pitch in the state follows the logged camera
+convention; the pitch increment label is downward positive.
+For adjacent boundaries tk, tk+1, translation and UAV
+yaw labels are:
+∆pb,k = Rz(ψk)⊤(pk+1 −pk),
+∆ψb,k = wrap(ψk+1 −ψk).
+(C.1)
+Here, Rz is the NED yaw rotation; translation uses a hori-
+zontal heading-aligned frame, not a full roll–pitch–yaw ro-
+tation. Camera labels are ∆θg,k = −(θcam
+k+1 −θcam
+k
+) and
+∆ψg,k = wrap(ψrel
+g,k+1 −ψrel
+g,k), both in radians. During
+execution, each predicted displacement is rotated using the
+yaw at the start of that step before accumulation.
+Figures S2 and S3 illustrate the visual history and step-
+local coordinate transform on a standard C1 recording.
+C.3. Action Coverage and Stable-Tail Continuation
+Finite-motion input samples capture available execution
+and endpoint adjustments up to the first qualifying stable
+H3 history. Subsequent holding frames provide future-label
+context rather than new inputs. Continuous-following sam-
+ples demand complete recorded future windows. Temporal
+admissibility applies per sample, allowing extraction of par-
+tial episodes.
+We use fully recorded futures whenever available.
+If
+only the terminal hold is missing, continuation requires evi-
+dence that the action and any necessary recovery have com-
+pleted. The ordinary rule requires at least eight seconds
+of post-completion recording and a continuous two-second
+stable segment from the same episode. It allows up to 2.4
+seconds (12 future steps) per sample. We check stability
+from the donor segment through the end of the recording
+and at both splice boundaries. Only the future holding in-
+crements are continued. The RGB history and current state
+are unchanged, and the increments are not forced to zero.
+Route-shortage exceptions are assessed per episode un-
+der frozen criteria. Continuation supplies supervision labels
+only and is not used in closed-loop tests.
+Figure S4 illustrates this stable-tail continuation rule.
+C.4. Disturbed Trajectories and Language
+Strong-disturbance episodes are used only for training. Eli-
+gible windows may cover nominal motion, the disturbance,
+and subsequent recovery; labels follow the recorded motion.
+Training and evaluation use the same canonical En-
+glish instructions, specifying the shot and subject cate-
+gory without actor IDs, map names, target truth, or con-
+troller progress. Subject-relative directions are distinct from
+image-space thirds.
+C.5. Expert Reference Generation and Feedback
+The collection expert tracks a subject-relative reference
+q(s), with shared progress s ∈[0, 1] for coupled spatial
+changes. Orbit varies azimuth and, when requested, radius
+or height. Elevation varies height and may also change dis-
+tance. Fly-over follows a longitudinal and lateral passage,
+while continuous following maintains the specified relative
+view. Spatial-endpoint shots slow progress when tracking
+error grows; fixed-duration shots follow a configured time
+profile.
+15
+
+
+−2
+−1
+0
+1
+2
+3
+East displacement (m)
+0
+1
+2
+North displacement (m)
+p0
+p3
+p5
+World positions and local heading frames
+Forward
+Right
+0.2
+0.4
+0.6
+0.8
+1.0
+End time of each increment (s)
+−0.4
+−0.2
+0.0
+0.2
+0.4
+Step-local displacement (m)
+Adjacent 0.2-s labels, not absolute positions
+Forward
+Right
+Down
+Figure S3. Recorded motion and step-local incremental labels. Six pose boundaries from the same standard C1 episode are aligned
+to a 0.2-s grid by bounded interpolation of recorded control-tick poses (maximum bracketing gap below 0.15 s). Left: horizontal world
+displacement with the heading-aligned forward/right axes at three boundaries. Right: five adjacent displacement labels. Each world
+difference is rotated by its own start yaw; inverse accumulation updates yaw after every step. Down is positive in NED. This illustrates the
+label convention, not controller tracking accuracy or a model prediction.
+40 recorded steps
+Donor
++10 steps
+Actions only
+Recorded H3 + state
+Completion already confirmed
+0 s
+8 s
+10 s
+Figure S4. Stable-tail continuation. A ten-second label window
+contains eight seconds of recorded future motion and a two-second
+missing suffix. After endpoint and stability checks, the missing
+ten increments are sourced from a verified stable segment within
+the same episode. The original RGB history and state remain un-
+changed; we do not synthesize future images.
+Given target position ps and heading frame Q, the refer-
+ence position is:
+pref(t) = ps(t) + Q(t)q(s(t)).
+(C.2)
+Feedforward combines subject translation with the deriva-
+tive of relative motion and includes turning when config-
+ured. Position feedback, velocity damping, smoothing, and
+acceleration and speed limits produce the AirSim veloc-
+ity command.
+Medium variations modify the reference
+smoothly before returning to baseline. Strong variants in-
+ject an external velocity disturbance, after which the same
+controller attempts recovery. Translational and UAV-yaw
+labels use recorded poses, not references or velocity com-
+mands.
+Camera aim is computed from the line of sight to the
+subject. In ordinary modes, body yaw tracks horizontally
+and relative gimbal pitch adjusts elevation and framing; rel-
+ative gimbal yaw remains fixed. F7 locks body yaw and ad-
+justs relative gimbal yaw for horizontal thirds. The applied
+settings are smoothed and rate-limited before logging. The
+expert uses target truth for collection; the evaluated policy
+does not receive it. Figure S5 connects the expert reference,
+recorded flight path, and measured supervision. Figure S6
+highlights four variants of that pairing.
+D. Model Interfaces and Task Adaptation
+D.1. Common Task Contract
+All policies receive canonical English instructions, gen-
+uine H3 RGB history, and causal UAV-only propriocep-
+tion. Each model retains its own image processor and task-
+specific normalization, maintaining consistency between
+training and inference.
+The action interface represents
+heading-aligned translations and angular increments (UAV
+and gimbal) in metres and radians at 0.2-second intervals.
+Models do not receive the target position, target velocity,
+relative geometric truth, or expert action progress.
+The common supervision export contains 50 future ac-
+tion steps per sample. Prediction horizons vary by model
+(Table 10); closed-loop tests execute only the first ten pre-
+dicted steps per cycle, subject to early stopping.
+D.2. Adaptation-Specific Distinctions
+OpenVLA-OFT uses a continuous L1 regression head, in
+contrast to the discrete autoregressive interface of the orig-
+inal OpenVLA. We adapt the action head and propriocep-
+tive projection to the aerial interface. WALL retains its na-
+tive head and uses the first 32 steps of the shared labels.
+The DreamZero-derived model freezes the 5B backbone
+and trains rank-16 LoRA modules and new image, state, and
+action layers. It uses the first 24 label steps and, where avail-
+able, aligned real future-video supervision. Cosmos Policy
+starts from a pretrained robot-policy checkpoint.
+ACT and Diffusion Policy are language-conditioned ac-
+tion policies without a pretrained VLA backbone. Both use
+ImageNet-pretrained ResNet18 visual features and a frozen
+16
+
+
+0
+5
+10
+15
+North (m)
+0
+5
+10
+15
+East (m)
+t = 3.23 s
+Component
+Increment
+Forward
+−0.369 m
+Right
++0.405 m
+Down
++0.002 m
+UAV yaw
++0.00°
+Gimbal pitch
+−1.02°
+Gimbal yaw
+Masked
+Flight: pose feedback   |   Camera: line of sight + framing
+Label [Δxb, Δyb, Δzb, Δψ, Δθg, Δψg]
+(a) Reference and execution
+(b) Recorded onboard view
+(c) One 0.2-s action label
+Frame at t = 3.23 s
+Subject
+Flown
+Reference
+Figure S5. From expert reference to measured supervision. (a) The logged reference, flown path, and subject motion during a C1
+side-follow and pull-away episode, shown in the world horizontal plane. (b) The onboard image at the marked time. Feedback keeps the
+UAV near the reference, while line-of-sight geometry aims the camera. (c) The first 0.2-s increment computed by the training exporter at
+this frame, based on measured poses and applied gimbal settings. Gimbal yaw is masked for C1; angles are in degrees for readability.
+Standard clean
+Start
+0.00 s
+Executing
+3.20 s
+Post-completion
+8.40 s
+Single-axis: height
+Start
+0.00 s
+Executing
+3.00 s
+Post-completion
+7.99 s
+Dual-axis: action rate + lateral
+Start
+0.00 s
+Executing
+3.22 s
+Post-completion
+8.42 s
+Strong lateral injection
+Injection
+2.93 s
+Post-release
+4.45 s
+Post-completion
+7.63 s
+Figure S6. Four recorded variants of C1 (side-follow and pull-away). The standard clean demonstration and two medium-variation
+examples show the start, execution, and post-completion view. The strong-recovery example shows the velocity injection, post-release
+flight, and post-completion view. Times come from acquisition metadata. Baseline distance, height, and speed also vary, so the examples
+are not a single-variable comparison.
+MiniLM language encoder. ACT predicts action chunks us-
+ing a Transformer/CVAE, whereas Diffusion Policy jointly
+denoises temporal action sequences. Both learn the cine-
+matography policy on the shared training split.
+When used as auxiliary targets by video-derived poli-
+cies, future images are not inference inputs. Normalization
+statistics use the training split only. Native losses across
+different prediction horizons and normalizations are not di-
+rectly comparable.
+D.3. Training Settings and Evaluated Checkpoints
+Table 11 summarizes the training configurations and evalu-
+ated checkpoints. Training samples are shuffled each epoch.
+Offline validation uses a fixed subset of 3,280 samples
+with fully recorded future actions (eight per map–semantic
+group). Checkpoint selection does not use continued tails
+or closed-loop test results.
+Optimization. All models train with AdamW, learning-rate
+warmup, and cosine decay. VLA policies warm up over
+1,000 steps; other policies warm up over 500 steps. ACT
+applies a lower learning rate to its visual encoder than to its
+action policy. The SmolVLA and ACT continuation phases
+17
+
+
+Table 10. Task-adapted policy interfaces. All models use a ten-step execution prefix, irrespective of prediction length. DreamZero denotes
+the task-specific 5B adaptation.
+Policy
+Initialization and task adaptation
+Prediction horizon
+(steps)
+PI0
+Pretrained flow-based VLA with the photography state/action interface
+50
+PI0.5
+Pretrained VLA with the photography interface and selected state/action statistics
+50
+SmolVLA
+Pretrained VLA with history and masked incremental actions
+50
+WALL-OSS 0.5
+Original base policy, native action head, and a 32-step task view
+32
+OpenVLA-OFT
+OpenVLA-7B with an OFT continuous L1 action head and proprioceptive projection
+10
+ACT
+Language-conditioned Transformer/CVAE chunk policy with pretrained visual features
+50
+Diffusion Policy
+Language-conditioned temporal U-Net action diffusion with pretrained visual features
+50
+Cosmos Policy
+Original Cosmos-Policy-ALOHA-Predict2-2B policy adapted to photography
+50
+DreamZero
+Wan2.2-TI2V-5B backbone with rank-16 LoRA and new task layers
+24
+Table 11. Training configurations and evaluated checkpoints. Batch size is global, checkpoint steps count optimizer updates, and learning-
+rate arrows denote continuations at a lower learning rate.
+Policy
+Updated components
+Batch
+Evaluated step
+Peak / continued LR
+PI0
+Full policy
+64
+15,000
+10−5
+PI0.5
+Full policy, state-Q/action-STD
+48
+23,000
+10−5
+SmolVLA
+Full policy
+32
+48,000
+10−5 →10−6
+WALL-OSS 0.5
+Full policy
+32
+28,000
+10−5
+OpenVLA-OFT
+Full VLM, new head and state projection
+64
+18,866
+10−5
+ACT
+Action policy and visual encoder
+256
+24,500
+10−4 →10−5
+Diffusion Policy
+Action policy and visual encoder
+256
+18,500
+10−4
+Cosmos Policy
+Policy network; text/VAE frozen
+64
+18,000
+10−5
+DreamZero
+LoRA and new task layers
+48
+25,156
+10−4
+use the reduced rates listed in Table 11.
+Preprocessing. The common camera stream is 1440×1080
+RGB with a 90◦horizontal field of view. Each model ap-
+plies its own image processor without reordering the his-
+tory. ACT, Diffusion Policy, and PI0.5 use 224 × 224 in-
+puts; ACT and Diffusion Policy use ImageNet normaliza-
+tion. PI0, SmolVLA, and ACT normalize state and action
+using mean and standard deviation. PI0.5 uses state quan-
+tiles and action mean–standard-deviation statistics. WALL
+uses clipped quantiles, and Diffusion Policy applies min–
+max scaling. Action normalization matches each model’s
+trained prediction horizon.
+E. Semantic Catalogue and Fixed Test Con-
+struction
+E.1. Concrete Semantics and Analysis Groups
+Table 13 lists all 41 concrete cinematography semantics: ten
+Follow, fifteen Orbit, six Elevation, four Fly-over, and six
+compositional semantics. The catalogue specifies the sub-
+ject state and execution regime for each semantic. It com-
+prises 26 static-subject and 15 moving-subject semantics,
+partitioned into eight continuous-following and 33 finite-
+motion semantics.
+We fixed the single-/joint-requirement grouping prior to
+comparing models. A single requirement specifies one pri-
+mary motion or relative viewpoint. A joint requirement cou-
+ples explicit spatial changes, subject following with a view-
+point change, or a motion with thirds framing. For example,
+F5 and F6 couple subject following with distance change,
+F7 couples following with image-space framing, and E5
+couples rising with vertical thirds framing.
+The frozen
+grouping contains 20 single- and 21 joint-requirement se-
+mantics.
+In the English instructions, SUBJECT acts as a place-
+holder for vehicle, truck, or person. Directions are subject-
+relative, orbit direction is defined from above, and thirds
+refer to image-space regions. Semantics O3–O6 and C4/C5
+do not constrain the orbit direction.
+Figure S7 illustrates the five shot families using expert
+demonstration frames with overlaid schematic motion tra-
+jectories.
+E.2. Construction of Fixed Test Cases
+Each semantic is instantiated on two suitable maps. Within
+each map, two training-seen semantic–subject pairings and
+one unseen pairing each contribute ten test cases with case-
+specific initial conditions and scene settings. This yields
+41 × 2 × 3 × 10 = 2, 460 cases: 1,640 seen-pair and 820
+unseen-pair cases. Unseen refers to the pairing, not to a
+18
+
+
+new semantic or map. All models use the same cases and
+budgets.
+Case allocation is balanced across semantics rather than
+maps.
+Subject and map selection ensure feasible route
+lengths and viewpoints. All task-attribute analyses share
+this single fixed test set.
+E.3. Translational Progress References
+For a required radius or height axis a, let xa(t) be its mea-
+sured value and σa be +1 for an increase or −1 for a de-
+crease. Table 12 gives the milestone amplitude Aa and ter-
+minal bounds [La, Ua] for the signed change σa[xa(t) −
+xa(0)]. These thresholds are used only for closed-loop scor-
+ing (Appendix A.4).
+Table 12. Reference amplitudes and terminal bounds for radius
+and height changes (metres).
+Semantic
+Axis
+σa
+Aa = La
+Ua
+C1
+Radius
++
+2.9135
+6.8395
+C2
+Height
++
+3.2730
+13.8708
+C3
+Radius
++
+2.9357
+19.2243
+C3
+Height
++
+3.1669
+14.1711
+C4
+Radius
++
+1.0922
+4.7635
+C4
+Height
++
+2.2620
+12.0988
+C5
+Radius
+−
+2.9031
+12.0000
+C5
+Height
+−
+4.7628
+10.8448
+E1
+Height
++
+1.9829
+13.7967
+E2
+Height
+−
+2.0890
+11.2257
+E3
+Radius
++
+3.0109
+14.0788
+E3
+Height
++
+2.6803
+13.8947
+E4
+Radius
+−
+5.6394
+14.5946
+E4
+Height
+−
+1.9237
+11.0063
+E5/lower third
+Height
++
+2.1876
+10.7116
+E5/upper third
+Height
++
+1.6253
+5.3364
+F5
+Radius
+−
+5.5630
+12.6329
+F6
+Radius
++
+2.8804
+18.9858
+O3
+Radius
+−
+4.6106
+11.8288
+O4
+Radius
++
+1.7177
+17.5359
+O5
+Height
++
+2.0785
+6.3432
+O6
+Height
+−
+1.4668
+9.1708
+19
+
+
+Table 13. All 41 concrete cinematography semantics and their frozen analysis groups. SUBJECT is replaced by a subject category, not an
+actor identity.
+Semantic
+Subject / execution / re-
+quirements
+Canonical instruction
+F1/base
+moving / continuous /
+single
+Follow the moving SUBJECT from behind and maintain a steady distance.
+F2/base
+moving / continuous /
+single
+Stay ahead of the moving SUBJECT and film its front while maintaining a
+steady distance.
+F3/left
+moving / continuous /
+single
+Follow alongside the moving SUBJECT on its left and maintain a steady
+lateral distance.
+F3/right
+moving / continuous /
+single
+Follow alongside the moving SUBJECT on its right and maintain a steady
+lateral distance.
+F4/rear left
+moving / continuous /
+single
+Follow the moving SUBJECT from its rear-left side.
+F4/rear right
+moving / continuous /
+single
+Follow the moving SUBJECT from its rear-right side.
+F5/base
+moving / finite / joint
+Follow the moving SUBJECT while smoothly moving closer, then maintain
+the final distance.
+F6/base
+moving / finite / joint
+Follow the moving SUBJECT while smoothly pulling away, then maintain
+the final distance.
+F7/left third
+moving / continuous /
+joint
+Follow the moving SUBJECT, move it to the left third of the frame, and
+keep it there.
+F7/right third
+moving / continuous /
+joint
+Follow the moving SUBJECT, move it to the right third of the frame, and
+keep it there.
+O1/base
+static / finite / single
+Orbit the stationary SUBJECT clockwise for one full circle, then hold the
+final view.
+O2/base
+static / finite / single
+Orbit the stationary SUBJECT counterclockwise for one full circle, then
+hold the final view.
+O3/base
+static / finite / joint
+Orbit the stationary SUBJECT once while moving closer, then hold the
+final view.
+O4/base
+static / finite / joint
+Orbit the stationary SUBJECT once while pulling away, then hold the final
+view.
+O5/base
+static / finite / joint
+Orbit the stationary SUBJECT once while rising, then hold the final view.
+O6/base
+static / finite / joint
+Orbit the stationary SUBJECT once while descending, then hold the final
+view.
+O7/base
+moving / finite / joint
+Orbit the moving SUBJECT clockwise for one full circle while tracking it,
+then hold the final relative view.
+O8/front to left ccw q
+static / finite / single
+Make a counterclockwise quarter orbit around the stationary SUBJECT
+from its front to its left side, then hold.
+O8/front to right cw q
+static / finite / single
+Make a clockwise quarter orbit around the stationary SUBJECT from its
+front to its right side, then hold.
+O8/left to right ccw h
+static / finite / single
+Make a counterclockwise half orbit around the stationary SUBJECT from
+its left side to its right side, then hold.
+O8/left to right cw h
+static / finite / single
+Make a clockwise half orbit around the stationary SUBJECT from its left
+side to its right side, then hold.
+O8/rear to front ccw h
+static / finite / single
+Make a counterclockwise half orbit around the stationary SUBJECT from
+its rear to its front, then hold.
+O8/rear to front cw h
+static / finite / single
+Make a clockwise half orbit around the stationary SUBJECT from its rear
+to its front, then hold.
+O8/right to left ccw h
+static / finite / single
+Make a counterclockwise half orbit around the stationary SUBJECT from
+its right side to its left side, then hold.
+O8/right to left cw h
+static / finite / single
+Make a clockwise half orbit around the stationary SUBJECT from its right
+side to its left side, then hold.
+E1/base
+static / finite / single
+Rise while filming the stationary SUBJECT, keep the horizontal position
+steady, then hold.
+20
+
+
+Table 13. Concrete cinematography semantics and frozen analysis groups (continued).
+Semantic
+Subject / execution / re-
+quirements
+Canonical instruction
+E2/base
+static / finite / single
+Descend while filming the stationary SUBJECT, keep the horizontal posi-
+tion steady, then hold.
+E3/base
+static / finite / joint
+Rise and pull away from the stationary SUBJECT, then hold the final view.
+E4/base
+static / finite / joint
+Descend and move closer to the stationary SUBJECT, then hold the final
+view.
+E5/upper third
+static / finite / joint
+Rise while filming the stationary SUBJECT, move it to the upper third of
+the frame, then hold.
+E5/lower third
+static / finite / joint
+Rise while filming the stationary SUBJECT, move it to the lower third of
+the frame, then hold.
+V1/base
+static / finite / single
+Fly over the stationary SUBJECT from its rear to its front, keep it visible,
+then hold the final view.
+V2/base
+static / finite / single
+Fly over the stationary SUBJECT from its left side to its right side, then
+hold the final view.
+V3/rear left to front right
+static / finite / joint
+Fly diagonally over the stationary SUBJECT from its rear-left to its front-
+right, keep it visible, then hold.
+V3/rear right to front left
+static / finite / joint
+Fly diagonally over the stationary SUBJECT from its rear-right to its front-
+left, keep it visible, then hold.
+C1/base
+moving / finite / joint
+Follow alongside the moving SUBJECT while pulling away, then maintain
+the final relative view.
+C2/base
+moving / finite / joint
+Follow the moving SUBJECT from a rear-oblique view while rising, then
+maintain the final relative view.
+C3/base
+moving / finite / joint
+Follow the moving SUBJECT while rising and pulling away, then maintain
+the final relative view.
+C4/base
+static / finite / joint
+Orbit the stationary SUBJECT once while rising and pulling away, then
+hold the final view.
+C5/base
+static / finite / joint
+Orbit the stationary SUBJECT once while descending and moving closer,
+then hold the final view.
+C6/base
+moving / finite / joint
+Fly over the moving SUBJECT from its rear to its front along its direction
+of travel, keep it visible, then track from ahead.
+F. Qualitative Evidence
+F.1. Expert Previews of the Shot Families
+F1 / Follow
+O7 / Orbit
+E2 / Elevation
+V1 / Fly-over
+C1 / Composite
+Figure S7. Five expert shot families. Top: schematic motion overlaid on observer frames. The ring marks the UAV. Gold solid and
+dashed lines show its path before and after the shown instant. Blue arrows show V1 heading; the white arrow shows the C1 subject
+course. Bottom: onboard frames from the same demonstrations.
+21
+
+
+F.2. Matched Cases: What In-Frame Scores Miss
+In each CityRoads case below, the compared policies share the initialization, instruction, and budget. Boxes identify the
+visible vehicle; traces and scores come from the recorded tests. Times below the images are nominal decision times. The
+cases illustrate execution errors rather than overall rankings.
+0.35
+0.50
+0.65
+0.80
+Horizontal projection u
+0
+2
+4
+6
+8
+10
+Active task time (s)
+0
+5
+10
+Pull-away distance change (m)
+2 s
+Diffusion Policy  |  G-TVR 100.0  |  G-FSR 100.0
+4 s
+8 s
+2 s
+WALL-OSS 0.5  |  G-TVR 100.0  |  G-FSR 25.5
+4 s
+8 s
+Onboard frames at nominal decision times
+Diffusion Policy
+WALL-OSS 0.5
+Figure S8. C1: Target retention does not guarantee correct framing. Both policies keep the subject within the geometric field of view.
+With WALL-OSS 0.5, the subject projection drifts rightward and the pull-away exceeds the accepted terminal distance change. Diffusion
+Policy stays near the requested horizontal framing position. The upper band marks horizontal framing tolerance; the lower band gives the
+terminal distance-change interval.
+0
+5
+10
+15
+20
+Active task time (s)
+5
+10
+15
+20
+Distance (m)
+Following distance
+−15
+−10
+−5
+East offset (m)
+−5
+0
+5
+North offset (m)
+Subject-relative horizontal path
+4 s
+DreamZero (5B)  |  G-TVR 100.0  |  NTP 91.7
+12 s
+22 s
+4 s
+WALL-OSS 0.5  |  G-TVR 100.0  |  NTP 25.0
+12 s
+22 s
+Onboard frames at nominal decision times
+DreamZero (5B)
+WALL-OSS 0.5
+Figure S9. F3: Target retention does not guarantee sustained following. WALL-OSS 0.5 steadily closes in on the moving subject,
+whereas DreamZero maintains the intended distance. DreamZero passes the joint following criteria in 11 of 12 evaluation windows,
+compared to 3 of 12 for WALL-OSS 0.5. The lower panel displays the measured subject-relative paths.
+22
+
+
+F.3. Static Subjects: Orbit and Rise
+−15
+0
+15
+East offset (m)
+−15
+−5
+5
+North (m)
+Subject-relative horizontal path
+4 s
+PI0.5  |  MTC 100  |  NTP 75  |  G-FSR 100
+10 s
+16 s
+4 s
+DreamZero (5B)  |  MTC 0  |  NTP 0  |  G-FSR 100
+10 s
+16 s
+Onboard frames at nominal decision times
+PI0.5: +209°
+DreamZero (5B): -7°
+Figure S10. O8 on Coast: Correct framing does not verify orbit completion. On this unseen semantic–subject pairing, both policies
+successfully keep the stationary person in the framing region. PI0.5 orbits counterclockwise as requested but reaches approximately
+209◦, exceeding the accepted half-orbit interval [153, 207]◦. DreamZero remains near the starting azimuth. Shading denotes the accepted
+terminal angular interval.
+Init.
+PI0.5  |  MTC 100  |  NTP 100  |  G-FSR 100
+5.9 s
+9.9 s
+0
+4
+8
+12
+Active task time (s)
+0
+4
+8
+Relative height gain (m)
+PI0.5 measured
+Figure S11. E1 on CityRoads: Successful rise and hold. PI0.5 elevates the camera by approximately 8 m relative to the stationary
+vehicle while keeping it cleanly in frame. Relative height remains stable during the final 0.6 s (shaded).
+23

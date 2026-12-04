@@ -1,0 +1,1302 @@
+FaB-Fly: Foresight and Backtracking for
+Aerial Vision-and-Language Navigation
+Masanari Oi1
+Taiki Miyanishi2
+Nakamasa Inoue1
+Daisuke Oba1
+Naoaki Okazaki1,3,4
+1Institute of Science Tokyo
+2The University of Tokyo
+3NII LLMC
+4AIST
+masanari.oi@nlp.comp.isct.ac.jp
+Abstract
+In aerial vision-and-language navigation, an unmanned
+aerial vehicle (UAV) follows natural-language instructions
+specifying landmarks and movement relative to them. Re-
+cent memory-based hierarchical approaches retrieve can-
+didate landmark locations from memory and use a planner
+to select successive targets. However, several locations may
+match the same landmark description, so the planner must
+assess whether flying to each candidate would satisfy the in-
+struction. If the UAV moves on after arrival without check-
+ing whether its flight followed the instruction, an incor-
+rect choice can lead to further navigation errors. We pro-
+pose FaB-Fly, a zero-shot hierarchical navigation frame-
+work that uses Foresight to select targets and Backtracking
+to recover from incorrect target choices. Foresight uses a
+video world model to generate a flight video for each can-
+didate, based on the current observation and a candidate-
+specific movement instruction.
+A multimodal large lan-
+guage model compares the predicted videos against the
+corresponding part of the navigation instruction to select
+the target. After execution, Backtracking evaluates the ob-
+served flight against the same part of the instruction. If the
+observed flight does not match that part, the UAV returns
+to the previous decision point and retries with another can-
+didate. Experiments on AerialVLN-S and AerialVLN-Fine
+show that FaB-Fly outperforms baseline methods in suc-
+cess rate. Further analyses confirm the effectiveness of both
+Foresight and Backtracking, and show a favorable trade-off
+between performance and computation time.
+1. Introduction
+Aerial Vision-and-Language Navigation (Aerial VLN) re-
+quires an unmanned aerial vehicle (UAV) to follow natural-
+language instructions through a three-dimensional environ-
+ment [18, 34]. These instructions specify both the land-
+marks to reach and how to move relative to them, as in “Fly
+to the red corner building beyond the bridge. Then go to the
+building with a rounded top.” Here, the movement serves
+not only as a route to follow but also as a cue for identifying
+the intended landmark.
+Recent hierarchical approaches to Aerial VLN separate
+subgoal planning (i.e., where to fly) from low-level action
+generation (i.e., how to fly) [25, 28, 39]. To plan beyond
+the current view, some of these approaches store observed
+landmarks and their locations in a landmark memory and
+retrieve locations that match the landmark descriptions in
+the instruction as candidate targets [25, 39]. However, this
+design faces two challenges (Figure 1). First, a landmark
+description alone does not determine where to fly: several
+locations may match the same description, and the planner
+must select the one reached by the instructed movement.
+For example, the memory may contain several red corner
+buildings, but only one of them lies beyond the bridge. Sec-
+ond, an incorrect choice propagates to subsequent naviga-
+tion and can go unnoticed, because the following instruc-
+tions may still be executable from the wrong location. For
+example, after reaching the wrong red corner building, the
+UAV may find another building with a rounded top nearby
+and fly toward it, missing the intended goal.
+Addressing the first challenge requires assessing candi-
+date flights before selecting a target (Figure 1(a)). Whether
+a flight satisfies the instructed movement depends on the
+path the UAV would take and what it would pass, which
+cannot be observed when the target is selected.
+Ex-
+isting approaches make this judgment from spatial rep-
+resentations that encode where landmarks lie relative to
+one another, such as top-down semantic maps [7], topo-
+logical memory [39], and scene graphs [37].
+More re-
+cently, LookasideVLN [25] uses a multimodal large lan-
+guage model (MLLM) as a planner to select target loca-
+tions, focusing on whether the direction toward each can-
+didate matches the instruction. These approaches indicate
+where each candidate lies but leave the planner to implic-
+itly infer the path through spatial reasoning over distant
+landmarks. This motivates selecting the target by explicitly
+predicting the flight to each candidate, which recent video
+1
+arXiv:2612.01211v1  [cs.CV]  1 Dec 2026
+
+
+“Fly to the red corner building beyond the bridge. Then go to the building with a rounded top.”
+Instruction:
+Requires spatial 
+reasoning over 
+distant landmarks.
+(a) Before the flight: which candidate to fly to?
+A
+B
+Bridge
+Correct
+goal
+Wrong
+goal
+A
+B
+Current view: Ambiguous
+Predicted flights: Informative
+A
+B
+Before
+the bridge
+Beyond
+the bridge
+(b) After the flight: was it the right target?
+A
+B
+Arrival view: Misleading
+Observed flight: Informative
+B
+Looks correct:
+B matches 
+“red corner building”.
+B
+Before
+the bridge
+Backtrack (   ) to the 
+previous decision point!
+correct goal
+candidate flight
+actual flight
+candidate location
+wrong goal
+Figure 1. Two challenges in hierarchical Aerial VLN. Both candidates A and B match the landmark description “red corner building”,
+but only A is correct; choosing B leads the UAV to the wrong goal. (a) Before the flight, the current view alone leaves it ambiguous which
+candidate lies beyond the bridge, whereas predicted flights make it evident. (b) If B is mistakenly chosen, the arrival view at B still looks
+correct, whereas the observed flight reveals the error, indicating that the UAV should backtrack to the previous decision point.
+world models make feasible without task-specific training.
+Addressing the second challenge requires assessing the
+completed flight to determine whether recovery is needed
+(Figure 1(b)). Flight prediction can still be inaccurate for
+distant or unobserved regions. As a result, the UAV may
+reach the selected location without following the current in-
+struction segment (i.e., the part of the instruction for the
+current target), although its predicted flight appeared to fol-
+low it. Most existing hierarchical approaches move on to
+the next target upon arrival [25, 39].
+FineCog-Nav [28]
+additionally checks subgoal completion before moving on,
+based mainly on observations around arrival.
+However,
+such arrival-based checks alone may not reveal a wrong
+choice, since a wrong location that matches the landmark
+description can look correct on arrival. This motivates as-
+sessing the observed flight against the current instruction
+segment to decide whether to accept the selected target or
+retry the segment with another candidate.
+In this work, we propose FaB-Fly, a hierarchical naviga-
+tion framework that combines Foresight for target selection
+with Backtracking for recovery (Figure 2). The key idea
+is to assess flights, rather than only candidate locations or
+arrival views, against the current instruction segment both
+before and after execution: predicted flights guide target se-
+lection, and the observed flight determines whether to retry
+the segment. Foresight uses a video world model to pre-
+dict flights to candidate targets, which are retrieved from a
+landmark memory as in prior hierarchical approaches. An
+MLLM judge then compares the predicted videos against
+the current instruction segment to select the target, and a
+low-level controller flies toward it. After the flight for a seg-
+ment, Backtracking scores the observed flight against the
+same segment. If the score falls below a threshold, the UAV
+returns to the previous decision point (i.e., where it started
+the current segment) and tries another candidate before ad-
+vancing to the next segment.
+We
+evaluate
+FaB-Fly
+on
+AerialVLN-S
+[18]
+and
+AerialVLN-Fine [28], measuring navigation success and
+adherence to the instructed route. Results show that FaB-
+Fly achieves the highest navigation success rate among all
+compared methods on both benchmarks. An ablation study
+shows that Foresight and Backtracking both contribute to
+the overall performance. Further analyses show that flight
+videos, rather than static views, are key to both judges, and
+that FaB-Fly offers a better trade-off between cost and per-
+formance than visiting every candidate.
+Our contributions are summarized as follows:
+• We introduce FaB-Fly, a zero-shot hierarchical frame-
+work for Aerial VLN that assesses flights against the cur-
+rent instruction segment both before and after execution.
+• We propose Foresight, which predicts flights to candi-
+date locations with a video world model conditioned on
+candidate-specific movement instructions, and selects the
+target whose predicted flight best matches the instruction
+segment.
+• We propose Backtracking, which evaluates the observed
+flight against the instruction segment and, when the flight
+is inconsistent, returns the UAV to the previous decision
+point to retry with an alternative candidate.
+• Experiments on AerialVLN-S and AerialVLN-Fine show
+2
+
+
+that FaB-Fly outperforms baselines in success rate, that
+Foresight and Backtracking both contribute to the perfor-
+mance, and that FaB-Fly offers a better cost–performance
+trade-off than exhaustively visiting every candidate.
+2. Related Work
+Aerial
+Vision-and-Language
+Navigation.
+Aerial
+VLN benchmarks cover instruction following in three-
+dimensional environments [8, 18, 34].
+CityNav studies
+navigation to destinations described through landmarks
+and geographic references [16]. Landmark-based decom-
+position was explored in ground navigation [27], while
+aerial approaches use semantic maps [7] and hierarchical
+planning [25, 28, 39] to connect instruction-level goals to
+executable movements. Within hierarchical systems, mem-
+ories store historical trajectories [39], associate landmark
+descriptions with candidate locations [25], or organize ob-
+servations around subgoals and instruction segments [28].
+FaB-Fly retrieves candidates from a landmark memory
+constructed through a prior visual survey, and evaluates the
+flights to them, rather than only their locations, for both
+target selection and recovery.
+Visual Lookahead for Navigation.
+Visual lookahead lets
+navigation agents evaluate possible movements by pre-
+dicting their visual consequences, using learned dynam-
+ics, panoramic observations, semantic features, or latent
+states [12, 14, 32, 33, 35, 36, 38], or future spatial rep-
+resentations in Aerial VLN [20]. Recent work uses gen-
+erative world models in three main ways.
+Some couple
+prediction with action generation, jointly predicting future
+latent observations and actions for UAVs [41, 42] and in
+other navigation settings [2, 6, 24]. Others treat the pre-
+dicted video as a plan to execute: ImagineUAV extracts
+poses from instruction-conditioned videos for kinodynamic
+planning [19], and NavDreamer samples several videos for
+the same instruction, scores them with a VLM, and decodes
+waypoints from the best one [11]. Still others rank candi-
+date actions by their predicted views, as in navigation world
+models for image-goal navigation [3] and ANWM, which is
+trained on UAV trajectories [40]. In contrast, FaB-Fly uses
+an off-the-shelf video world model, without aerial-specific
+training, to compare locations retrieved for the same land-
+mark description, while a separate controller executes the
+flight. Moreover, the video world model is conditioned on a
+candidate-specific movement instruction rather than on the
+instruction being evaluated, so that each prediction reflects
+where the candidate lies instead of depicting the instructed
+motion for every candidate.
+Progress Monitoring and Navigation Recovery.
+In
+ground VLN, progress estimation guides search and back-
+tracking to previously visited viewpoints [13, 22, 23], and
+MLLM-based agents decide when to backtrack from their
+navigation history [29]. Other agents assess completion us-
+ing observation–action histories, expert discussions, or ex-
+plicit object, location, and direction constraints [5, 21, 43].
+In Aerial VLN, FineCog-Nav judges subgoal completion
+by combining observations, subgoal memory, and imag-
+ined scene descriptions [28], while other approaches re-
+vise action proposals before execution [17] or replay fail-
+ures during reinforcement learning [31]. Recovery after ex-
+ecution is more demanding for UAVs, since an error may
+become evident only after a long flight in continuous three-
+dimensional space. FaB-Fly addresses this by evaluating
+the observed flight against the current instruction segment
+to decide whether to return and retry with another retrieved
+candidate.
+3. Method
+We present FaB-Fly, a hierarchical Aerial VLN framework
+that evaluates candidate flights against the current instruc-
+tion segment both before and after execution (Figure 2). For
+each instruction segment, a high-level planner selects a lo-
+cation to visit among candidates in the landmark memory,
+and a low-level controller flies the UAV to the selected lo-
+cation. When candidate narrowing (Section 3.2) leaves two
+candidates, Foresight predicts the flight to each with a video
+world model and selects the one whose predicted flight bet-
+ter matches the instruction segment (Section 3.3). After ex-
+ecution, Backtracking evaluates the observed flight against
+the same segment and, if the match is poor, returns the UAV
+to the previous decision point and retries with the other can-
+didate (Section 3.4). Algorithm 1 summarizes the overall
+procedure.
+3.1. Problem Setup
+We consider Aerial VLN, in which a UAV follows a natural-
+language instruction x along the described route and stops
+at the described destination. At each step during naviga-
+tion, the UAV observes its current visual view o and se-
+lects actions based on the given instruction x and its nav-
+igation history. Following prior approaches [25, 39], we
+assume access to a prior visual survey of the environment,
+from which an instruction-independent landmark memory
+M = {(dn, gn)}N
+n=1 is constructed, where dn and gn de-
+note the description and estimated location of landmark n.
+3.2. Navigation Framework
+FaB-Fly follows the instruction segment by segment, alter-
+nating between a high-level planner that decides where to
+fly and a low-level controller that decides how to fly there.
+The instruction x is first parsed by an MLLM into K or-
+dered segments s1, . . . , sK, each associated with a land-
+mark phrase ℓi and, when present, a motion phrase mi
+3
+
+
+“Fly to the red corner building beyond the bridge. Then go to the building with a rounded top .”
+Instruction:
+current segment s1
+next segment s 2
+correct goal
+(a) Retrieve candidates
+landmark: red corner building
+retrieve candidate 
+locations from memory
+narrow by geometry 
+and current view
+1.
+2.
+B
+A
+Correct
+goal
+Wrong
+goal
+Bridge
+candidates: A, B
+(b) Foresight: Select a location from predicted flights
+A
+B
+current
+view
+movement
+instruction
+predicted
+flight
+Fly to
+selected (A)
+Turn right
+and ...
+A
+Turn left
+and ...
+B
+Video
+world
+model
+Wθ
+MLLM
+judge
+J
+F
+selected
+beyond the bridge
+discarded
+before the bridge
+1s
+(c) Backtracking: Revise the selection based on the observed flight
+B
+A
+If an incorrect 
+location (B) is chosen:
+observed
+flight
+MLLM
+judge
+J
+B
+1s
+score: 1/5
+If the score
+is low:
+return and fly to
+the alternative (A)
+B
+A
+candidate flight
+actual flight
+candidate location
+wrong goal
+Figure 2. Overview of FaB-Fly. (a) FaB-Fly first retrieves candidate locations for the landmark in the current segment from the landmark
+memory and narrows them down using route geometry and the current view. (b) Foresight predicts the flight to each candidate with a
+video world model, and an MLLM judge selects the candidate whose predicted flight best matches the current segment. (c) Backtracking
+evaluates the observed flight against the current segment; if the match is poor, the UAV returns to the previous decision point and flies to
+the other candidate so that it can still reach the correct goal.
+Algorithm 1 Navigation with FaB-Fly.
+1: (si, mi, Ci)K
+i=1 ←GROUNDINSTRUCTION(x, M)
+2: for i = 1, . . . , K do
+3:
+C∗
+i ←NARROWCANDIDATES(si, o, (mj, Cj)K
+j=i)
+4:
+if C∗
+i = {g} then
+5:
+FLYTO(g)
+6:
+else
+7:
+(gF, ¯g) ←FORESIGHT(si, o, C∗
+i )
+8:
+V obs ←FLYTO(gF)
+9:
+if BACKTRACKING(si, V obs) then
+10:
+RETURNTODECISIONPOINT()
+11:
+FLYTO(¯g)
+12:
+end if
+13:
+end if
+14: end for
+describing how to reach it.
+For each segment si, mem-
+ory entries whose landmark descriptions match ℓi are re-
+trieved, and their locations form the candidate location set
+Ci (GROUNDINSTRUCTION in Alg. 1, line 1), which is then
+narrowed down before target selection.
+Candidate narrowing.
+Not every candidate in Ci needs
+to be assessed by predicting or executing flights, as many
+can be ruled out with less costly cues. Specifically, we nar-
+row candidates using the route described by the remaining
+segments (geometric narrowing) and the current observa-
+tion (view-based narrowing).
+Geometric narrowing keeps candidates from which the
+remaining segments can be followed along a plausible
+route.
+For each g ∈Ci, we form routes that continue
+through Ci+1, . . . , CK and rank them by a geometric cost
+based on travel distance and the turning directions given by
+the motion phrases mi, . . . , mK. Up to eight starting loca-
+tions of the highest-ranked routes are kept.
+View-based narrowing then uses an MLLM to score the
+remaining candidates based on o and si, and removes those
+that can be ruled out from o. If exactly one candidate re-
+mains, the UAV flies to it directly; if two or more remain,
+the two highest-scored ones are passed to Foresight and
+Backtracking.1 We denote the resulting set of one or two
+1If no candidate remains, the highest-scored one is selected. View-
+based narrowing is skipped when geometric narrowing leaves only one
+location.
+4
+
+
+candidates by C∗
+i .
+Low-level control.
+Given a target location selected by the
+high-level planner, an MLLM-based low-level controller it-
+eratively generates navigation actions using the current ob-
+servation, the instruction segment si, and the target’s di-
+rection and distance relative to the UAV. The observations
+collected during the flight form V obs, which Backtracking
+(Section 3.4) uses to verify whether the executed flight fol-
+lowed si.
+3.3. Foresight: Selecting via Predicted Flights
+Foresight selects the next target from the two remaining
+candidates C∗
+i
+= {g1, g2} by comparing the flights pre-
+dicted for them against the current instruction segment si.
+The two narrowing stages assess candidates from landmark
+locations and the current observation, but cannot observe
+what the UAV would pass on the way. For each g ∈C∗
+i , we
+therefore use a video world model to predict the flight from
+the current observation to g, and an MLLM judge compares
+the two predicted flights against si.
+Candidate flight prediction.
+For each candidate location
+g ∈C∗
+i , we construct a candidate-specific movement in-
+struction u(g) from (i) its direction and distance relative to
+the current UAV pose and (ii) the description of its land-
+mark in the memory. The result is a short instruction such
+as “slightly turn right and fly forward about 80 m toward the
+blue stockroom.”
+Given the current observation o and u(g), a video world
+model Wθ predicts the corresponding flight:
+bV (g) ∼Wθ(· | o, u(g)).
+(1)
+The resulting video represents what the UAV is expected to
+observe while flying to g.
+Predicted flight comparison.
+A Foresight judge JF, im-
+plemented by an MLLM, compares the two predicted flights
+and selects the candidate whose predicted flight better
+matches si:
+gF = JF si, bV (g1), bV (g2)
+
+∈{g1, g2}.
+(2)
+The selected candidate gF becomes the next target, and the
+other candidate, denoted ¯g, is retained as the alternative for
+Backtracking (Section 3.4). The low-level controller then
+flies the UAV to gF.
+Why a candidate-specific instruction?
+The world model
+is conditioned on the candidate-specific movement instruc-
+tion u(g) rather than on si itself: u(g) specifies where to fly
+but does not reveal the instructed motion or spatial relations
+being evaluated. If the world model were conditioned on
+si, it could depict the instructed motion (e.g., flying beyond
+the bridge) for both candidates regardless of where they lie,
+making the predictions uninformative for comparing them.
+Conditioning on u(g) instead makes each predicted flight
+depend on where the candidate lies, so that the comparison
+reflects which candidate’s flight agrees with si.
+3.4. Backtracking: Verifying Observed Flights
+Since Foresight relies on predicted flights, which can be in-
+accurate for distant or unobserved regions, it may still select
+an incorrect target. Backtracking therefore uses the obser-
+vations V obs obtained while actually flying to the selected
+target to verify whether the executed flight followed the in-
+struction segment si, and retries with the other candidate
+if it did not. Backtracking is applied only to segments in
+which Foresight is invoked.
+Observed flight evaluation.
+A Backtracking judge JB,
+implemented by an MLLM, rates how well the observed
+flight V obs matches the instruction segment si on a five-
+point rubric:
+zobs = JB si, V obs
+∈{1, . . . , 5}.
+(3)
+When zobs ≥τ, gF is accepted and navigation proceeds to
+the next segment si+1; otherwise, the selection is revised as
+described below. We set τ = 3 without tuning, so that only
+flights rated as clearly violating the segment (ratings of 1 or
+2) trigger Backtracking.
+Retry with the alternative candidate.
+If zobs < τ, the
+UAV rejects gF, returns to the previous decision point, and
+flies to the alternative candidate ¯g retained by Foresight,
+without generating new predicted flights. Since C∗
+i contains
+two candidates, at most one retry occurs per segment; after
+flying to ¯g, the UAV proceeds to the next segment without
+another Backtracking evaluation.
+4. Experiments
+4.1. Experimental Setup
+Evaluation settings.
+We evaluate FaB-Fly on the val-
+seen and val-unseen splits of AerialVLN-S [18] and on
+AerialVLN-Fine [28], which refines the instruction anno-
+tations of AerialVLN. We report Success Rate (SR) and Or-
+acle Success Rate (OSR), which measure whether the UAV
+stops near the goal and whether it passes near the goal at
+any point, respectively, and Navigation Error (NE), the dis-
+tance between the stopping point and the goal. To measure
+how closely the executed trajectory follows the reference
+trajectory, we additionally report sDTW on AerialVLN-S
+and nDTW on AerialVLN-Fine, following Ning et al. [25]
+5
+
+
+Table 1. Overall performance comparison on AerialVLN-S. Bold and underline indicate the first and second best results.
+Val-Seen
+Val-Unseen
+Category
+Method
+SR ↑OSR ↑sDTW ↑
+NE ↓SR ↑OSR ↑sDTW ↑
+NE ↓
+Statistical
+Random
+0.0
+0.0
+0.0 109.6
+0.0
+0.0
+0.0 149.7
+Action Sampling
+0.9
+5.7
+0.3 213.8
+0.2
+1.1
+0.1 237.6
+Learning-Based
+Seq2Seq
+4.8
+19.8
+1.6 146.0
+2.3
+11.7
+0.7 218.9
+CMA
+3.0
+23.2
+0.6 121.0
+3.2
+16.0
+1.1 172.1
+LAG
+7.2
+15.7
+2.4
+90.2
+5.1
+10.5
+1.4 127.9
+Zero-Shot
+Indoor NavGPT
+0.0
+0.0
+0.0 163.5
+0.0
+0.0
+0.0
+82.1
+MapGPT
+2.1
+4.7
+0.8 124.9
+0.0
+0.0
+0.0 107.0
+Aerial
+STMR
+12.6
+31.6
+–
+96.3
+10.8
+23.0
+– 119.5
+CityNavAgent
+13.9
+30.2
+5.1
+80.8
+11.7
+35.2
+5.0
+60.2
+LookasideVLN
+14.7
+31.2
+5.4
+77.1
+12.6
+36.0
+3.6 100.9
+FaB-Fly (Ours)
+19.2
+32.1
+7.2
+91.7
+13.2
+24.3
+4.2
+85.4
+Table 2. Overall performance comparison on AerialVLN-Fine.
+Bold and underline indicate the first and second best results.
+Method
+SR ↑
+OSR ↑
+nDTW ↑
+NE ↓
+NavGPT
+0.3
+0.7
+15.9
+110.9
+FineCog-Nav
+8.0
+9.0
+22.5
+91.4
+LookasideVLN
+13.0
+51.3
+4.8
+106.2
+FaB-Fly (Ours)
+16.7
+39.7
+11.0
+98.9
+and Shao et al. [28], respectively; sDTW counts only suc-
+cessful episodes. Return flights made by Backtracking are
+included in all trajectory-based metrics. All analyses in Sec-
+tion 4.3 are conducted on AerialVLN-Fine.
+Baselines.
+We compare FaB-Fly with baselines from
+three categories. Statistical baselines select actions at ran-
+dom or by sampling from the action distribution of the train-
+ing split [18]. Learning-based baselines are trained on the
+AerialVLN-S training split [1, 15, 18]. Zero-shot baselines
+use LLMs or MLLMs without task-specific training, includ-
+ing methods designed for indoor VLN [4, 43] and for Aerial
+VLN [7, 25, 28, 39]; FaB-Fly also falls into this category.
+Among them, CityNavAgent, LookasideVLN, and FaB-Fly
+use prior environmental data (i.e., a landmark memory).
+Baseline results on AerialVLN-S are taken from Ning et al.
+[25], and those on AerialVLN-Fine from Shao et al. [28],
+except for LookasideVLN, which we reimplement follow-
+ing the original paper.
+Implementation details.
+We use Gemini 3.1 Pro [9] for
+view-based narrowing and as the Foresight and Backtrack-
+ing judges, Wan-3.0-Prime [30] as the video world model,
+and Qwen 3.8 27B [26] for landmark description, instruc-
+tion grounding, and low-level control. Following Ning et al.
+[25], we construct the landmark memory from images along
+trajectories sampled from the training split for val-seen, and
+from images captured across each scene for val-unseen and
+AerialVLN-Fine. Each predicted flight video lasts 4–8 s de-
+pending on the distance and turning angle to the candidate.
+4.2. Main Results
+Results on AerialVLN-S.
+Table 1 compares FaB-Fly
+with existing methods on AerialVLN-S. FaB-Fly achieves
+the highest SR on both val-seen and val-unseen, improv-
+ing it by 4.5 and 0.6 points, respectively, over Lookaside-
+VLN, the strongest baseline, which also retrieves candidate
+locations from a landmark memory. On val-seen, it also
+achieves the highest OSR and sDTW. On val-unseen, its
+OSR is lower than those of LookasideVLN and CityNav-
+Agent, but it achieves a higher SR and a lower NE than
+LookasideVLN, suggesting that FaB-Fly more often stops
+at the goal once it reaches its vicinity rather than merely
+passing near it.
+Results on AerialVLN-Fine.
+As shown in Table 2, FaB-
+Fly also achieves the highest SR on AerialVLN-Fine, im-
+proving it by 3.7 points over LookasideVLN. It achieves
+the second-best OSR and NE. LookasideVLN achieves the
+highest OSR but a much lower nDTW (4.8), suggesting
+that it often passes near the goal without following the in-
+structed route. The nDTW of FaB-Fly is lower than those
+of FineCog-Nav and NavGPT, likely because the low-level
+controller flies directly toward each selected location rather
+than tracing the finer shape of the reference path.
+6
+
+
+Table 3. Ablation of FaB-Fly’s components, Foresight (FS) and
+Backtracking (BT). w/o FS flies to the top-ranked candidate of
+view-based narrowing instead of using predicted flights, w/o BT
+accepts each selection without evaluating the observed flight, and
+w/o Both removes both. Red subscripts denote differences from
+FaB-Fly.
+Method
+SR ↑
+OSR ↑
+nDTW ↑
+NE ↓
+w/o Both
+14.3−2.4
+33.9−5.8
+10.6−0.4
+100.9+2.0
+w/o FS
+15.7−1.0
+35.9−3.8
+9.8−1.2
+101.1+2.2
+w/o BT
+16.3−0.4
+39.6−0.1
+10.8−0.2
+102.2+3.3
+FaB-Fly
+16.7
+39.7
+11.0
+98.9
+Table 4. Ablation of the judge inputs for Foresight (FS) and Back-
+tracking (BT). “Image” replaces the flight video with static im-
+ages. Subscripts denote differences from FaB-Fly (Video/Video);
+red indicates worse and blue indicates better.
+FS
+BT
+SR ↑
+OSR ↑
+nDTW ↑
+NE ↓
+Image
+Image
+14.4−2.3
+41.0+1.3
+7.5−3.5
+111.7+12.8
+Image
+Video
+15.7−1.0
+35.9−3.8
+9.8−1.2
+101.1+2.2
+Video
+Image
+15.3−1.4
+38.3−1.4
+10.2−0.8
+100.5+1.6
+Video
+Video
+16.7
+39.7
+11.0
+98.9
+4.3. Analysis
+Effect of Foresight and Backtracking.
+Table 3 reports
+the results of removing Foresight (w/o FS), Backtracking
+(w/o BT), or both (w/o Both). FaB-Fly achieves the best re-
+sults on all metrics, and the two components contribute in
+different ways. Removing Foresight causes larger drops in
+SR (−1.0), OSR (−3.8), and nDTW (−1.2) than w/o BT,
+with nDTW falling even below w/o Both: without predicted
+flights, the initial selection more often deviates from the in-
+struction, and the return flights needed to correct it lengthen
+the trajectory. Removing Backtracking has a smaller ef-
+fect on SR (−0.4) but causes the largest increase in NE
+(+3.3) and even a longer computation time (Figure 4). This
+suggests that an uncorrected selection leaves the UAV at a
+wrong position, from which later segments require longer
+flights that end farther from the goal. These results show
+that both components contribute to the overall performance.
+Effect of flight videos for the judges.
+To examine
+whether flight videos help the judges, we replace the video
+input of each judge with images (Table 4). For Foresight
+(“FS”), “Image” scores each candidate from the current ob-
+servation and its location information without predicting a
+flight video; for Backtracking (“BT”), it evaluates the flight
+Table 5. Effect of the judge MLLM used for both JF and JB.
+“None” uses neither judge (w/o Both). Subscripts denote differ-
+ences from “None”; blue indicates better and red indicates worse.
+Gemini 3.1 Pro is the default.
+Judge
+SR ↑
+OSR ↑
+nDTW ↑
+NE ↓
+None (w/o Both)
+14.3
+33.9
+10.6
+100.9
+Gemma 4 26B A4B
+14.8+0.5
+38.1+4.2
+10.6±0.0
+104.8+3.9
+Qwen 3.8 27B
+15.3+1.0
+38.7+4.8
+11.0+0.4
+92.9−8.0
+Gemini 3.1 Pro
+16.7+2.4
+39.7+5.8
+11.0+0.4
+98.9−2.0
+only from the observations at departure and on arrival. Re-
+placing the video of either judge degrades SR, nDTW, and
+NE, and using videos for both judges performs best on these
+metrics. Although using images for both judges (the image-
+only variant) achieves the highest OSR (+1.3), it also has
+by far the lowest nDTW (−3.5) and the highest NE (+12.8),
+suggesting that its trajectories pass near the goal but largely
+deviate from the instructed route.
+These results suggest
+that flight videos are effective for both judges in assess-
+ing whether a flight follows the instructed movement, which
+static images cannot capture.
+Effect of the judge MLLM.
+Table 5 compares different
+MLLMs used for both judges, JF and JB. All judges, in-
+cluding the open-weight Gemma 4 26B A4B [10] and Qwen
+3.8 27B, improve SR and OSR over w/o Both, indicating
+that the benefit of Foresight and Backtracking does not de-
+pend on a specific model. Among them, Gemini 3.1 Pro
+achieves the highest SR and OSR, and we therefore use it
+as the default judge.
+Qualitative examples.
+Figure 3 shows examples of Fore-
+sight and Backtracking.
+In Figure 3(a), the UAV is in-
+structed to turn right in front of the power lines until it
+faces the warehouse. Both candidates A and B lie to the
+right and end facing a warehouse, so they cannot be dis-
+tinguished from the current view or the destinations alone.
+The predicted flights reveal the difference: only the flight
+toward A turns before the power lines, whereas the flight
+toward B passes beyond them, allowing JF to correctly se-
+lect A. In Figure 3(b), the UAV is instructed to turn left and
+go to the third tree on the right side of the road, but it stops
+at the second tree. The arrival view alone does not reveal
+this error, since it shows a tree on the right side of the road
+as instructed. However, the observed flight shows that the
+UAV stopped after passing only one tree, so JB rejects the
+selection and the UAV returns to its previous decision point.
+In both cases, whether the instruction is followed is deter-
+mined by the flight itself rather than by its endpoints.
+7
+
+
+(a) Foresight
+Instruction: “Turn right in front of the power lines until facing the warehouse.”
+A
+B
+power lines
+current
+view
+A
+turn right 40°,
+fly about 60 m
+toward the
+warehouse
+B
+turn slightly
+right, fly about
+50 m toward
+the warehouse
+Wθ
+JF
+Wθ
+JF
+selected
+turns right before the
+power lines
+ends facing the
+warehouse
+discarded
+flies past the power
+lines
+ends facing a
+warehouse
+(b) Backtracking
+Instruction: “Turn left, then go to the third tree on the right side of the road.”
+3rd tree
+2nd tree
+turn left 60°,
+fly about 40 m
+toward the tree
+fly
+JB
+rejected
+turns left
+stops at the 2nd tree
+return and retry
+Figure 3. Qualitative examples. (a) Foresight: the predicted flights reveal what the destinations alone do not. Both end facing a warehouse,
+but only the one toward A turns right before the power lines as instructed, so JF selects A. (b) Backtracking: the executed flight turns left
+but stops at the second tree instead of the third. JB detects this error from the observed flight, and the UAV returns to the previous decision
+point to try the other candidate.
+400
+500
+600
+700
+800
+900
+Time per episode (s)
+14
+15
+16
+17
+18
+SR (%)
+w/o Both
+w/o Foresight
+w/o Backtracking
+FaB-Fly (Ours)
+Visit-All
+Figure 4. Success rate versus computation time per episode. FaB-
+Fly achieves most of the SR gain of an exhaustive strategy that
+visits every candidate (Visit-All) at a fraction of its cost. Compared
+with the ablated variants, FaB-Fly also achieves higher SR at a
+similar cost and is even faster than w/o Backtracking.
+Computational cost.
+Foresight and Backtracking in-
+crease computation through video prediction, MLLM eval-
+uation, and return flights. To examine whether this increase
+is justified, we compare FaB-Fly with Visit-All, an exhaus-
+tive strategy that visits every candidate: for each segment, it
+flies to every narrowed candidate and back, evaluates each
+observed flight with JB, and finally flies to the best-scored
+candidate. Figure 4 plots SR against the computation time
+per episode, including flight time. FaB-Fly increases the
+time by only ×1.15 over w/o Both while improving SR by
+2.4 points, whereas Visit-All gains only a further 1.0 point
+at ×1.56 the time of FaB-Fly. Compared with the ablated
+variants, FaB-Fly takes slightly longer than w/o FS but is
+even faster than w/o BT despite its return flights, as Back-
+tracking corrects incorrect selections early. Overall, these
+results indicate that FaB-Fly offers a favorable trade-off be-
+tween cost and performance.
+5. Conclusion
+We presented FaB-Fly, a zero-shot hierarchical framework
+for Aerial VLN that assesses flights against the current in-
+struction segment both before and after execution: Fore-
+sight selects the target by comparing flights predicted by a
+video world model, and Backtracking verifies the observed
+flight and retries with an alternative candidate when it is in-
+consistent. Experiments on AerialVLN-S and AerialVLN-
+Fine showed that FaB-Fly outperforms baselines in success
+rate, that Foresight and Backtracking both contribute to the
+performance, and that FaB-Fly achieves success rates close
+to those of visiting every candidate at a much lower cost.
+Limitations and future directions.
+FaB-Fly requires ad-
+ditional computation for video prediction, MLLM judg-
+8
+
+
+ment, and return flights. In addition, its flights toward land-
+mark locations can deviate from the finer shape of the refer-
+ence path, as reflected in the lower nDTW on AerialVLN-
+Fine.
+Future work could integrate the world model and
+judges into the navigation model to reduce cost, and co-
+ordinate the high-level planner and the low-level controller
+more closely to follow the instructed path more faithfully.
+LLM Usage Statement
+We used Claude (Anthropic) to assist with writing, includ-
+ing drafting text from the authors’ notes, translation, and
+polishing. Claude was also used for literature search, for
+discussing research ideas and experimental design, and for
+generating draft figure layouts, which the authors then re-
+drew. We used Codex (OpenAI) to assist with implement-
+ing and debugging code for experiments and analysis. The
+authors reviewed and revised all generated text and code,
+verified all cited references against the original papers, and
+take full responsibility for the content of this paper.
+Acknowledgements
+This research was conducted by AIST and Institute of Sci-
+ence Tokyo under FRONTia, a Japanese national program
+led by the Ministry of Economy, Trade and Industry of
+Japan (METI) and the New Energy and Industrial Tech-
+nology Development Organization (NEDO), aimed at de-
+veloping a domestic multimodal foundation model for AI
+robots and physical AI. This study was carried out using
+the TSUBAME4.0 supercomputer at Institute of Science
+Tokyo. We used ABCI 3.0 provided by AIST and AIST
+Solutions with support from “ABCI 3.0 Development Ac-
+celeration Use”.
+References
+[1] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark
+Johnson, Niko S¨underhauf, Ian Reid, Stephen Gould, and
+Anton van den Hengel. Vision-and-language navigation: In-
+terpreting visually-grounded navigation instructions in real
+environments. In Proc. IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), 2018. 6
+[2] Daichi Azuma, Taiki Miyanishi, Koya Sakamoto, Shuhei
+Kurita, Yaonan Zhu, Petr Khrapchenkov, Motoaki Kawan-
+abe, Yusuke Iwasawa, and Yutaka Matsuo.
+NavWAM: A
+navigation world action model for goal-conditioned visual
+navigation. arXiv preprint arXiv:2606.13494, 2026. 3
+[3] Amir Bar, Gaoyue Zhou, Danny Tran, Trevor Darrell, and
+Yann LeCun. Navigation world models. In Proc. IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), 2025. 3
+[4] Jiaqi Chen, Bingqian Lin, Ran Xu, Zhenhua Chai, Xi-
+aodan Liang, and Kwan-Yee K. Wong.
+MapGPT: Map-
+guided prompting with adaptive path planning for vision-
+and-language navigation.
+In Proc. Annual Meeting of the
+Association for Computational Linguistics (ACL), 2024. 6
+[5] Kehan Chen, Dong An, Yan Huang, Rongtao Xu, Yifei Su,
+Yonggen Ling, Ian Reid, and Liang Wang. Constraint-aware
+zero-shot vision-language navigation in continuous environ-
+ments. IEEE Transactions on Pattern Analysis and Machine
+Intelligence (TPAMI), 47(11):10441–10456, 2025. 3
+[6] Yifei Dong, Fengyi Wu, Guangyu Chen, Lingdong Kong,
+Qiyu Hu, Yuxuan Zhou, Xu Zhu, Jingdong Sun, Jun-Yan
+He, Qi Dai, Alexander G. Hauptmann, and Zhi-Qi Cheng.
+Towards unified world models for visual navigation via
+memory-augmented planning and foresight. In Proc. Euro-
+pean Conference on Computer Vision (ECCV), 2026. 3
+[7] Yunpeng Gao, Zhigang Wang, Pengfei Han, Linglin Jing,
+Dong Wang, and Bin Zhao. Exploring spatial representation
+to enhance LLM reasoning in aerial vision-language naviga-
+tion. arXiv preprint arXiv:2410.08500, 2025. 1, 3, 6
+[8] Yunpeng Gao, Chenhui Li, Zhongrui You, Junli Liu, Li
+Zhen, Pengan CHEN, Qizhi Chen, Zhonghan Tang, Lian-
+sheng Wang, Yangpenghui, Yiwen Tang, Yuhang Tang,
+Shuai Liang, Songyi Zhu, Ziqin Xiong, Yifei Su, Xinyi Ye,
+Jianan Li, Yan Ding, Dong Wang, Zhigang Wang, Bin Zhao,
+and Xuelong Li. OpenFly: A comprehensive platform for
+aerial vision-language navigation.
+In Proc. International
+Conference on Learning Representations (ICLR), 2026. 3
+[9] Gemini Team. Gemini 3.1 Pro: Technical Documentation
+and Model Overview. https://deepmind.google/
+technologies/gemini/, 2026. Accessed: 2026-09-
+26. 6
+[10] Gemma Team. Gemma 4 technical report. arXiv preprint
+arXiv:2607.02770, 2026. 7
+[11] Xijie Huang, Weiqi Gai, Tianyue Wu, Congyu Wang,
+Zhiyang Liu, Xin Zhou, Yuze Wu, and Fei Gao.
+Nav-
+Dreamer: Video models as zero-shot 3D navigators. arXiv
+preprint arXiv:2602.09765, 2026. 3
+[12] Yanjia Huang, Xianshun Jiang, Xiangbo Gao, Mingyang
+Wu, and Zhengzhong Tu.
+VISTAv2: World imagination
+for indoor vision-and-language navigation. arXiv preprint
+arXiv:2512.00041, 2025. 3
+[13] Liyiming Ke, Xiujun Li, Yonatan Bisk, Ari Holtzman, Zhe
+Gan, Jingjing Liu, Jianfeng Gao, Yejin Choi, and Siddhartha
+Srinivasa.
+Tactical rewind: Self-correction via backtrack-
+ing in vision-and-language navigation. In Proc. IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), 2019. 3
+[14] Jing Yu Koh, Honglak Lee, Yinfei Yang, Jason Baldridge,
+and Peter Anderson. Pathdreamer: A world model for indoor
+navigation. In Proc. IEEE/CVF International Conference on
+Computer Vision (ICCV), 2021. 3
+[15] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Batra,
+and Stefan Lee. Beyond the nav-graph: Vision-and-language
+navigation in continuous environments. In Proc. European
+Conference on Computer Vision (ECCV), 2020. 6
+[16] Jungdae Lee,
+Taiki Miyanishi,
+Shuhei Kurita,
+Koya
+Sakamoto, Daichi Azuma, Yutaka Matsuo, and Nakamasa
+Inoue. CityNav: A large-scale dataset for real-world aerial
+navigation. In Proc. IEEE/CVF International Conference on
+Computer Vision (ICCV), 2025. 3
+[17] Shaoxuan Li, Xiangyu Dong, Xiaoguang Ma, Junfeng
+Chen, Haoran Zhao, and Yaoming Zhou.
+CLOSER-
+9
+
+
+VLN: Closed-loop self-verified retrieval-augmented reason-
+ing for aerial vision-language navigation.
+arXiv preprint
+arXiv:2606.28397, 2026. 3
+[18] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yan-
+ning Zhang, and Qi Wu. AerialVLN: Vision-and-language
+navigation for UAVs. In Proc. IEEE/CVF International Con-
+ference on Computer Vision (ICCV), 2023. 1, 2, 3, 5, 6
+[19] Xuchen Liu, Jiawei Huang, Shihao Xia, Bingxi Liu, Jin-
+qiang Cui, and Jiankun Yang. ImagineUAV: Aerial vision-
+language navigation via world-action modeling and kinody-
+namic planning. arXiv preprint arXiv:2606.01205, 2026. 3
+[20] Yutong Liu, Xiaojie Li, Mingzhu Xu, and Jianlong Wu. Air-
+Foresight: Current-to-future spatial map imagination with
+cross-space planning consistency for UAV-VLN. In Proc.
+ACM International Conference on Multimedia (ACMMM),
+2026. 3
+[21] Yuxing Long, Xiaoqi Li, Wenzhe Cai, and Hao Dong. Dis-
+cuss before moving: Visual language navigation via multi-
+expert discussions. In Proc. IEEE International Conference
+on Robotics and Automation (ICRA), 2024. 3
+[22] Chih-Yao Ma, Jiasen Lu, Zuxuan Wu, Ghassan AlRegib,
+Zsolt Kira, Richard Socher, and Caiming Xiong.
+Self-
+monitoring navigation agent via auxiliary progress estima-
+tion. In Proc. International Conference on Learning Repre-
+sentations (ICLR), 2019. 3
+[23] Chih-Yao Ma, Zuxuan Wu, Ghassan AlRegib, Caiming
+Xiong, and Zsolt Kira. The regretful agent: Heuristic-aided
+navigation through progress estimation. In Proc. IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), 2019. 3
+[24] Yanghong Mei, Longteng Guo, Ming-Ming Yu, Guiyu Zhao,
+Xingjian He, and Jing Liu. NavWM: A unified navigation
+world model for foresight-driven planning. In Proc. Euro-
+pean Conference on Computer Vision (ECCV), 2026. 3
+[25] Yuwei Ning, Ganlong Zhao, Yipeng Qin, Si Liu, Yang Liu,
+Liang Lin, and Guanbin Li.
+LookasideVLN: Direction-
+aware aerial vision-and-language navigation.
+In Proc.
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), 2026. 1, 2, 3, 5, 6
+[26] Qwen Team.
+Qwen3 technical report.
+arXiv preprint
+arXiv:2505.09388, 2025. 6
+[27] Dhruv Shah, Bła˙zej Osi´nski, Brian Ichter, and Sergey
+Levine. LM-Nav: Robotic navigation with large pre-trained
+models of language, vision, and action. In Proc. Conference
+on Robot Learning (CoRL), 2023. 3
+[28] Dian Shao, Zhengzheng Xu, Peiyang Wang, Like Liu, Yule
+Wang, Jieqi Shi, and Jing Huo.
+FineCog-Nav: Integrat-
+ing fine-grained cognitive modules for zero-shot multimodal
+UAV navigation. In Proc. IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR) Findings,
+pages 1325–1334, 2026. 1, 2, 3, 5, 6
+[29] Xiangyu Shi, Zerui Li, Wenqi Lyu, Jiatong Xia, Feras Day-
+oub, Yanyuan Qiao, and Qi Wu. SmartWay: Enhanced Way-
+point Prediction and Backtracking for Zero-Shot Vision-and-
+Language Navigation. In Proc. International Conference on
+Intelligent Robots and Systems (IROS), 2025. 3
+[30] Wan Team. Wan: Open and advanced large-scale video gen-
+erative models. arXiv preprint arXiv:2503.20314, 2025. 6
+[31] Boxiong Wang, Hui Kang, Geng Sun, Jiahui Li, Chao
+Yu, and Daxin Tian.
+RefineFly:
+Failure-aware post-
+training for aerial vision-language navigation. arXiv preprint
+arXiv:2608.09467, 2026. 3
+[32] Hanqing Wang, Wei Liang, Luc Van Gool, and Wenguan
+Wang.
+DREAMWALKER: Mental planning for continu-
+ous vision-language navigation. In Proc. IEEE/CVF Inter-
+national Conference on Computer Vision (ICCV), 2023. 3
+[33] Xin
+Wang,
+Wenhan
+Xiong,
+Hongmin
+Wang,
+and
+William Yang Wang.
+Look before you leap:
+Bridging
+model-free and model-based reinforcement learning for
+planned-ahead vision-and-language navigation.
+In Proc.
+European Conference on Computer Vision (ECCV), 2018. 3
+[34] Xiangyu Wang, Donglin Yang, Ziqin Wang, Hohin Kwan,
+Jinyu Chen, Wenjun Wu, Hongsheng Li, Yue Liao, and
+Si Liu. Towards realistic UAV vision-language navigation:
+Platform, benchmark, and methodology.
+In Proc. Inter-
+national Conference on Learning Representations (ICLR),
+2025. 1, 3
+[35] Yunheng Wang, Yuetong Fang, Taowen Wang, Yixiao Feng,
+Yawen Tan, Shuning Zhang, Peiran Liu, Yiding Ji, and Ren-
+jing Xu. DreamNav: A trajectory-based imaginative frame-
+work for zero-shot vision-and-language navigation. In Proc.
+IEEE International Conference on Robotics and Automation
+(ICRA), 2026. 3
+[36] Zihan Wang, Xiangyang Li, Jiahao Yang, Yeqi Liu, Jun-
+jie Hu, Ming Jiang, and Shuqiang Jiang.
+Lookahead ex-
+ploration with neural radiance representation for continuous
+vision-language navigation. In Proc. IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+13753–13762, 2024. 3
+[37] Haotian Xu, Yue Hu, Chen Gao, Zhengqiu Zhu, Yong Zhao,
+and Quanjun Yin. GeoNav: Empowering MLLMs with dual-
+scale geospatial reasoning for language-goal aerial naviga-
+tion. Pattern Recognition, 177(C), 2026. 1
+[38] Xuan Yao, Junyu Gao, and Changsheng Xu. NavMorph: A
+self-evolving world model for vision-and-language naviga-
+tion in continuous environments.
+In Proc. IEEE/CVF In-
+ternational Conference on Computer Vision (ICCV), pages
+5536–5546, 2025. 3
+[39] Weichen Zhang, Chen Gao, Shiquan Yu, Ruiying Peng,
+Baining Zhao, Qian Zhang, Jinqiang Cui, Xinlei Chen, and
+Yong Li. CityNavAgent: Aerial vision-and-language naviga-
+tion with hierarchical semantic planning and global memory.
+In Proc. Annual Meeting of the Association for Computa-
+tional Linguistics (ACL), 2025. 1, 2, 3, 6
+[40] Weichen Zhang, Peizhi Tang, Xin Zeng, Fanhang Man, Shi-
+quan Yu, Zichao Dai, Baining Zhao, Hongjin Chen, Yu
+Shang, Wei Wu, Chen Gao, Xinlei Chen, Xin Wang, Yong
+Li, and Wenwu Zhu. Aerial world model for long-horizon
+visual generation and navigation in 3D space. arXiv preprint
+arXiv:2512.21887, 2025. 3
+[41] Baining Zhao, Jiacheng Xu, Weicheng Feng, Xin Zhang,
+Zhaolu Wang, Haoyang Wang, Shilong Ji, Ziyou Wang, Jian-
+jie Fang, Zhiheng Zheng, Weichen Zhang, Yu Shang, Wei
+Wu, Chen Gao, Xinlei Chen, and Yong Li. WorldVLN: Au-
+toregressive world action model for aerial vision-language
+navigation. arXiv preprint arXiv:2605.15964, 2026. 3
+10
+
+
+[42] Shengtao Zheng, Kai Li, Weichen Zhang, Yu Meng, Chen
+Gao, Xinlei Chen, Yong Li, and Xiao-Ping Zhang. World-
+Fly: A world-model-based vision-language-action model for
+UAV navigation. arXiv preprint arXiv:2606.06147, 2026. 3
+[43] Gengze Zhou, Yicong Hong, and Qi Wu. NavGPT: Explicit
+reasoning in vision-and-language navigation with large lan-
+guage models. In Proc. AAAI Conference on Artificial Intel-
+ligence (AAAI), 2024. 3, 6
+11

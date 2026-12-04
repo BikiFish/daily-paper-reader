@@ -1,0 +1,1412 @@
+WAVE-Nav: Weather-Aware Visual Forecasting for UAV Object Navigation
+Yunkai Yang
+Leyuan Fang
+Wei Fu
+Yinglong Yan*
+Hunan University
+Start
+Target
+Lost/collision
+Spatiotemporal
+Weather Evolution
+With Weather Forecasting
+Avoid Future Dense Fog
+Success
+Enter Future Dense Fog
+Failure
+Navigation under Evolving Weather
+Without Weather Forecasting
+Light fog
+t
+Thickening fog
+t+1
+Dense fog
+t+2
+Thinning fog
+t+3
+Light fog
+t+4
+Weather-aware Visual Forecasting
+Figure 1. Navigation under evolving weather. Conceptual routes illustrate how anticipating dense fog can guide action selection. The
+lower sequence depicts changing visibility, motivating action-conditioned scene–weather forecasting.
+Abstract
+UAV object navigation with image-specified goals guides
+drones toward target objects, supporting tasks such as
+search and rescue and infrastructure inspection. In real-
+world applications, UAVs often operate under adverse con-
+ditions such as rain, snow, fog, and low light, which severely
+affect visual perception and path planning. Existing meth-
+ods mainly restore degraded observations or adapt percep-
+tion and decision-making using current weather cues. How-
+ever, they do not explicitly forecast how visual degradation
+evolves under candidate UAV actions. To address this issue,
+we propose WAVE-Nav, a weather-aware world model that
+predicts future visual conditions to guide UAV navigation.
+First, we introduce a Static–Dynamic Weather Representa-
+tion to capture current visual degradation and its temporal
+changes. Second, we develop a Scene–Weather Joint World
+Model to predict future scene and weather features under
+candidate actions.
+Third, we design Weather-Aware Ac-
+tion Evaluation to select actions based on predicted weather
+changes, goal progress, and geometric constraints. We also
+introduce AW-UON, a dataset with over 25,000 trajecto-
+ries across 19 environments under single and mixed adverse
+conditions. Experiments show improved navigation success
+and fewer collisions compared with evaluated baselines,
+while real-world UAV tests further demonstrate its practical
+potential. Our code and dataset will be publicly available.
+*Corresponding author: yanyl@hnu.edu.cn.
+1. Introduction
+UAV object navigation guides drones toward specified tar-
+gets while avoiding obstacles. We study image-goal nav-
+igation, which specifies the target through a reference im-
+age [39, 40] and supports search and rescue and infrastruc-
+ture inspection [21, 22]. Rain, snow, fog, and low light can
+obscure obstacles, alter target appearance, and reduce vis-
+ibility, impairing perception and planning [20, 30]. Their
+effects vary across space and time as UAVs move, requiring
+adaptation throughout navigation.
+Image restoration and weather-invariant feature learning
+treat weather as interference [28, 32, 36]; they can im-
+prove visual quality but prioritize scene recovery over
+weather dynamics.
+Other methods adapt perception and
+decision-making using current weather categories or de-
+scriptions [25, 30]. These approaches do not explicitly fore-
+cast degradation under candidate UAV actions; even the
+same fog category can imply different visibility across lo-
+cations. The link between future observation quality and
+action selection therefore remains underexplored.
+We therefore represent current weather effects and their
+temporal changes as a dynamic state alongside scene infor-
+mation. As illustrated in Fig. 1, rain and snow can cause
+changing occlusions, while fog and low light can alter vis-
+ibility across locations and viewpoints [15, 20]. An action
+1
+arXiv:2612.03100v1  [cs.CV]  2 Dec 2026
+
+
+(a) Navigation w/o Weather Modeling
+Visual
+Observation
+Planning
+Action
+Execution
+Weather-Effect Removal
+Weather Prediction
+Weather Awareness
+(c) Navigation with Predictive Weather (Ours)
+Weather Awareness
+Weather Prediction
+Visual
+Observation
+Planning
+Action
+Execution
+Current 
+Weather
+Predict
+Future
+Weather
+Weather Prediction
+(b) Navigation with Current Weather
+Weather Awareness
+Visual
+Observation
+Planning
+Action
+Execution
+Static Weather Information
+Weather Prediction
+Figure 2. Weather information for navigation. Conceptual comparison of no explicit weather state, current-condition cues, and action-
+conditioned forecasts in WAVE-Nav.
+that reduces target distance may also lead into a poorly vis-
+ible region. Weaker visual evidence can complicate sub-
+sequent decisions despite immediate progress toward the
+target. Navigation must therefore consider how each mo-
+tion changes the conditions under which the UAV will ob-
+serve and act next. Predicting scene and weather features
+under candidate actions lets the UAV account for both tar-
+get progress and expected visual conditions.
+Motivated by this insight, we propose WAVE-Nav, a
+weather-aware world model that predicts future visual con-
+ditions to guide UAV navigation, as shown in Fig. 2. Our
+framework consists of three main components. First, we in-
+troduce Static–Dynamic Weather Representation (SDWR),
+which separates scene features from weather effects and
+captures both current visual degradation and its temporal
+changes. Second, we develop a Scene–Weather Joint World
+Model (SW-JWM) to predict future scene and weather fea-
+tures under candidate actions, using scene information to
+guide weather prediction. Third, we design Weather-Aware
+Action Evaluation (WAAE) to select actions by consid-
+ering predicted weather changes, goal progress, and ge-
+ometric constraints. Together, these components connect
+weather representation, future prediction, and action evalu-
+ation within a unified navigation framework.
+To support training and evaluation under adverse con-
+ditions, we construct AW-UON with 25,005 condition-
+specific trajectories across 19 environments, including a
+paired five-condition subset of 22,165 trajectories. Built us-
+ing AirSim [23] with environments from AerialVLN [12]
+and OpenFly [5], this paired subset covers clear, rain, snow,
+fog, and low-light conditions.
+Paired clear and adverse
+observations provide supervision for learning scene and
+weather representations. We evaluate weather representa-
+tion, future-observation prediction, and closed-loop naviga-
+tion in simulation. The system comparisons characterize
+performance under the reported protocol; completed trained
+controls leave isolated weather-module gains unresolved,
+and quantitative real-world validation remains pending. Our
+code and dataset will be publicly available.
+2. Related Work
+2.1. UAV Goal Navigation
+UAV goal navigation combines visual perception and action
+planning to reach specified targets. Early approaches em-
+phasize perception-aware control and obstacle avoidance:
+PAMPC [4] incorporates perception objectives into model
+predictive control, while DroNet [14] predicts steering com-
+mands and collision probabilities. In learned visual nav-
+igation, NoMaD [26] uses diffusion policies for image-
+goal reaching and exploration. Recent aerial benchmarks
+broaden the goal specification: AerialVLN [12] and Open-
+Fly [5] study language-guided flight, while UAV-ON [31]
+uses semantic object goals. For long-horizon navigation,
+APEX [33] employs spatial-semantic memory for action se-
+lection, and OctMem-Agent [38] organizes observations in
+a hierarchical octree for exploration and target localization.
+These advances motivate effective perception, memory, and
+planning for aerial agents. We focus on image-specified
+goals under adverse conditions, explicitly considering how
+visual degradation changes along candidate routes.
+2.2. Perception under Adverse Weather
+Restoration and weather-invariant representations mitigate
+visual interference. FIFO [11] learns fog-invariant features;
+AdaDCP [3] uses frequency priors for clear-to-adverse seg-
+mentation generalization. TransWeather [28] and weather-
+general/weather-specific feature learning [41] restore im-
+ages across degradation types. ViWS-Net [32] uses video
+observations, while FlowDec [36] restores navigation ob-
+servations using degradation history and the preceding ac-
+tion.
+Other methods use current weather cues to adapt percep-
+tion or control. WeatherPrompt [30] uses weather descrip-
+tions to gate visual channels and fuse image–text features
+for UAV geo-localization. WPD [27] uses weather prompts
+for feature transformations in zero-shot adverse-condition
+depth estimation. Pan et al. [17] adapt segmentation fea-
+tures using Fourier-domain weather characteristics.
+For
+driving, SADWA [9] recognizes fine-grained weather and
+2
+
+
+(b) Scene–Weather Joint World Model
+Rollout (K steps)
+×L
+Weather Branch
+Scene Branch
+𝑊௧
+𝑆௧
+Actions
+A
+A
+Self-Attn.
+FFN
+Self-Attn.
+FFN
+Cross-Attn.
+＋
+𝑄
+𝐾
+𝑉
+𝑆௧ାଵ
+𝑊௧ାଵ
+Interaction
+…
+𝑆௧ାଵ
+𝑊௧ାଵ
+𝑆௧ାଶ
+𝑊௧ାଶ
+𝑆௧ାு
+𝑊௧ାு
+A : AdaLN
+(a) Static–Dynamic Weather Representation
+Frozen
+Visual
+Encoder
+Observation 
+History
+𝑶𝒕
+𝑶𝒕ି𝟏
+𝑶𝒕ି𝟐
+Scene Represent.
+Weather Represent.
+Static Cues
+…
+Dynamic Cue
+Occlusion
+Visibility
+Brightness
+t-1
+t-2
+t
+Feature Decomposition
+-
+Scene
+Weather
+Update
+Represent Dynamic Weather
+Forecast Future Visual Conditions
+Choose Safer Trajectory
+(c) Weather-Aware Action Evaluation
+Action Execution
+Action Evaluation
+𝑺𝒈
+Geometric Safety 𝑺𝒅
+Goal Progress
+Weather Impact 𝑺𝒘
+…
+𝑺𝑻𝒌ൌ𝑺𝒈𝑻𝒌൅𝝀𝒘𝑺𝒘𝑻𝒌൅𝐥𝐨𝐠𝑺𝒅𝑻𝒌
+Joint Score: 
+𝑇ଵ
+𝑇ଶ
+𝑇ே
+Figure 3. WAVE-Nav architecture. (a) SDWR separates scene and weather tokens; (b) SW-JWM predicts their action-conditioned
+evolution; (c) WAAE evaluates goal progress, depth-based safety, and weather impact to select the next action.
+road conditions in real time. E2ETrADS [25] learns a driv-
+ing policy from an expert with weather-adaptive model pre-
+dictive control. These methods inform current perception or
+control without explicitly forecasting future visual degrada-
+tion under candidate UAV actions. RealWeather [16] mod-
+els weather dynamics for scene-faithful driving-video trans-
+lation. We predict degradation along candidate aerial trajec-
+tories to guide navigation.
+2.3. World Models for Predictive Navigation
+World models support planning through action-conditioned
+dynamics prediction.
+DreamerV3 [7] learns policies
+through latent imagination; AirDreamer [13] applies world-
+model learning to drone navigation. MAD [35] grounds
+dynamics in occupancy and visibility maps, while World-
+Fly [37] couples future-video and action generation.
+SearchWorld [8] combines spatial memory with value-
+guided imagination for object search.
+NWM [2] ranks and optimizes trajectories through action-
+conditioned visual prediction.
+ANWM [34] projects fu-
+ture frames for aerial rollouts; UA-NWM [39] scores
+prediction–goal discrepancies unexplained by its learned
+uncertainty subspace. We represent current degradation and
+its temporal changes as an explicit weather state, jointly
+forecasting scene and weather features to evaluate candi-
+date trajectories.
+3. Method
+3.1. Task Formulation and Overview
+Navigation under changing weather requires linking what
+the UAV observes to how the scene and its visual degrada-
+tion will evolve under an action. We study image-goal UAV
+navigation with an RGB history Ot = {Ot−C+1, . . . , Ot}
+and a goal image Og. An action at = [∆xf, ∆yr, ∆zd, ∆ψ]
+specifies translation and yaw in the forward–right–down
+body frame.
+Following Fig. 3(c), we write each candi-
+date action sequence as Tk = (ak,1, . . . , ak,H), for k =
+1, . . . , N. The controller predicts H steps, selects T ⋆, ex-
+ecutes its first action, and updates the observation history.
+Goal coordinates supply training labels and evaluation only;
+auxiliary depth supports geometric screening outside the
+RGB world model.
+WAVE-Nav has three stages (Fig. 3(a–c)). Static–Dynamic
+Weather Representation (SDWR) maps Ot to scene tokens
+St and weather tokens Wt. The Scene–Weather Joint World
+Model (SW-JWM) takes these histories and Tk to predict fu-
+ture scene and weather states. Weather-Aware Action Eval-
+uation (WAAE) scores each rollout using goal progress Sg,
+geometric safety Sd, and weather impact Sw. Subscripts
+distinguish scene states St from the trajectory score S(T).
+3.2. Static–Dynamic Weather Representation
+SDWR separates scene content from spatial weather degra-
+dation and its temporal variation, producing scene tokens St
+and weather tokens Wt (Fig. 3(a)).
+Scene branch.
+A shared frozen visual encoder produces
+patch features Ft = E(Ot), and a spatial adapter maps them
+to Ut. The scene branch subtracts the weather residual Rw
+t
+estimated below and compresses the remaining content into
+St for scene prediction and goal matching.
+Weather branch: Step 1.
+Figure 4 constructs four weak
+targets from aligned clear/adverse pairs (Ic, Ia). Visibil-
+ity uses normalized local luminance standard-deviation at-
+tenuation from 9 × 9 average pooling after gain compen-
+sation; illumination uses absolute log differences of patch-
+mean linear luminance. Occlusion uses the magnitude of a
+3
+
+
+Step 2: Train Weather Head
+Frozen
+Visual
+Encoder
+Weather
+𝐼௔
+𝐼௖
+𝐹௔
+𝐹௖
+𝑊௧
+Downstream Task
+Auxiliary Heads
+Visibility
+Illumination
+Occlusion
+Temporal
+𝐿௥௘௦
+𝐿௪= 𝐿௥௘௦൅λ𝐿௔௨௫
+Auxiliary Task GT
+𝐹௥
+－
+𝐿ୟ୳୶
+Training
+Inference
+Step 1: Construct Auxiliary Targets
+𝐼௔
+𝐼௖
+t
+t-1
+t
+t-1
+Visibility
+Local contrast drop
+Illumination
+Brightness change
+Temporal
+Change in paired residual
+Occlusion
+High-frequency residual
+t
+t-1
+Figure 4. SDWR training supervision. Pose- and time-aligned
+clear/adverse observations construct visibility, illumination, occlu-
+sion, and temporal weak targets.
+15 × 15 average-pooling high-pass filter on the compen-
+sated absolute residual; temporal variation uses absolute
+adjacent-frame differences of that residual. Adaptive av-
+erage pooling and clipping to [0, 1] yield patch-level visual
+proxies.
+Weather branch: Step 2.
+The same encoder gives Fa =
+E(Ia) and Fc = E(Ic), with paired residual Fr = Fa −Fc.
+The weather head combines static and dynamic responses:
+M 1:3
+t
+= σ(gs(Ut)),
+M 4
+t = σ(gτ(|Ut −Ut−1|)). (1)
+Channels 1–3 encode the three within-frame cues; channel
+4 captures adjacent-frame variation and is zero for the first
+history frame. Dynamic responses may include camera mo-
+tion because no motion compensation is applied.
+Feature gating and token compression then give
+mt = 1 −
+4
+Y
+j=1
+(1 −M j
+t ),
+Rw
+t = mt ⊙gr(Ut),
+St = Cs(Ft −Rw
+t ),
+Wt = Cw(Rw
+t ).
+(2)
+The gate is broadcast across feature channels; Cs and Cw
+compress scene features and the weather residual, respec-
+tively. Both static and dynamic cues contribute to Wt. In
+the lower part of Fig. 4, residual loss Lres uses Fr as aux-
+iliary supervision for the weather representation, while four
+auxiliary heads predict the Step 1 targets. Clear pairs and
+auxiliary targets are needed only for training; at inference,
+RGB history directly supplies the scene and weather token
+histories for SW-JWM.
+3.3. Scene–Weather Joint World Model
+SW-JWM predicts how scene content and visual weather
+evolve under each candidate action sequence. The module
+in Fig. 3(b) comprises a scene branch, a weather branch, and
+their interaction, followed by recurrent rollout. Let Sh−1
+and Wh−1 denote the sliding token histories before step h
+of candidate Tk.
+Scene and weather branches.
+The upper branch pro-
+cesses scene history through self-attention and feed-forward
+layers [29]. Action-conditioned AdaLN [18] incorporates
+ak,h, yielding a proposal ¯St+h that describes scene evo-
+lution under the candidate motion.
+The lower branch
+combines weather history with embedded actions through
+causal self-attention,
+scene cross-attention,
+and feed-
+forward layers. Weather supplies the queries and scene sup-
+plies the keys and values, as indicated by the Q/K/V paths
+in Fig. 3(b). The two proposals are
+¯St+h = Fs(Sh−1, ak,h),
+¯Wt+h = Fw(Wh−1, Sh−1, ak,h).
+(3)
+The functions include action normalization and conversion
+of residual predictions to absolute states; candidate super-
+scripts are omitted here.
+Interaction.
+The block I exchanges information between
+both proposals through stacked cross-attention layers con-
+ditioned on the action, then updates the states:
+(∆S, ∆W) = I( ¯St+h, ¯Wt+h, ak,h),
+St+h = ¯St+h + γs∆S,
+Wt+h = ¯Wt+h + ∆W.
+(4)
+The reported checkpoint uses γs = 0: internal bidirectional
+exchange refines weather while preserving the pretrained
+scene rollout; γs = 1 also writes back scene corrections
+in the ablation.
+Rollout.
+The updated St+h, Wt+h enter their respec-
+tive sliding histories before processing ak,h+1.
+Repeat-
+ing this update for H steps yields the paired predictions
+S(k)
+t+1:t+H, W (k)
+t+1:t+H shown after the interaction module in
+Fig. 3(b). Neither branch receives the goal image; feature
+reconstruction and training details are in the supplementary
+material.
+3.4. Weather-Aware Action Evaluation
+WAAE ranks candidate rollouts by goal progress, geomet-
+ric safety, and weather impact, as shown in Fig. 3(c). The
+three contributions share the final fitted progress readout.
+For standardized feature groups zi,k, write ui,k = β⊤
+i zi,k,
+i ∈{g, d, w}, with intercept b. A common scale ρk ≥0
+incorporates calibration, the action-length bound, and the
+4
+
+
+causal stagnation guard; its exact definition is given in the
+supplementary material.
+Goal progress Sg.
+The encoded goal Fg = E(Og) is
+compared with decoded future scene features. Let N(Tk)
+combine endpoint and intermediate goal costs with goal-
+regression and action-smoothness penalties. Together with
+first-action scene–goal and navigation-context features, this
+gives
+Sg(Tk) = −N(Tk) + ρk(b + ug,k).
+(5)
+Geometric safety Sd.
+Available depth D≤t supplies
+clearance and observed/historical support features for ud,k,
+including rollout-clearance summaries.
+With hard first-
+action feasibility Gk ∈{0, 1}, the safety factor is
+Sd(Tk) = Gk exp(ρkud,k).
+(6)
+Thus infeasible candidates receive log Sd = −∞. The fac-
+tor is not a collision probability; missing depth is marked as
+unknown.
+Weather
+impact
+Sw.
+Pooled
+current
+and
+first-step
+weather tokens (Wt, W (k)
+t+1) interact with ak,1, together with
+causal weather-forecast errors, to form uw,k. Their progress
+contribution is
+Sw(Tk) = ρkuw,k.
+(7)
+Higher values favor weather conditions that support the can-
+didate’s predicted progress.
+Joint score and execution.
+Following Fig. 3(c),
+S(Tk) = Sg(Tk) + λwSw(Tk)
++ log Sd(Tk),
+k⋆= arg max
+k
+S(Tk),
+at = ak⋆,1.
+(8)
+The selected sequence is T ⋆= Tk⋆. Weather weighting is
+included in the fitted readout, so λw = 1 for the reported
+configuration. The shared scale makes the three terms co-
+ordinated contributions; the supplementary material gives
+their exact correspondence to the implemented cost. Struc-
+tured CEM [19] searches candidate sequences with local
+detours. The controller executes the selected first action,
+obtains Ot+1, and replans; it stops if all candidates are in-
+feasible.
+4. Experiments
+We evaluate weather representation, future-observation pre-
+diction, and closed-loop UAV navigation in simulation.
+The experiments test what weather information is captured
+and how the complete system performs, including trained
+weather-path controls and an evaluator replacement; real-
+world validation remains pending.
+(a) Diverse Weather Conditions
+Clear
+Rain
+Snow
+Fog
+Darkness
+Compound
+(b) Spatiotemporal Weather Evolution
+Clear
+Adverse
+t=0
+t=3
+t=7
+t=11
+AW-UON
+~25,000
+Trajectories
+6 Weather 
+Single & mixed
+19 Scenes
+Single & mixed
+Figure 5.
+AW-UON overview.
+(a) Six visual conditions.
+(b)
+Pose-aligned clear/compound-weather observations; the final clear
+frame is the image goal. Of 25,005 condition-specific sequences,
+2,840 have compound weather. Representation and prediction use
+the 22,165-sequence five-condition subset; the navigation exten-
+sion also includes compound weather.
+4.1. Dataset Construction
+Representation and prediction experiments use the five-
+condition paired subset of AW-UON, covering 19 AirSim
+scenes from AerialVLN [12] and OpenFly [5]. Each route
+contains 12 aligned camera poses under clear, rain, snow,
+fog, and low-light conditions.
+The final clear frame de-
+fines the goal; aligned clear/adverse observations supervise
+scene–weather decomposition.
+Figure 5 summarizes the
+collection, and Table 1 compares UAV navigation datasets
+by task type and multi-weather coverage. AirGoal-10k [39]
+provides the closest image-goal navigation setting; AW-
+UON makes weather an explicit experimental axis through
+pose-aligned clear/adverse observations.
+Weather rendering and appearance postprocessing vary vi-
+sual degradation, without simulating calibrated aerody-
+namic disturbances.
+Weather severity is sampled per
+route/condition and held fixed within each sequence. AW-
+UON contains 25,005 condition-specific trajectories; its
+2,060-trajectory test split includes 360 trajectories per sin-
+gle condition and 260 compound-weather trajectories. The
+Table 1. Comparison of UAV outdoor navigation datasets
+Dataset
+Source
+Task
+Weather
+# Weather
+AerialVLN [12]
+ICCV ’23
+VLN
+×
+–
+OpenFly [5]
+ICLR ’26
+VLN
+×
+–
+UAV-ON [31]
+MM ’25
+Goal nav.
+×
+–
+CityNav [10]
+ICCV ’25
+VLN
+×
+–
+AirGoal-10k [39]
+arXiv ’26
+Goal nav.
+×
+–
+AW-UON (ours)
+This work
+Goal nav.
+✓
+6
+5
+
+
+Table 2. Comparison of UAV navigation methods on the AW-UON benchmark. The top section shows results of 10 m as success, while
+the bottom section shows default 20 m results. Our method has greatly improved success rate while maintaining competitive time/step.
+Success rate (↑)
+CR (↓)
+SPLlb (↑)
+Time/Step (↓)
+Method
+Source
+Clear
+Rain
+Snow
+Fog
+Low light
+Compound
+All
+All
+All
+All
+Additional 10 m comparison
+NoMaD [26]
+ICRA ’24
+19.44%
+15.28%
+23.61%
+29.17%
+1.39%
+13.46%
+17.23%
+38.11%
+14.26%
+89.97 ms
+FlowNav [6]
+IROS ’25
+27.78%
+23.61%
+16.67%
+30.56%
+9.72%
+19.23%
+21.36%
+41.50%
+18.44%
+68.96 ms
+NWM [2]
+CVPR ’25
+4.35%
+0.00%
+12.00%
+8.70%
+0.00%
+5.71%
+5.23%
+49.67%
+4.32%
+139.41 s
+UA-NWM [39]
+arXiv ’26
+13.89%
+9.72%
+18.06%
+16.67%
+9.72%
+9.62%
+13.11%
+45.87%
+10.50%
+1.13 s
+SearchWorld [8]
+arXiv ’26
+14.58%
+16.67%
+15.97%
+20.14%
+13.19%
+17.31%
+16.26%
+14.27%
+34.10%
+0.13 s
+WAVE-Nav (ours)
+This work
+30.56%
+29.17%
+30.56%
+31.94%
+19.44%
+26.92%
+28.16%
+9.95%
+24.95%
+2.28 s
+Default 20 m protocol
+NoMaD
+ICRA ’24
+50.00%
+47.22%
+48.61%
+51.39%
+13.89%
+36.54%
+41.50%
+28.40%
+31.66%
+87.49 ms
+FlowNav
+IROS ’25
+52.78%
+56.94%
+51.39%
+56.94%
+43.06%
+53.85%
+52.43%
+27.18%
+41.59%
+75.22 ms
+NWM
+CVPR ’25
+45.83%
+40.28%
+36.11%
+38.89%
+33.33%
+32.69%
+38.11%
+26.70%
+27.90%
+113.98 s
+UA-NWM
+arXiv ’26
+50.00%
+40.28%
+38.89%
+36.11%
+30.56%
+36.54%
+38.83%
+32.77%
+29.00%
+1.08 s
+SearchWorld
+arXiv ’26
+45.83%
+41.67%
+41.67%
+43.06%
+40.28%
+42.31%
+42.48%
+33.93%
+23.30%
+0.14 s
+WAVE-Nav (ours)
+This work
+72.22%
+56.94%
+56.94%
+61.11%
+48.61%
+57.69%
+58.98%
+6.55%
+48.82%
+2.28 s
+remaining 22,945 trajectories form the training and valida-
+tion splits, keeping all weather variants of each source route
+together. Source-route identities and 20 × 20 × 10 m goal-
+grid clusters are disjoint across splits, but scene identities
+are shared. Action normalization uses only clear training
+routes; compound-weather sequences are excluded from the
+representation and prediction experiments reported here.
+4.2. Experimental Setup
+We use frozen DINOv3 [24], four-frame histories, eight-
+step prediction, and 32 scene/eight weather tokens of di-
+mension 384. CEM scores 128 entries (three rounds of 32
+proposals plus 32 detours); only the selected first action ex-
+ecutes. Flights use zero wind; Table 3 lists AirSim settings.
+Table 3. AirSim simulation and flight settings.
+Parameter
+Setting
+Vehicle
+SimpleFlight multirotor
+Physics engine
+FastPhysicsEngine
+Camera resolution
+512 × 512 pixels
+Flight speed limit
+2 m/s
+Translation limit per action
+5.5 m
+Yaw limit per action
+18◦
+Maximum actions per episode
+20
+We report SR, CR, and conservative SPL lower bounds [1]
+at 20 m; Table 2 additionally compares native 10 m stop-
+ping. Navigation comparisons and ablations use 2060 tasks
+(360 per single condition, 260 compound), counting fail-
+ures and unresolved outcomes. This exploratory regression
+benchmark was used during development, with compound
+tasks reusing validation geometries. WAVE-Nav uses aux-
+iliary simulator depth; SearchWorld uses RGB-D/pose, and
+the other baselines use RGB. Navigation uses the legacy
+checkpoint; trained controls use retrained checkpoints. Fur-
+ther training and evaluation details appear in Sec. A.
+4.3. Comparison with State-of-the-Art Methods
+Navigation Performance Comparison.
+Table 2 shows
+that WAVE-Nav achieves the highest overall success rate
+and the lowest collision rate under both stopping criteria.
+Success decreases across methods under stricter stopping,
+indicating that precise goal approach remains challenging.
+The higher success of WAVE-Nav is consistent with eval-
+uating candidate motions using predicted scene–weather
+states and goal-progress cues.
+This allows action selec-
+tion to account for both target advancement and anticipated
+observation quality. Auxiliary depth screening rejects geo-
+metrically infeasible first actions, while slower, feedback-
+controlled execution may further contribute to the lower
+collision rate. These factors provide a plausible explana-
+tion for the observed success–safety balance, although the
+complete-system comparison does not isolate their individ-
+ual contributions.
+World-Model Prediction Comparison.
+Figure 6 shows
+more faithful weather appearance in WAVE-Nav’s four-step
+forecasts: snow particles, fog-induced contrast loss, and
+low illumination are retained. UA-NWM tends to remove
+these effects or brighten the scene; WAVE-Nav also pre-
+serves more rain-induced veiling. This is consistent with
+jointly forecasting scene content and weather, although ge-
+ometry and texture remain approximate.
+A separate matched evaluation uses 16 test routes, eight
+scenes, five conditions, and horizons h
+∈
+{1, 2, 4, 8}
+against recorded future frames.
+Mean same-condition
+PSNR improves by 1.945 dB (95% route-clustered boot-
+strap interval: 1.307–2.606) and SSIM by 0.0878 (0.0720–
+6
+
+
+Rain
+Current frame
+Predicted frame
+Snow
+Current frame
+Predicted frame
+Fog
+Current frame
+Predicted frame
+Low light
+Current frame
+Predicted frame
+(a) Ours
+(b) UA-NWM
+Figure 6. Weather-state prediction comparison. Current frames and four-step forecasts (t + 4) under rain, snow, fog, and low light, from
+left to right. (a) WAVE-Nav; (b) UA-NWM. Both models use identical histories, recorded physical actions, and a shared frozen RAEv2
+decoder; goal and future images are excluded. Selected examples highlight weather appearance; geometry remains approximate.
+a
+Snow  |  Scene 10
+Method
+3D goal
+Outcome
+UA-NWM
+40.86 m
+Collision
+SearchWorld
+50.70 m
+Budget
+WAVE-Nav
+8.31 m
+Success; 0 collisions
+b
+Low light  |  Scene 5
+Vertical adjustment
+Method
+3D goal
+Outcome
+UA-NWM
+34.60 m
+Collision
+SearchWorld
+39.27 m
+Collision
+WAVE-Nav
+9.82 m
+Success; 0 collisions
+c
+Clear  |  Scene 25
+Brief backtracking
+Method
+3D goal
+Outcome
+UA-NWM
+9.84 m
+Success
+SearchWorld
+39.88 m
+Collision
+WAVE-Nav
+8.23 m
+Success; 0 collisions
+Dataset reference (GT)
+SearchWorld
+UA-NWM
+WAVE-Nav (ours)
+Camera-occluded
+Start
+Goal
+Collision
+20-step budget
+SR10 success
+Figure 7. Simulation trajectory comparison. Recorded flights in (a) snow, Scene 10; (b) low light, Scene 5; and (c) clear, Scene 25, on
+clear reference views. Gray: dataset paths; colors: methods; dashes: camera occlusion. Insets give final 3D goal distance and outcome
+(success within 10 m). WAVE-Nav adjustments are retained; its logs record no collisions.
+0.1036).
+Adverse-only gains are 2.424 dB and 0.1071,
+respectively, supporting better future-observation fidelity;
+clear-scene recovery remains mixed.
+Simulation Comparison.
+Figure 7 compares recorded
+flights in three environments. In (a), WAVE-Nav follows
+the street toward the goal; UA-NWM collides early, while
+SearchWorld approaches then moves away until budget ex-
+haustion. In (b), WAVE-Nav turns into the open passage,
+whereas both baselines collide near the starting structure.
+In (c), WAVE-Nav and UA-NWM reach the goal through
+collision-free approaches, while SearchWorld diverges to-
+ward a building and collides. These paths are consistent
+with WAVE-Nav balancing goal progress and depth-based
+first-action clearance. The selected cases illustrate progress
+and clearance failures, without isolating weather modeling
+from sensing and execution differences.
+4.4. Ablation Studies
+Table 4. Ablation study of SDWR, SW-JWM, and WAAE evalu-
+ated using SR, SPL, and CR. ✓: retained; ×: removed. Removing
+SDWR also disables weather prediction. Controls use retrained
+checkpoints; the full-system row uses the legacy checkpoint and
+is not a matched control reference. SPL values are conservative
+lower bounds. Weather-specific results appear in Table 6.
+SDWR
+SW-JWM
+WAAE
+SR (↑)
+SPL (↑)
+CR (↓)
+×
+×
+✓
+57.52%
+47.31%
+6.31%
+✓
+×
+✓
+57.04%
+47.20%
+5.34%
+✓
+✓
+×
+53.40%
+40.70%
+4.85%
+✓
+✓
+✓
+58.98%
+48.82%
+6.55%
+Overall ablations.
+Table 4 removes SDWR by using raw
+DINO features without the weather pathway.
+Weather-
+prediction removal retains observed weather but disables
+forecasting and joint updates. WAAE is replaced by H8
+7
+
+
+scene–goal scoring, retaining the world model and hard
+depth screening. Against the matched retrained Full refer-
+ence, the weather controls show little success change, leav-
+ing isolated weather gains unresolved. The WAAE replace-
+ment reduces both success and collisions, indicating a trade-
+off between goal completion and collision avoidance.
+Table 5. Within-module comparisons between SDWR, SW-JWM,
+and WAAE.
+Module / configuration
+SR (↑)
+SPL (↑)
+CR (↓)
+1. SDWR: degradation cues
+Static only
+58.01%
+47.21%
+7.28%
+Dynamic only
+58.25%
+47.54%
+6.55%
+Static + dynamic
+58.98%
+48.82%
+6.55%
+2. SW-JWM: scene write-back
+With scene write-back
+58.25%
+47.51%
+6.55%
+Without scene write-back
+58.98%
+48.82%
+6.55%
+3. WAAE: evaluation cues
+w/o explicit goal guidance
+53.64%
+44.55%
+7.77%
+w/o depth geometry
+54.61%
+44.24%
+26.70%
+w/o weather influence
+57.77%
+47.03%
+6.07%
+Within-module ablations.
+Table 5 examines the internal
+module designs.
+In SDWR, static cues describe within-
+frame degradation, while temporal cues capture changes
+between observations. Their combination gives modestly
+higher success and SPL than either cue alone. The small
+differences are consistent with complementary evidence in
+this checkpoint, without establishing an architectural advan-
+tage under matched retraining. The write-back comparison
+favors preserving the pretrained scene rollout while restrict-
+ing corrections to weather states. Within WAAE, remov-
+ing explicit goal guidance lowers success, consistent with
+its role in directing actions toward the target. Removing the
+depth pathway lowers success and markedly increases colli-
+sions, supporting the importance of geometric feasibility in
+the evaluated configuration. This intervention removes both
+hard screening and depth-derived scoring cues, so its effect
+concerns the complete depth pathway. Removing explicit
+weather inputs improves success, leaving their additional
+scoring benefit unresolved.
+4.5. Real-World Demonstration
+Practical constraints prevented outdoor trials in adverse
+weather, so we constructed an indoor approximation using
+arranged obstacles and artificial fog. The UAV was tasked
+with locating and approaching a water bottle in this clut-
+tered environment (Fig. 8). WAVE-Nav combines scene–
+weather representation, candidate-state prediction, and ac-
+tion evaluation to consider goal progress, visual degrada-
+tion, and geometric feasibility.
+The UAV first moved forward-right to bypass the tree ob-
+structing its initial direction.
+After clearing the tree, it
+moved forward-left to avoid nearby obstacles and the fog-
+obscured region.
+It then turned forward-right to bypass
+the table and denser fog while approaching the target bot-
+tle. These maneuvers are consistent with jointly considering
+obstacle clearance, observation quality, and target progress
+during replanning. The demonstration illustrates the nav-
+igation workflow in an indoor approximation; quantitative
+outdoor validation remains pending.
+(c) Onboard camera views
+Take off & hover
+Move to tree-right
+Bypass tree
+Fly left-front
+Veer right-front
+Reach target
+1
+2
+3
+4
+5
+6
+(a) Top-down flight path
+Flight path
+Flight sightline
+(b) Indoor test environment
+Figure 8.
+Real-UAV demonstration.
+(a) Top-down view and
+flight path toward the target bottle. (b) Flight platform, onboard
+computer and sensors, and indoor test environment. (c) Six on-
+board RGB views along the route. Hardware values are supplied
+specifications, not measured flight-performance results.
+5. Conclusion and Discussion
+We present WAVE-Nav for UAV image-goal navigation,
+treating visual weather degradation as an explicit planning
+state to forecast future observations under candidate ac-
+tions. SDWR captures static degradation and temporal vari-
+ation; SW-JWM predicts scene–weather features; WAAE
+evaluates candidates using weather, goal progress, and ge-
+ometry. AW-UON provides over 25,000 trajectories across
+19 environments under single and mixed adverse condi-
+tions.
+WAVE-Nav achieves the highest overall success
+and lowest collision rates among evaluated baselines under
+both stopping criteria, reaching 58.98% success and 6.55%
+collisions at 20 m.
+Against UA-NWM, matched future-
+observation tests show mean gains of 1.945 dB PSNR and
+0.0878 SSIM, supporting improved forecast fidelity. The
+indoor UAV demonstration with artificial fog illustrates the
+integrated navigation workflow in cluttered surroundings.
+Matched weather-path controls nevertheless leave the in-
+dependent navigation benefit of weather forecasting un-
+resolved.
+Quantitative evaluation uses shared simulation
+scenes, auxiliary depth, and zero wind, leaving outdoor
+physical-weather robustness untested. Unseen-scene eval-
+uation and real flights with onboard sensing would assess
+transfer; controlled action-ranking tests would examine the
+contribution of predicted weather.
+8
+
+
+LLM Usage Statement
+ChatGPT (OpenAI) is used to polish the manuscript and re-
+fine author-written code. The authors take full responsibil-
+ity for all submitted content.
+References
+[1] Peter Anderson, Angel Chang, Devendra Singh Chaplot,
+Alexey Dosovitskiy, Saurabh Gupta, Vladlen Koltun, Jana
+Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva,
+and Amir R. Zamir. On evaluation of embodied navigation
+agents. arXiv preprint arXiv:1807.06757, 2018.
+[2] Amir Bar, Gaoyue Zhou, Danny Tran, Trevor Darrell, and
+Yann LeCun. Navigation world models. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 15791–15801, 2025.
+[3] Qi Bi, Yixian Shen, Jingjun Yi, and Gui-Song Xia. AdaDCP:
+Learning an adapter with discrete cosine prior for clear-
+to-adverse domain generalization.
+In Proceedings of the
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 12997–13008, 2025.
+[4] Davide Falanga, Philipp Foehn, Peng Lu, and Davide Scara-
+muzza. PAMPC: Perception-aware model predictive control
+for quadrotors. In 2018 IEEE/RSJ International Conference
+on Intelligent Robots and Systems (IROS), pages 1–8, 2018.
+[5] Yunpeng Gao, Chenhui Li, Zhongrui You, Junli Liu, Zhen
+Li, Pengan Chen, Qizhi Chen, Zhonghan Tang, Liansheng
+Wang, Penghui Yang, Yiwen Tang, Yuhang Tang, Shuai
+Liang, Songyi Zhu, Ziqin Xiong, Yifei Su, Xinyi Ye, Jianan
+Li, Yan Ding, Dong Wang, Xuelong Li, Zhigang Wang, and
+Bin Zhao. OpenFly: A comprehensive platform for aerial
+vision-language navigation. In International Conference on
+Learning Representations (ICLR), 2026.
+[6] Samiran Gode, Abhijeet Nayak, Débora N. P. Oliveira,
+Michael Krawez, Cordelia Schmid, and Wolfram Burgard.
+FlowNav: Combining flow matching and depth priors for
+efficient navigation. In 2025 IEEE/RSJ International Con-
+ference on Intelligent Robots and Systems (IROS), pages
+17762–17768, 2025.
+[7] Danijar Hafner, Jurgis Pasukonis, Jimmy Ba, and Timothy
+Lillicrap.
+Mastering diverse control tasks through world
+models. Nature, 640(8059):647–653, 2025.
+[8] Yatai Ji, Zhengqiu Zhu, Yong Zhao, Yue Hu, Fanglong Yao,
+Chen Gao, Pengfei Zhu, and Quanjun Yin. SearchWorld:
+Spatial value-grounded imagination for UAV object search
+via world models. arXiv preprint arXiv:2610.09335, 2026.
+[9] Jinwoo Kim, Hayeon O, Youngmin Oh, Kyounghwan An,
+and Donghwan Lee. SADWA: Fine-grained weather aware-
+ness with vision-language models for seamless autonomous
+driving in real time. In Proceedings of the IEEE/CVF Inter-
+national Conference on Computer Vision (ICCV) Workshops,
+pages 832–841, 2025.
+[10] Jungdae Lee,
+Taiki Miyanishi,
+Shuhei Kurita,
+Koya
+Sakamoto, Daichi Azuma, Yutaka Matsuo, and Nakamasa
+Inoue. CityNav: A large-scale dataset for real-world aerial
+navigation. In Proceedings of the IEEE/CVF International
+Conference on Computer Vision (ICCV), pages 5912–5922,
+2025.
+[11] Sohyun Lee, Taeyoung Son, and Suha Kwak. FIFO: Learn-
+ing fog-invariant features for foggy scene segmentation. In
+Proceedings of the IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition (CVPR), pages 18911–18921,
+2022.
+[12] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yan-
+ning Zhang, and Qi Wu. AerialVLN: Vision-and-language
+navigation for UAVs. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision (ICCV), pages
+15384–15394, 2023.
+[13] Zian Liu, Andong Yang, Chunkai Yang, Ruidong An, Chao
+Gao, and Guyue Zhou. AirDreamer: Generalist drone navi-
+gation with world models. arXiv preprint arXiv:2606.03252,
+2026.
+[14] Antonio Loquercio, Ana I. Maqueda, Carlos R. del Blanco,
+and Davide Scaramuzza. DroNet: Learning to fly by driv-
+ing.
+IEEE Robotics and Automation Letters, 3(2):1088–
+1095, 2018.
+[15] Srinivasa G. Narasimhan and Shree K. Nayar. Vision and
+the atmosphere. International Journal of Computer Vision,
+48(3):233–254, 2002.
+[16] Yuwei Ning, Liangzhi Wang, Yi Xiao, Zhenhua Wu,
+Yun Pang, Mingkun Chang, Jichang Li, and Guanbin
+Li.
+RealWeather:
+Realistic and scene-faithful weather
+translation with driving world models.
+arXiv preprint
+arXiv:2608.02953, 2026.
+[17] Yuwen Pan, Rui Sun, Wangkai Li, and Tianzhu Zhang. Ex-
+ploring weather-aware aggregation and adaptation for se-
+mantic segmentation under adverse conditions. In Proceed-
+ings of the IEEE/CVF International Conference on Com-
+puter Vision (ICCV), pages 13952–13962, 2025.
+[18] William Peebles and Saining Xie. Scalable diffusion mod-
+els with transformers. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision (ICCV), pages
+4195–4205, 2023.
+[19] Reuven Rubinstein. The cross-entropy method for combina-
+torial and continuous optimization. Methodology and Com-
+puting in Applied Probability, 1(2):127–190, 1999.
+[20] Christos Sakaridis, Dengxin Dai, and Luc Van Gool. ACDC:
+The adverse conditions dataset with correspondences for se-
+mantic driving scene understanding. In Proceedings of the
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 10765–10775, 2021.
+[21] Davide Scaramuzza, Michael C. Achtelik, Lefteris Doit-
+sidis, Friedrich Fraundorfer, Elias Kosmatopoulos, Agostino
+Martinelli, Markus W. Achtelik, Margarita Chli, Sav-
+vas Chatzichristofis, Laurent Kneip, Daniel Gurdan, Li-
+onel Heng, Gim Hee Lee, Simon Lynen, Lorenz Meier,
+Marc Pollefeys, Alessandro Renzaglia, Roland Siegwart,
+Jan Carsten Stumpf, Petri Tanskanen, Chiara Troiani, and
+Stephan Weiss. Vision-controlled micro flying robots: From
+system design to autonomous navigation and mapping in
+GPS-denied environments.
+IEEE Robotics & Automation
+Magazine, 21(3):26–40, 2014.
+[22] David C. Schedl, Indrajit Kurmi, and Oliver Bimber.
+An
+autonomous drone for search and rescue in forests using air-
+9
+
+
+borne optical sectioning. Science Robotics, 6(55):eabg1188,
+2021.
+[23] Shital Shah, Debadeepta Dey, Chris Lovett, and Ashish
+Kapoor. AirSim: High-fidelity visual and physical simula-
+tion for autonomous vehicles. In Field and Service Robotics,
+pages 621–635. Springer International Publishing, 2018.
+[24] Oriane Siméoni, Huy V. Vo, Maximilian Seitzer, Federico
+Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov,
+Marc Szafraniec, Seungeun Yi, Michaël Ramamonjisoa,
+Francisco Massa, Daniel Haziza, Luca Wehrstedt, Jianyuan
+Wang, Timothée Darcet, Théo Moutakanni, Leonel Sentana,
+Claire Roberts, Andrea Vedaldi, Jamie Tolan, John Brandt,
+Camille Couprie, Julien Mairal, Hervé Jégou, Patrick La-
+batut, and Piotr Bojanowski.
+DINOv3.
+arXiv preprint
+arXiv:2508.10104, 2025.
+[25] Sotirios Spanogianopoulos and Kenan Ahiska. E2ETrADS:
+end-to-end transformer based autonomous driving system for
+adverse weather conditions. European Transport Research
+Review, 18(1):34, 2026.
+[26] Ajay Sridhar, Dhruv Shah, Catherine Glossop, and Sergey
+Levine. NoMaD: Goal masked diffusion policies for naviga-
+tion and exploration. In 2024 IEEE International Conference
+on Robotics and Automation (ICRA), pages 63–70, 2024.
+[27] Rui Tian, Yongqiang Zhang, Zhixiang Zhang, Man Zhang,
+Zian Zhang, Yin Zhang, Yongqiang Li, and Wangmeng Zuo.
+WPD: Weather prompt driven zero-shot adverse condition
+depth estimation. Pattern Recognition, 174:112963, 2026.
+[28] Jeya Maria Jose Valanarasu, Rajeev Yasarla, and Vishal M.
+Patel. TransWeather: Transformer-based restoration of im-
+ages degraded by adverse weather conditions. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 2353–2363, 2022.
+[29] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszko-
+reit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, and Illia
+Polosukhin. Attention is all you need. In Advances in Neu-
+ral Information Processing Systems. Curran Associates, Inc.,
+2017.
+[30] Jiahao Wen, Hang Yu, and Zhedong Zheng. WeatherPrompt:
+Multi-modality representation learning for all-weather drone
+visual geo-localization. In Advances in Neural Information
+Processing Systems, pages 32974–32994, 2025.
+[31] Jianqiang Xiao, Yuexuan Sun, Yixin Shao, Boxi Gan,
+Rongqiang Liu, Yanjin Wu, Weili Guan, and Xiang Deng.
+UAV-ON: A benchmark for open-world object goal naviga-
+tion with aerial agents. In Proceedings of the 33rd ACM In-
+ternational Conference on Multimedia, pages 13023–13029,
+2025.
+[32] Yijun Yang, Angelica I. Aviles-Rivero, Huazhu Fu, Ye Liu,
+Weiming Wang, and Lei Zhu.
+Video adverse-weather-
+component suppression network via weather messenger
+and adversarial backpropagation.
+In Proceedings of the
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 13200–13210, 2023.
+[33] Daoxuan Zhang, Ping Chen, Xiaobo Xia, Xiu Su, Ruichen
+Zhen, Jianqiang Xiao, and Shuo Yang.
+APEX: A decou-
+pled memory-based explorer for asynchronous aerial object
+goal navigation. In Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 15232–15242, 2026.
+[34] Weichen Zhang, Peizhi Tang, Xin Zeng, Fanhang Man, Shi-
+quan Yu, Zichao Dai, Baining Zhao, Hongjin Chen, Yu
+Shang, Wei Wu, Chen Gao, Xinlei Chen, Xin Wang, Yong
+Li, and Wenwu Zhu. Aerial world model for long-horizon
+visual generation and navigation in 3D space. arXiv preprint
+arXiv:2512.21887, 2025.
+[35] Xinhong Zhang, Runqing Wang, Yunfan Ren, Ding Yu,
+Boyu Zhou, Jian Sun, Fang Deng, Jie Chen, and Gang Wang.
+MAD: Mapping-aware world models for agile quadrotor
+flight. arXiv preprint arXiv:2606.04534, 2026.
+[36] Yufei Zhang and Changhao Chen.
+FlowDec: Temporal
+conditional flow decorruptor for robust continuous vision-
+language navigation.
+In Computer Vision – ECCV 2026,
+pages 520–537. Springer, 2026.
+[37] Shengtao Zheng, Kai Li, Weichen Zhang, Yu Meng, Chen
+Gao, Xinlei Chen, Yong Li, and Xiao-Ping Zhang. World-
+Fly: A world-model-based vision-language-action model for
+UAV navigation. arXiv preprint arXiv:2606.06147, 2026.
+[38] Jiacong Zhou, Jiaxu Miao, Yourun Lin, Xianyun Wang, Jun
+Xiao, and Jun Yu. Memory-augmented scene understand-
+ing and exploration for open-world aerial object-goal naviga-
+tion. In Proceedings of the IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 21616–
+21626, 2026.
+[39] Deyi Zhu, Haoyu Fan, Yinan Zhu, Weichen Zhang, Shilin
+Ma, Xinlei Chen, and Yansong Tang.
+Uncertainty-aware
+world model for aerial image-goal navigation. arXiv preprint
+arXiv:2608.05597, 2026.
+[40] Yuke Zhu, Roozbeh Mottaghi, Eric Kolve, Joseph J. Lim,
+Abhinav Gupta, Fei-Fei Li, and Ali Farhadi. Target-driven
+visual navigation in indoor scenes using deep reinforce-
+ment learning. In 2017 IEEE International Conference on
+Robotics and Automation (ICRA), pages 3357–3364, 2017.
+[41] Yurui Zhu, Tianyu Wang, Xueyang Fu, Xuanyu Yang, Xin
+Guo, Jifeng Dai, Yu Qiao, and Xiaowei Hu.
+Learn-
+ing weather-general and weather-specific features for image
+restoration under multiple adverse weather conditions.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition (CVPR), pages 21747–21758,
+2023.
+10

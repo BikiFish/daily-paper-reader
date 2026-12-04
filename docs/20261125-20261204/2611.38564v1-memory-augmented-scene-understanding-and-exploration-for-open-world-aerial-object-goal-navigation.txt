@@ -1,0 +1,1228 @@
+Memory-Augmented Scene Understanding and Exploration for Open-World
+Aerial Object-Goal Navigation
+Jiacong Zhou1* Jiaxu Miao2*
+Yourun Lin2
+Xianyun Wang2
+Jun Xiao3
+Jun Yu2†
+1School of Computer Science, Hangzhou Dianzi University
+2The School of Intelligence Science and Engineering, Harbin Institute of Technology, Shenzhen
+3State Key Laboratory of CAD & CG, Zhejiang University
+jczhou@hdu.edu.cn
+Target description: a round fruit with a green 
+striped exterior and smooth surface.
+LLama2-7b
+Adaptive Octree 
+Memory 
+Observation
+Forward
+Turn Right
+Stop
+……
+Target Description
+OctMem-Agent
+Memory 
+Extraction
+Module
+Turn Left
+Figure 1. Overview of our work. As shown on the left, aerial object-goal navigation requires an Unmanned Aerial Vehicle (UAV) to navigate
+to target objects in large-scale outdoor environments using only visual observations and high-level object descriptions. In this work, we
+propose OctMem-Agent, an octree memory-augmented framework illustrated on the right. OctMem-Agent constructs an Adaptive Octree
+Memory from RGB-D observations and employs a Memory Extraction Module to extract compact information that facilitates navigation
+decision-making.
+Abstract
+Aerial object-goal navigation (Aerial ObjectNav) requires
+an Unmanned Aerial Vehicle (UAV) to navigate to target
+objects in large-scale outdoor environments using only vi-
+sual observations and high-level object descriptions, with-
+out detailed step-by-step instructions. Existing approaches
+rely on local observations or short-term history, lacking
+comprehensive scene understanding and effective spatial
+exploration strategies, which constrains their navigation
+*Equal contribution.
+†Corresponding author.
+capability in complex aerial scenarios. To address these
+challenges, we propose OctMem-Agent, an octree memory-
+augmented framework for Aerial ObjectNav. Specifically,
+we introduce an Adaptive Octree Memory Representation
+that incrementally aggregates RGB-D observations into a
+hierarchical 3D representation, capturing both explored re-
+gions and unexplored frontiers across large-scale aerial en-
+vironments. We further propose a Instruction-Guided Mem-
+ory Query module that extracts task-relevant scene and ex-
+ploration tokens through instruction-modulated queries. By
+integrating these tokens with visual observations and lan-
+guage instructions, OctMem-Agent achieves comprehensive
+arXiv:2611.38564v1  [cs.CV]  28 Nov 2026
+
+
+scene understanding and effective spatial exploration for
+target localization. Extensive experiments on the Aerial Ob-
+jectNav benchmark UAV-ON demonstrate that our method
+achieves a significant 7.5% improvement in success rate
+over existing methods, validating the effectiveness of our
+design.
+1. Introduction
+Building on recent advances in aerial Vision-and-Language
+Navigation (VLN) [7, 8], Aerial object-goal navigation
+(Aerial ObjectNav) enables UAVs to navigate and locate
+target objects based on visual observations and high-level
+object descriptions [41], rather than detailed, step-by-step
+instructions. This capability is critical for deploying UAVs
+in emergency response, search and rescue, and package de-
+livery scenarios [2, 9, 56].
+Such applications often fea-
+ture rapidly changing environmental conditions, unavail-
+able communication infrastructure, and impractical human
+supervision, requiring UAVs to autonomously locate tar-
+get objects. However, achieving robust Aerial ObjectNav
+poses unique challenges. Compared to ground-based Ob-
+jectNav [23, 40] in indoor settings, Aerial ObjectNav op-
+erates in large-scale outdoor environments characterized
+by complex terrain and dramatic viewpoint variations [7],
+which demands scale-adaptive scene perception and effec-
+tive spatial exploration strategies to effectively locate tar-
+gets.
+Existing methods [8, 41] rely on local observations and
+short-term history, lacking global scene understanding and
+long-term spatial memory, thus hindering effective naviga-
+tion in complex aerial scenarios. For instance, AOA [41]
+generates navigation actions via LLMs using current ob-
+servations and recent pose history, while OpenFly [8] op-
+erates with only the current frame and the previous two
+frames.
+This often results in myopic decisions and re-
+dundant exploration across large-scale outdoor environ-
+ments. Furthermore, scene representations developed for
+ground-based indoor navigation [18, 30, 40] (e.g., volumet-
+ric maps [24], semantic maps [23, 36]) cannot be directly
+applied to aerial scenarios due to drastically larger spatial
+scales and altitude-dependent viewpoint variations [53].
+To address these challenges, we propose OctMem-
+Agent, an octree memory-augmented vision-language navi-
+gation framework for aerial object-goal navigation. Specif-
+ically, we introduce an Adaptive Octree Memory Repre-
+sentation that incrementally aggregates RGB-D observa-
+tions into a hierarchical 3D representation.
+The mem-
+ory construction consists of three stages: first projecting
+2D visual features into 3D patches with geometric infor-
+mation [57], then hierarchically aggregating patches using
+distance-adaptive voxelization that balances fine-grained lo-
+cal details with compact distant representations, and finally
+integrating the aggregated features into an octree-based
+memory structure.
+This hierarchical representation en-
+ables effective spatial indexing and scalable memory man-
+agement across large-scale aerial environments, providing
+comprehensive scene understanding for long-term naviga-
+tion.
+Building upon this memory representation, we introduce
+an Instruction-Guided Memory Query module that extracts
+task-relevant information through instruction-modulated
+queries.
+The module initializes two types of learnable
+queries—scene queries and exploration queries—and em-
+ploys Feature-wise Linear Modulation (FiLM) [28] to con-
+dition them on language instructions.
+These modulated
+queries then attend to different regions of the memory via
+a Q-Former [21]: scene queries focus on nearby mem-
+ory voxels for target localization, while exploration queries
+attend to distant voxels for identifying unexplored fron-
+tiers. By integrating the extracted memory representations
+with current visual observations and language instructions,
+OctMem-Agent achieves comprehensive scene understand-
+ing and effective spatial exploration. We conduct extensive
+experiments on the challenging Aerial ObjectNav bench-
+mark UAV-ON [41]. Results demonstrate that OctMem-
+Agent achieves a significant 7.5% improvement in success
+rate over existing methods, validating the effectiveness of
+our memory-augmented approach. Overall, the main con-
+tributions of our work are as follows:
+• We present an Adaptive Octree Memory that incremen-
+tally aggregates RGB-D observations into hierarchical 3D
+representations for scene understanding in large-scale en-
+vironments.
+• We introduce an Instruction-Guided Memory Query mod-
+ule that extracts complementary scene and exploration
+representations through instruction-modulated queries,
+effectively balancing target localization and frontier ex-
+ploration.
+• Extensive experiments on Aerial ObjectNav benchmark
+UAV-ON show that our method achieves state-of-the-art
+performance with a significant improvement in success
+rate.
+2. Related Works
+Aerial Object-goal Navigation. Traditional object-goal
+navigation (ObjectNav) [1] requires an agent to navigate to-
+wards a specified object category based on visual observa-
+tions and language instructions [45]. Early works primarily
+focused on indoor environments such as AI2-THOR [17],
+Gibson [40], RoboTHOR [6], and HM3D [30]. Method-
+ologically, these approaches evolved from end-to-end re-
+inforcement learning and imitation learning [31, 43, 44]
+to methods leveraging multimodal large language mod-
+els [22, 33, 52] for semantic understanding and spatial rea-
+soning [37, 47, 48]. More recently, zero-shot ObjectNav
+
+
+methods leverage Vision-Language Models (VLMs) to gen-
+eralize towards unseen object categories [4, 54, 55].
+Recently, aerial object-goal navigation (Aerial Object-
+Nav) has emerged as a new frontier [19, 41, 51], present-
+ing unique challenges compared to ground-based naviga-
+tion. Unlike constrained indoor environments, Aerial Ob-
+jectNav operates in large-scale outdoor scenes with com-
+plex terrain and dynamic environmental changes, demand-
+ing sophisticated spatial reasoning across unrestricted three-
+dimensional space [8, 25, 35]. Current approaches to aerial
+object-goal navigation, such as AOA [41],GeoNav [42],
+primarily focus on zero-shot generalization by leveraging
+Vision-Language Models (VLMs) to handle diverse high-
+level goals in unconstrained outdoor environments. In con-
+trast, our method builds upon pretrained VLMs and in-
+tegrates an Adaptive Octree Memory Representation for
+scene representation and spatial exploration in complex
+aerial environments.
+Memory-based Vision Language Navigation.
+Spa-
+tial memory plays a crucial role in vision-language navi-
+gation by enabling agents to build and maintain scene rep-
+resentations [20]. Existing spatial memory methods can be
+broadly categorized into dense representations and sparse
+representations.
+Dense representations include early se-
+mantic maps [3, 12] built with task-specific networks for
+limited object categories, as well as more recent voxel
+maps [24] and neural feature fields [26, 32] leveraging pre-
+trained vision-language models [13, 29, 50]. These methods
+provide fine-grained spatial encoding but incur substantial
+memory overhead. Sparse representations, such as topolog-
+ical graphs [23], grid maps [5, 36], and hierarchical graph
+structures [10, 38, 39], offer more compact scene encoding
+through structured abstractions.
+However, both paradigms face significant challenges
+when scaling to open-world aerial 3D navigation. Dense
+representations struggle with large spatial extents, as their
+memory requirements grow cubically with scene size, mak-
+ing them impractical for outdoor environments with dy-
+namic conditions and diverse terrain. Sparse graph-based
+representations are limited by their design assumptions.
+Their discrete spatial abstractions and hierarchical struc-
+tures, optimized for indoor object-level scene understand-
+ing, do not generalize well to large-scale outdoor scenarios.
+3. Method
+In this section, we present OctMem-Agent, a vision-
+language navigation framework for aerial object-goal navi-
+gation. As Figure 2 shows, the framework comprises three
+key components: (1) Adaptive Octree Memory Represen-
+tation that aggregates historical RGB-D observations into a
+scalable 3D representation, (2) Instruction-Guided Memory
+Query that extracts compact scene and exploration tokens
+via a FiLM-modulated Q-Former, and (3) Action Genera-
+tion with Memory Integration that combines memory, ob-
+servation, and language instruction to predict actions.
+3.1. Problem Formulation
+Given a language instruction Igoal = {w1, . . . , wNI} con-
+sisting of NI words that describes a navigation objective,
+Aerial ObjectNav aims to guide an aerial agent from an ini-
+tial 3D pose p0 = (x0, y0, z0, ϕ0) to the target location by
+executing a sequence of actions. Here, (x0, y0, z0) ∈R3
+denotes the initial position and ϕ0 represents the yaw an-
+gle. At each time step t, the agent receives an observa-
+tion Ot = {Dt, Vt}, where Dt and Vt denote the depth
+map and RGB image respectively, and executes an ac-
+tion at ∈A conditioned on Igoal and Ot to update its
+pose to pt+1.
+Following [8, 41], we define the discrete
+action space as A = {Move Forward, Turn Left,
+Turn Right, Ascend, Descend, Stop},
+where for-
+ward movement(e.g., Move Forward) translates the
+agent by 3 units, vertical movement(e.g., Ascend) adjusts
+altitude by 3 meters, and turning rotates the agent by 30
+degrees. The episode terminates when the agent executes a
+Stop action or reaches the maximum step limit. Consistent
+with previous work [8, 41, 53], the navigation is considered
+successful if the agent is within 20 meters of the destination.
+3.2. Adaptive Octree Memory Representation
+To achieve effective long-term spatial representation and
+reasoning in large-scale 3D aerial environments, we pro-
+pose an Adaptive Octree Memory that aggregates histori-
+cal observations into a unified and hierarchical memory rep-
+resentation. Our memory construction process consists of
+three stages: (1) 3D Patches Representation, (2) Hierarchi-
+cal Spatial Aggregation, and (3) Memory Integration.
+3D Patches Representation. To enable better 3D un-
+derstanding, we construct 3D patches by injecting 3D po-
+sitional information into 2D patches. This allows the 3D
+patches to explicitly capture spatial structure while retain-
+ing the semantic information from the original 2D patches.
+Specifically, for each incoming observation Ot = {Dt, Vt}
+at timestep t, a vision encoder extracts patch token features
+from the RGB image Vt and reshapes them into a spatial
+grid Xp ∈Rh×w×d. Here h × w is the spatial resolution
+and d is the feature dimension. Following [14, 57], we back-
+project these patches to obtain their 3D world coordinates
+P ∈Rh×w×3 using the camera’s intrinsic and extrinsic pa-
+rameters and nearest neighbor depth values from Dt. The
+3D positions P are then encoded into 3D positional embed-
+dings P′ ∈Rh×w×d via a learnable two-layer MLP. We
+obtain the 3D patches by fusing the positional embeddings
+with the 2D features:
+X3D = Xp + P′.
+(1)
+
+
+Images
+project
+Depths
+Point Cloud 
+Vision
+Encoder
+t = 0
+t = T
+Current Image
+Vision
+Encoder
+Text
+Tokenizer
+Llama2-7b
+Target Description
+Vision patches
+Hierarchical Spatial Pooling
+Task-Aware 
+Memory Extraction
+Adaptive Octree 
+Memory 
+Queries
+Self Attention
+Cross Attention
+Feed Forward
+3D Patches Representation
+Instruction
+Modulate
+Update
+Visual Tokens
+Text Tokens
+Scene Tokens
+Exploration Tokens
+Figure 2. The overall framework of our proposed OctMem-Agent. The agent builds an Adaptive Octree Memory from historical RGB-D
+data. The instruction-guided query module extracts compact scene and exploration tokens. These tokens are fused with the current visual
+observation and language instruction, serving as input to the LLM for action inference.
+Hierarchical Spatial Aggregation. The raw 3D patches
+are often overly dense, making direct processing compu-
+tationally prohibitive. We employ hierarchical pooling to
+adaptively aggregate spatially important patches.
+In Aerial ObjectNav tasks, points beyond the agent’s ef-
+fective planning range are spatially irrelevant as they pro-
+vide limited navigational value (e.g., points beyond 10000
+meters are unlikely to be useful when searching for ob-
+jects within a 100-meter range). We thus filter out points
+excessively far from the current agent position (xt, yt, zt).
+Specifically, we remove points from P whose distance to
+(xt, yt, zt) exceeds a threshold dmax, and apply the same
+filtering to X3D accordingly, obtaining the filtered sets ˆP
+and ˆX3D. Since precise navigation requires detailed local
+information while effective exploration demands compact
+representation of distant space, we represent nearby regions
+with finer-grained voxels to preserve geometric and seman-
+tic details, and distant regions with coarser voxels to capture
+large-scale layout and unexplored frontiers. To achieve this,
+we partition the filtered points ˆP into hierarchical voxel
+grids with varying sizes determined by their distance from
+the agent. Specifically, we define distance-based intervals:
+D = {[d0, d1), [d1, d2), . . . , [dK−1, dK]},
+(2)
+where d0 = 0 and dK = dmax, and K is the number of
+intervals. Each interval [dk−1, dk) corresponds to a voxel
+size sk with s1 < s2 < · · · < sK. Within each voxel v,
+both the 3D points and their associated patch features are
+aggregated via mean pooling:
+xv =
+1
+|Iv|
+X
+i∈Iv
+xi,
+pv =
+1
+|Iv|
+X
+i∈Iv
+pi,
+(3)
+where Iv denotes the set of indices in voxel v. This yields
+the final aggregated representations Xagg = {xv|v ∈V}
+and Pagg = {pv|v ∈V}, where V is the set of all voxels.
+Memory Integration.
+The aggregated patches Xagg
+and points Pagg are incrementally integrated into a global
+octree-based memory structure Mt. The octree structure
+enables effective spatial indexing and hierarchical represen-
+tation of the 3D environment. Each octree cell corresponds
+to a spatial region and stores the aggregated patch features
+of points within that region, allowing fast retrieval and up-
+date of local representations.
+Initially at t = 0, we construct the octree memory from
+the first set of aggregated points P(0)
+agg by recursively par-
+titioning the 3D space into octants based on spatial occu-
+pancy. Each point i is assigned to a cell c, with the cell fea-
+ture initialized as m(0)
+c
+= x(0)
+i , forming the initial memory
+M0 = {m(0)
+c |c ∈C0}. At subsequent timesteps t > 0, new
+points P(t)
+agg and features X(t)
+agg are inserted into the octree by
+matching them to their corresponding spatial cells based on
+3D coordinates. For points matched to existing cells, the
+corresponding cell features are updated by averaging with
+their associated features from X(t)
+agg. For each point j in pre-
+viously unvisited regions, a new octree cell c′ is created and
+initialized as m(t)
+c′ = x(t)
+j . This yields the updated memory
+representation Mt = {m(t)
+c |c ∈Ct}, where Ct denotes the
+set of all cells (both existing and newly created) at timestep
+t.
+3.3. Instruction-Guided Memory Query
+In this section, we present a method to extract task-relevant
+information from Mt based on instruction Igoal via two
+
+
+key components: (1) Instruction-Modulated Query and (2)
+Task-Aware Memory Extraction.
+Instruction-Modulated Query. We initialize a set of
+learnable query embeddings Q ∈RNq×d, where Nq is the
+number of queries and d matches the dimension of visual
+patch embeddings.
+To enable task-specific memory querying, we employ
+Feature-wise Linear Modulation (FiLM) [16, 28] to inject
+instruction information into the queries. Specifically, we
+encode the natural language instruction Igoal into an embed-
+ding using a pre-trained language encoder, followed by av-
+erage pooling to obtain a d-dimensional vector eI ∈Rd.
+Then, we compute feature-wise scaling and shifting param-
+eters γ(eI) ∈Rd and β(eI) ∈Rd via linear projections.
+These parameters modulate each dimension of the initial
+queries Q ∈RNq×d through an affine transformation:
+Qtask = FiLM(Q, eI) = (1 + γ(eI)) ⊙Q + β(eI), (4)
+where ⊙denotes element-wise multiplication along each
+feature dimension. This conditioning ensures that the sub-
+sequent memory attention operates with respect to the nav-
+igation goal.
+Task-Aware Memory Extraction. The queries Qtask are
+then used to extract relevant information from the global
+memory Mt via a Q-Former [21].
+To effectively balance target localization and frontier ex-
+ploration, Qtask consists of two distinct subsets, each serv-
+ing complementary purposes: (1) Scene tokens Qscene ∈
+RNs×d, which attend to memory voxels within a specified
+boundary range, focusing on semantic objects that match
+the target description in Igoal to enable precise target local-
+ization. (2) Exploration tokens Qexplore ∈RNe×d, which
+attend to memory voxels beyond this boundary, identifying
+frontiers between explored and unexplored regions to guide
+the agent towards potential search areas when the target is
+not immediately visible. Here, Ns + Ne = Nq, and both
+subsets undergo the same FiLM modulation described in
+Eq. 4. We select a distance threshold db from the interval
+set D (Eq. 2) to define this boundary range, where scene to-
+kens query voxels within distance db from the agent, while
+exploration tokens query voxels beyond db.
+Within the Q-Former, queries are processed through L
+Transformer layers, each consisting of self-attention fol-
+lowed by cross-attention with the memory. During cross-
+attention, we partition the memory Mt into two subsets:
+Mnear = {m(t)
+c
+∈Mt | dis(c) < db},
+Mfar = {m(t)
+c
+∈Mt | dis(c) ≥db},
+(5)
+where dis(c) denotes the Euclidean distance from the
+agent to cell c, and db is the boundary distance thresh-
+old.
+Scene tokens Qscene perform cross-attention exclu-
+sively with Mnear to capture local spatial context, while
+exploration tokens Qexplore attend only to Mfar to identify
+distant unexplored regions. This yields complementary rep-
+resentations Q(L)
+scene and Q(L)
+explore that guide subsequent navi-
+gation decisions.
+3.4. Action Generation with Memory Integration
+Our OctMem-Agent builds upon the OpenVLA [15] frame-
+work, adapting it for discrete action prediction in aerial
+object-goal navigation. To integrate the extracted memory
+into the model, the Q-Former outputs Q(L)
+scene and Q(L)
+explore are
+concatenated and projected through a linear layer to match
+the VLM’s hidden dimension. This yields memory repre-
+sentations Hmem. To incorporate the current observation,
+we encode the RGB image Vt using the same vision en-
+coder as in Section 3.2 to obtain 2D patch features Hobs.
+The language instruction Igoal is processed through a pre-
+trained language encoder to produce text embeddings Hlang.
+These multimodal representations are concatenated along
+the sequence dimension to form a unified input sequence
+Hinput = [Hlang, Hobs, Hmem]. Following OpenVLA [15],
+we feed Hinput into a pre-trained vision-language model
+(VLM) backbone, which processes the sequence through its
+transformer layers to generate predicted action tokens. Fi-
+nally, an action decoder discretizes the predicted tokens into
+discrete actions at ∈A.
+4. Experiments
+In this section, we conduct comprehensive experiments on
+aerial object navigation benchmarks to evaluate the effec-
+tiveness of our OctMem-Agent. Extensive ablation studies
+are also conducted to show the effectiveness of our Adaptive
+Octree Memory Representation and the Instruction-Guided
+Memory Query.
+4.1. Experimental Settings
+Benchmark.
+We primarily evaluate our method on
+UAV-ON [41], a comprehensive benchmark designed for
+aerial object-goal navigation in complex and diverse envi-
+ronments. The benchmark contains 14 high-fidelity outdoor
+environments developed in Unreal Engine, spanning diverse
+geographic structures from compact urban parks to expan-
+sive mountainous terrains, including villages, towns, cities,
+forests, and water areas. It contains 1,270 target objects
+with corresponding high-level instructions, with the objects
+varying in size from small to large.
+The benchmark comprises 10,000 training episodes
+across 10 environments and 1,000 test episodes spanning
+the 10 training environments and 4 additional held-out
+environments.
+The test split includes novel objects and
+diverse instructions to assess generalization capabilities.
+Each episode consists of a random starting position and
+a goal object described by a natural language instruction.
+
+
+Table 1. Performance comparison on the UAV-ON benchmark across different target object sizes. Our OctMem-Agent achieves the highest
+success rates across all object sizes and surpasses all baselines in total performance.
+Method
+Small
+Medium
+Large
+Total
+SR↑
+OSR↑
+SPL↑
+SR↑
+OSR↑
+SPL↑
+SR↑
+OSR↑
+SPL↑
+SR↑
+OSR↑
+SPL↑
+Random
+4.14%
+7.80%
+2.80%
+3.33%
+8.10%
+3.05%
+2.48%
+8.07%
+1.62%
+3.70%
+8.00%
+2.66%
+CLIP-H [41]
+2.86%
+8.43%
+1.51%
+10.95%
+16.67%
+7.17%
+13.04%
+19.25%
+10.53%
+6.20%
+11.90%
+4.15%
+AOA-F [41]
+4.45%
+16.38%
+1.61%
+10.48%
+17.62%
+6.36%
+14.29%
+21.74%
+10.66%
+7.30%
+17.50%
+4.06%
+AerialVLN [7]
+4.13%
+19.87%
+4.01%
+4.76%
+17.62%
+4.29%
+1.86%
+19.25%
+1.86%
+3.90%
+19.30%
+3.72%
+Navid [49]
+10.02%
+29.55%
+4.41%
+11.43%
+26.44%
+5.95%
+17.39%
+30.73%
+15.03%
+11.50%
+29.10%
+6.44%
+OpenFly [8]
+12.40%
+26.23%
+6.35%
+10.00%
+20.48%
+4.19%
+13.04%
+31.65%
+7.56%
+12.00%
+25.90%
+6.09%
+OctMem-Agent
+18.91%
+29.57%
+6.03%
+18.09%
+26.66%
+6.27%
+23.60%
+31.67%
+7.80%
+19.50%
+29.30%
+6.37%
+Table 2. Performance comparison on seen and unseen environ-
+ments. Our method consistently outperforms baselines on SR and
+OSR across both settings.
+Method
+Seen
+Unseen
+SR↑
+OSR↑
+SPL↑
+SR↑
+OSR↑
+SPL↑
+AerialVLN
+4.55%
+16.84%
+4.24%
+3.51%
+20.77%
+3.41%
+Navid
+14.17%
+30.08%
+7.19%
+10.70%
+28.51%
+5.99%
+OpenFly
+12.29%
+26.20%
+6.83%
+11.82%
+25.71%
+5.64%
+OctMem-Agent
+22.72%
+30.48%
+8.40%
+17.57%
+28.59%
+5.15%
+Since UAV-ON provides only annotated data without tra-
+jectory information, we generate training trajectories fol-
+lowing the approaches described in [41], which employs a
+three-dimensional A* algorithm [11] to compute the short-
+est traversable path to each target object. We then use these
+trajectories to train both OctMem-Agent and baseline meth-
+ods.
+Baselines. We compare our approach against two cat-
+egories of methods.
+(i) We adapt existing aerial vision-
+language navigation models to the Aerial ObjectNav task
+on UAV-ON, including aerial navigation methods (Open-
+Fly [8], AerialVLN [7]) and a state-of-the-art indoor VLN
+model (Navid [49]). These methods are trained on the UAV-
+ON training set. (ii) We compare against zero-shot aerial
+object-goal navigation approaches, including CLIP-H [41]
+and AOA-F [41], which leverage vision-language founda-
+tion models for decision-making. Additionally, we include
+a random baseline that randomly selects actions at each step
+until the Stop action is chosen or the maximum step limit
+is reached, serving as a reference. We provide additional
+experimental results in the Appendix.
+Metrics.
+We evaluate agent performance using three
+metrics: Success Rate (SR), Oracle Success Rate (OSR),
+and Success-weighted Path Length (SPL). These metrics
+are widely used in embodied navigation tasks [30, 47]. The
+detailed definitions are as follows:
+• Success Rate (SR) measures whether the agent stops
+within a threshold distance from the goal object. Follow-
+ing [19, 41], an episode is considered successful if the
+final distance between the agent and the target is less than
+the success threshold of τ = 20 meters.
+• Oracle Success Rate (OSR) measures whether the agent
+has ever come within the success threshold during the
+Table 3. Ablation study on key components. We evaluate the im-
+pact of Adaptive Octree Memory Representation and Instruction-
+Guided Memory Query on model performance.
+Adaptive Octree
+Memory
+Representation
+Instruction-
+Guided Memory
+Query
+SR↑
+OSR↑
+SPL↑
+×
+×
+12.40%
+20.60%
+3.35%
+✓
+×
+15.70%
+21.10%
+4.35%
+✓
+✓
+19.50%
+29.30%
+6.37%
+episode, regardless of when it executes the Stop action.
+This metric captures the agent’s capacity to explore and
+reach near the goal during its trajectory.
+• Success-weighted Path Length (SPL) is a weighted suc-
+cess rate where each successful episode is weighted by
+the ratio of the shortest path length to the actual trajec-
+tory length, measuring both navigation success and path
+efficiency.
+Implementation details.
+We build our method upon
+OpenVLA [15] and initialize it from the same pretrained
+weights as OpenFly [8] for fair comparison. Consistent with
+OpenVLA, our shared encoder uses a vision encoder that
+concatenates features from DINOv2 [27] and SigLIP [46],
+while adopting LLaMA-2 7B [34] as the LLM backbone.
+Statistical analysis of the UAV-ON benchmark reveals that
+distances between target objects and initial positions are
+consistently below 500 meters. Based on this observation,
+we set dmax = 500. We set the frontier partitioning dis-
+tance threshold to db = 50 and establish distance inter-
+vals D = [0, db), [db, dmax) with corresponding step sizes
+sk ∈{5, 25}. For the query settings, we use a total of
+Nq = 144 task queries, consisting of Ns = 128 scene
+queries and Ne = 16 explore queries. We train OctMem-
+Agent and baselines with a batch size of 64 and a learning
+rate of 2e-5 for 2 epochs on four L20 GPUs.
+4.2. Main Results
+Performance Comparison.
+Table 1 presents a compre-
+hensive performance comparison of our OctMem-Agent
+against existing methods across different target object
+sizes (Small, Medium, and Large).
+Our OctMem-Agent
+demonstrates superior performance across all baseline cat-
+egories and object sizes.
+Compared to zero-shot object-
+
+
+Target Description: Rectangular metal frame with two opposing seats, blue support arms and curved base, intended for 
+playground use or balancing play.
+OctMem-Agent (Ours)
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+OpenFly-Agent
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+Navid
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+Figure 3. We present a qualitative comparison of our OctMem-Agent and baseline methods on UAV-ON. OctMem-Agent maintains
+consistent detection throughout the entire sequence and successfully reaches the goal, while OpenFly-Agent gets stuck rotating in place
+and loses the target, and Navid fails to locate the object entirely. This highlights the effectiveness of our OctMem-Agent in achieving robust
+tracking and successful navigation.
+goal navigation approaches, our method significantly out-
+performs CLIP-H by 13.30% in SR and 17.40% in OSR,
+and surpasses AOA-F by 12.20% in SR and 11.80% in
+OSR on the total results.
+When compared to trained
+aerial vision-language navigation models, OctMem-Agent
+achieves 7.50% and 8.00% higher SR than state-of-the-art
+methods OpenFly [8] and Navid [49], with correspond-
+ing improvements of 3.40% and 0.20% in OSR, respec-
+tively. Notably, our method achieves the highest success
+rates across all object sizes (Small, Medium, and Large) and
+surpasses all baselines in total performance, validating the
+effectiveness of our framework. Our method also achieves
+favorable results in the SPL metric. These results validate
+the effectiveness of our approach in handling complex aerial
+object navigation tasks across diverse target object sizes.
+Generalization Capability Analysis. We validate our
+method’s generalization capability on the UAV-ON bench-
+mark, which evaluates performance on both seen environ-
+ments and unseen environments that contain novel objects
+and diverse instructions. As shown in Table 2, OctMem-
+Agent demonstrates robust generalization across multiple
+metrics. On seen environments, our method achieves su-
+perior performance with 22.72% SR, 30.48% OSR, and
+8.4% SPL, significantly outperforming all baseline meth-
+ods. More importantly, on unseen environments, OctMem-
+Agent maintains its advantage with 17.57% SR and 28.59%
+OSR, consistently surpassing other approaches. This con-
+sistent superiority in both seen and unseen settings demon-
+strates that our OctMem-Agent effectively captures trans-
+ferable spatial knowledge and navigation strategies. The
+strong performance on unseen environments validates our
+method’s ability to generalize to novel scenarios with previ-
+ously unseen target objects and diverse environmental con-
+figurations.
+
+
+Case Study.
+We present a qualitative comparison of
+our OctMem-Agent and baseline methods on the UAV-ON
+benchmark. As shown in Figure 3, our OctMem-Agent first
+explores the surrounding environment, then gradually nar-
+rows down potential recreational areas before precisely lo-
+cating the target and successfully reaching the goal (frame
+12). In contrast, OpenFly-Agent gets stuck rotating in place
+(frames 9-10), losing the target due to poor localization ca-
+pability. Navid fails to locate the object and moves forward
+into an open field, revealing insufficient exploration capa-
+bility. These results demonstrate our method’s ability to si-
+multaneously maintain spatial memory for target localiza-
+tion and exploration in large-scale complex environments.
+4.3. Ablation Studies
+Table 4. Ablation study on spatial aggregation methods. We com-
+pare our proposed Hierarchical Spatial Aggregation with standard
+voxelization baseline.
+Spatial Aggregation Method
+SR
+OSR
+SPL
+Voxelization
+19.10%
+27.50%
+5.70%
+Hierarchical Spatial Aggregation
+19.50%
+29.30%
+6.37%
+4.3.1. Ablation Study on Main Components
+To validate the effectiveness of our proposed components,
+we conduct an ablation study as shown in Table 3. The
+baseline model achieves 12.40% SR, 20.60% OSR, and
+3.35% SPL. Introducing the Adaptive Octree Memory Rep-
+resentation yields consistent improvements across all met-
+rics (15.70% SR, 21.10% OSR, 4.35% SPL), demonstrat-
+ing that multi-scale spatial encoding captures both fine-
+grained details and global scene structure essential for nav-
+igation.
+Adding Instruction-Guided Memory Query on
+top of the memory representation brings additional gains,
+achieving 19.50% SR (+3.80%), 29.30% OSR (+8.20%),
+and 6.37% SPL (+2.02%). This indicates that instruction-
+guided queries effectively extract task-relevant information
+from the adaptive octree memory representation, reducing
+unnecessary exploration. The improvements validate the ef-
+fectiveness of each component in our framework.
+4.3.2. Ablation Study on Adaptive Octree Memory Rep-
+resentation
+We compare our Hierarchical Spatial Aggregation with
+standard voxelization in Table 4. Standard voxelization par-
+titions 3D space into uniform grid cells for feature aggrega-
+tion. We set its voxel size to 5 to match the finest granular-
+ity in our hierarchical method. While voxelization achieves
+competitive performance (19.10% SR, 27.50% OSR), our
+hierarchical approach demonstrates notable improvements,
+particularly in OSR (29.30%, +1.80%) and SPL (6.37%,
++0.67%). By maintaining fine-grained details for nearby
+regions while abstracting distant areas, the hierarchical rep-
+resentation enables the agent to make more informed local
+decisions while maintaining global scene awareness. The
+gains in OSR and SPL indicate that hierarchical aggrega-
+tion improves the quality of navigation trajectories.
+Table 5. Ablation study on Instruction-Guided Memory Query.
+We compare performance with and without Instruction-Modulated
+Query (IMQ).
+Method
+SR (%)
+OSR (%)
+SPL (%)
+OctMem-Agentw/o IMQ
+18.60
+27.30
+5.97
+OctMem-Agent
+19.50
+29.30
+6.37
+4.3.3. Ablation Study on Instruction-Guided Memory
+Query
+To validate the effectiveness of instruction modulation in
+our memory query mechanism, we conduct an ablation
+study by comparing the full model with a variant that
+uses vanilla learnable queries without FiLM-based instruc-
+tion conditioning.
+As shown in Table 5, removing the
+Instruction-Modulated Query (IMQ) leads to a performance
+drop across all metrics. Specifically, OctMem-Agentw/o IMQ
+achieves 18.60% SR, 27.30% OSR, and 5.97% SPL, while
+the full OctMem-Agent achieves 19.50% SR, 29.30% OSR,
+and 6.37% SPL. The improvements of 0.9%, 2.0%, and
+0.4% in SR, OSR, and SPL respectively demonstrate that in-
+struction modulation through FiLM is crucial for condition-
+ing queries on navigation goals. This validates that affine
+transformation of queries based on instruction embeddings
+enables more effective extraction of task-relevant informa-
+tion from the memory.
+5. Limitations and Conclusion
+In this work, we propose OctMem-Agent, a memory-
+augmented vision-language navigation framework for aerial
+object-goal navigation.
+First, we introduce an Adaptive
+Octree Memory Representation that incrementally aggre-
+gates RGB-D observations into hierarchical 3D represen-
+tations, enabling effective spatial indexing and scalable
+memory management across large-scale aerial environ-
+ments. Second, we develop an Instruction-Guided Mem-
+ory Query module that extracts task-relevant information
+through instruction-modulated queries, effectively balanc-
+ing target localization and frontier exploration. Extensive
+experiments on the UAV-ON benchmark demonstrate sig-
+nificant improvements over existing methods, validating the
+effectiveness of our memory-augmented approach. How-
+ever, our adaptive octree memory representation relies on
+accurate depth estimation or pose and IMU drift, which may
+degrade in challenging outdoor conditions such as low-light
+environments, adverse weather, or textureless regions, lead-
+ing to erroneous depth estimates. Future work will explore
+robust depth fusion techniques and multi-sensor integration
+to improve reliability in diverse environmental conditions.
+
+
+6. Acknowledgments
+This work was supported by the National Natural Science
+Foundation of China (NSFC) under Grant No. 62125201,
+U24B20174, No. 62572147.
+References
+[1] Peter Anderson, Angel Chang, Devendra Singh Chaplot,
+Alexey Dosovitskiy, Saurabh Gupta, Vladlen Koltun, Jana
+Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva,
+et al. On evaluation of embodied navigation agents. arXiv
+preprint arXiv:1807.06757, 2018. 2
+[2] Saeid Asadzadeh,
+Wilson Jos´e de Oliveira,
+and Car-
+los Roberto de Souza Filho. Uav-based remote sensing for
+the petroleum industry and environmental monitoring: State-
+of-the-art and perspectives.
+Journal of Petroleum Science
+and Engineering, 2022. 2
+[3] Devendra Singh Chaplot, Dhiraj Prakashchand Gandhi, Ab-
+hinav Gupta, and Russ R Salakhutdinov. Object goal nav-
+igation using goal-oriented semantic exploration. Neurips,
+2020. 3
+[4] Hongyi Chen, Ruinian Xu, Shuo Cheng, Patricio A Vela,
+and Danfei Xu. Zero-shot object searching using large-scale
+object relationship prior. arXiv preprint arXiv:2303.06228,
+2023. 3
+[5] Jiaqi Chen, Bingqian Lin, Ran Xu, Zhenhua Chai, Xiao-
+dan Liang, and Kwan-Yee Kenneth Wong. Mapgpt: Map-
+guided prompting with adaptive path planning for vision-
+and-language navigation. In ACL, 2024. 3
+[6] Matt Deitke, Winson Han, Alvaro Herrasti, et al. Robothor:
+An open simulation-to-real embodied ai platform. In CVPR,
+2020. 2
+[7] Yunpeng Gao, Zhigang Wang, Linglin Jing, Dong Wang,
+Xuelong Li, and Bin Zhao. Aerial vision-and-language nav-
+igation via semantic-topo-metric representation guided llm
+reasoning. arXiv preprint arXiv:2410.08500, 2024. 2, 6
+[8] Yunpeng Gao, Chenhui Li, Zhongrui You, Junli Liu, Zhen
+Li, Pengan Chen, Qizhi Chen, Zhonghan Tang, Liansheng
+Wang, Penghui Yang, et al. Openfly: A versatile toolchain
+and large-scale benchmark for aerial vision-language navi-
+gation. arXiv e-prints, 2025. 2, 3, 6, 7
+[9] Mahmoud Golabi and Mazyar Ghadiri Nejad. Intelligent and
+fuzzy uav transportation applications in aviation 4.0. In In-
+telligent and Fuzzy Techniques in Aviation 4.0: Theory and
+Applications, 2021. 2
+[10] Qiao Gu, Ali Kuwajerwala, Sacha Morin, Krishna Murthy
+Jatavallabhula,
+Bipasha Sen,
+Aditya Agarwal,
+Corban
+Rivera, William Paul, Kirsty Ellis, Rama Chellappa, et al.
+Conceptgraphs: Open-vocabulary 3d scene graphs for per-
+ception and planning. In ICRA, 2024. 3
+[11] Peter E Hart, Nils J Nilsson, and Bertram Raphael. A for-
+mal basis for the heuristic determination of minimum cost
+paths. IEEE transactions on Systems Science and Cybernet-
+ics, 1968. 6
+[12] Peter Henry, Michael Krainin, Evan Herbst, Xiaofeng Ren,
+and Dieter Fox. Rgb-d mapping: Using kinect-style depth
+cameras for dense 3d modeling of indoor environments. The
+international journal of Robotics Research, 2012. 3
+[13] Chenguang Huang, Oier Mees, Andy Zeng, and Wolfram
+Burgard. Visual language maps for robot navigation. arXiv
+preprint arXiv:2210.05714, 2022. 3
+[14] Ayush Jain, Pushkal Katara, Nikolaos Gkanatsios, Adam W
+Harley, Gabriel Sarch, Kriti Aggarwal, Vishrav Chaudhary,
+and Katerina Fragkiadaki. Odin: A single model for 2d and
+3d segmentation. In CVPR, 2024. 3
+[15] Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao,
+Ashwin Balakrishna, Suraj Nair, Rafael Rafailov, Ethan
+Foster, Grace Lam, Pannag Sanketi, et al.
+Openvla: An
+open-source vision-language-action model. arXiv preprint
+arXiv:2406.09246, 2024. 5, 6
+[16] Moo Jin Kim, Chelsea Finn, and Percy Liang. Fine-tuning
+vision-language-action models: Optimizing speed and suc-
+cess. arXiv preprint arXiv:2502.19645, 2025. 5
+[17] Eric Kolve, Roozbeh Mottaghi, Winson Han, Eli VanderBilt,
+Luca Weihs, Alvaro Herrasti, Matt Deitke, Kiana Ehsani,
+Daniel Gordon, Yuke Zhu, et al. Ai2-thor: An interactive 3d
+environment for visual ai. arXiv preprint arXiv:1712.05474,
+2017. 2
+[18] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Batra,
+and Stefan Lee. Beyond the nav-graph: Vision-and-language
+navigation in continuous environments. In ECCV, 2020. 2
+[19] Jungdae Lee,
+Taiki Miyanishi,
+Shuhei Kurita,
+Koya
+Sakamoto, Daichi Azuma, Yutaka Matsuo, and Nakamasa
+Inoue.
+Citynav: Language-goal aerial navigation dataset
+with geographic information. In ICCV, 2025. 3, 6
+[20] Hongxin Li, Zeyu Wang, Xu Yang, Yuran Yang, Shuqi Mei,
+and Zhaoxiang Zhang. Memonav: Working memory model
+for visual navigation. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+17913–17922, 2024. 3
+[21] Junnan Li, Dongxu Li, Silvio Savarese, and Steven Hoi.
+Blip-2:
+Bootstrapping language-image pre-training with
+frozen image encoders and large language models. In ICML,
+2023. 2, 5
+[22] Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee.
+Visual instruction tuning. Advances in neural information
+processing systems, 2023. 2
+[23] Peiran Liu, Qiang Zhang, Daojie Peng, Lingfeng Zhang, Yi-
+hao Qin, Hang Zhou, Jun Ma, Renjing Xu, and Yiding Ji.
+Toponav: Topological graphs as a key enabler for advanced
+object navigation. arXiv preprint arXiv:2509.01364, 2025.
+2, 3
+[24] Rui Liu, Wenguan Wang, and Yi Yang.
+Volumetric envi-
+ronment representation for vision-language navigation. In
+Proceedings of the IEEE/CVF conference on computer vi-
+sion and pattern recognition, pages 16317–16328, 2024. 2,
+3
+[25] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yan-
+ning Zhang, and Qi Wu.
+Aerialvln: Vision-and-language
+navigation for uavs. In ICCV, 2023. 3
+[26] Dominic Maggio, Yun Chang, Nathan Hughes, Matthew
+Trang, Dan Griffith, Carlyn Dougherty, Eric Cristofalo,
+
+
+Lukas Schmid, and Luca Carlone.
+Clio: Real-time task-
+driven open-set 3d scene graphs. IEEE Robotics and Au-
+tomation Letters, 2024. 3
+[27] Maxime Oquab, Timoth´ee Darcet, Th´eo Moutakanni, Huy V.
+Vo, Marc Szafraniec, Vasil Khalidov, et al. Dinov2: Learn-
+ing robust visual features without supervision. Trans. Mach.
+Learn. Res., 2024. 6
+[28] Ethan Perez, Florian Strub, Harm De Vries, Vincent Du-
+moulin, and Aaron Courville. Film: Visual reasoning with a
+general conditioning layer. In AAAI, 2018. 2, 5
+[29] Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya
+Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry,
+Amanda Askell, Pamela Mishkin, Jack Clark, et al. Learning
+transferable visual models from natural language supervi-
+sion. In International conference on machine learning, pages
+8748–8763. PmLR, 2021. 3
+[30] Santhosh K Ramakrishnan, Aaron Gokaslan, et al. Habitat-
+matterport 3d dataset (hm3d): 1000 large-scale 3d environ-
+ments for embodied ai. arXiv preprint arXiv:2109.08238,
+2021. 2, 6
+[31] Ram Ramrakhya, Dhruv Batra, Erik Wijmans, and Abhishek
+Das. Pirlnav: Pretraining with imitation and RL finetuning
+for OBJECTNAV. In CVPR, 2023. 2
+[32] Nur Muhammad Mahi Shafiullah, Chris Paxton, Lerrel
+Pinto, Soumith Chintala, and Arthur Szlam.
+Clip-fields:
+Weakly supervised semantic fields for robotic memory.
+arXiv preprint arXiv:2210.05663, 2022. 3
+[33] Gemini Team, Rohan Anil, Sebastian Borgeaud, Jean-
+Baptiste Alayrac, Jiahui Yu, Radu Soricut, Johan Schalkwyk,
+Andrew M Dai, Anja Hauth, Katie Millican, et al. Gemini: a
+family of highly capable multimodal models. arXiv preprint
+arXiv:2312.11805, 2023. 2
+[34] Hugo Touvron, Louis Martin, Kevin Stone, et al. Llama 2:
+Open foundation and fine-tuned chat models. arXiv preprint
+arXiv:2307.09288, 2023. 6
+[35] Xiangyu Wang, Donglin Yang, Ziqin Wang, et al. Towards
+realistic UAV vision-language navigation: Platform, bench-
+mark, and methodology. In ICLR, 2025. 3
+[36] Zihan Wang, Xiangyang Li, Jiahao Yang, Yeqi Liu, and
+Shuqiang Jiang.
+Gridmm: Grid memory map for vision-
+and-language navigation. In Proceedings of the IEEE/CVF
+International conference on computer vision, pages 15625–
+15636, 2023. 2, 3
+[37] Zihan Wang, Seungjun Lee, and Gim Hee Lee. Dynam3d:
+Dynamic layered 3d tokens empower vlm for vision-and-
+language navigation. In Neurips, 2025. 2
+[38] Zhigang Wang, Yifei Su, Chenhui Li, Dong Wang, Yan
+Huang, Xuelong Li, and Bin Zhao. Open-vocabulary octree-
+graph for 3d scene understanding. In ICCV, pages 7037–
+7047, 2025. 3
+[39] Abdelrhman Werby, Chenguang Huang, Martin B¨uchner,
+Abhinav Valada, and Wolfram Burgard. Hierarchical open-
+vocabulary 3d scene graphs for language-grounded robot
+navigation. In ICRA, 2024. 3
+[40] Fei Xia, Amir R Zamir, Zhiyang He, Alexander Sax, Jitendra
+Malik, and Silvio Savarese. Gibson env: Real-world percep-
+tion for embodied agents. In CVPR, 2018. 2
+[41] Jianqiang Xiao, Yuexuan Sun, Yixin Shao, Boxi Gan,
+Rongqiang Liu, Yanjing Wu, Weili Guan, and Xiang Deng.
+Uav-on: A benchmark for open-world object goal navigation
+with aerial agents. arXiv preprint arXiv:2508.00288, 2025.
+2, 3, 5, 6
+[42] Haotian Xu, Yue Hu, Chen Gao, Zhengqiu Zhu, Yong Zhao,
+Yong Li, and Quanjun Yin. Geonav: Empowering mllms
+with explicit geospatial reasoning abilities for language-goal
+aerial navigation. arXiv preprint arXiv:2504.09587, 2025. 3
+[43] Joel Ye, Dhruv Batra, Abhishek Das, and Erik Wijmans.
+Auxiliary tasks and exploration enable objectgoal naviga-
+tion. In ICCV, 2021. 2
+[44] Xin Ye and Yezhou Yang. Efficient robotic object search via
+HIEM: hierarchical policy learning with intrinsic-extrinsic
+modeling. IEEE Robotics Autom. Lett., 2021. 2
+[45] Ting Yu, Yifei Wu, Qiongjie Cui, Qingming Huang, and Jun
+Yu. Mossvln: Memory-observation synergistic system for
+continuous vision-language navigation. IEEE Transactions
+on Multimedia, 2025. 2
+[46] Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, and
+Lucas Beyer. Sigmoid loss for language image pre-training.
+In ICCV, 2023. 6
+[47] Jiazhao Zhang, Kunyu Wang, Shaoan Wang, Minghan Li,
+Haoran Liu, Songlin Wei, Zhongyuan Wang, Zhizheng
+Zhang, and He Wang.
+Uni-navid: A video-based vision-
+language-action model for unifying embodied navigation
+tasks. arXiv preprint arXiv:2412.06224, 2024. 2, 6
+[48] Jiazhao Zhang, Kunyu Wang, Rongtao Xu, Gengze Zhou,
+Yicong Hong, Xiaomeng Fang, Qi Wu, Zhizheng Zhang, and
+He Wang. Navid: Video-based VLM plans the next step for
+vision-and-language navigation. In RSS, 2024. 2
+[49] Jiazhao Zhang, Kunyu Wang, Rongtao Xu, Gengze Zhou,
+Yicong Hong, Xiaomeng Fang, Qi Wu, Zhizheng Zhang,
+and He Wang.
+Navid: Video-based vlm plans the next
+step for vision-and-language navigation.
+arXiv preprint
+arXiv:2402.15852, 2024. 6, 7
+[50] Lingfeng Zhang, Xiaoshuai Hao, Qinwen Xu, Qiang Zhang,
+Xinyao Zhang, Pengwei Wang, Jing Zhang, Zhongyuan
+Wang, Shanghang Zhang, and Renjing Xu.
+Mapnav: A
+novel memory representation via annotated semantic maps
+for vlm-based vision-and-language navigation.
+In ACL,
+2025. 3
+[51] Weichen Zhang, Chen Gao, Shiquan Yu, Ruiying Peng,
+Baining Zhao, Qian Zhang, Jinqiang Cui, Xinlei Chen, and
+Yong Li. Citynavagent: Aerial vision-and-language naviga-
+tion with hierarchical semantic planning and global memory.
+arXiv preprint arXiv:2505.05622, 2025. 3
+[52] Yuanhan Zhang, Jinming Wu, Wei Li, Bo Li, Zejun Ma, Zi-
+wei Liu, and Chunyuan Li. Llava-video: Video instruction
+tuning with synthetic data. Trans. Mach. Learn. Res., 2025.
+2
+[53] Ganlong Zhao, Guanbin Li, Jia Pan, and Yizhou Yu. Aerial
+vision-and-language navigation with grid-based view selec-
+tion and map construction. arXiv preprint arXiv:2503.11091,
+2025. 2, 3
+[54] Qianfan Zhao, Lu Zhang, Bin He, and Zhiyong Liu. Seman-
+tic policy network for zero-shot object goal visual naviga-
+tion. IEEE Robotics and Automation Letters, 2023. 3
+
+
+[55] Qianfan Zhao, Lu Zhang, Bin He, Hong Qiao, and Zhiyong
+Liu. Zero-shot object goal visual navigation. In ICRA, 2023.
+3
+[56] Xian Zhao, Xinlei Wang, Ying Dai, and Qingan Qiu. Joint
+optimization of loading, mission abort and rescue site se-
+lection policies for uav. Reliability Engineering & System
+Safety, 2024. 2
+[57] Chenming Zhu, Tai Wang, Wenwei Zhang, Jiangmiao Pang,
+and Xihui Liu. Llava-3d: A simple yet effective pathway to
+empowering lmms with 3d capabilities. In ICCV, 2025. 2, 3

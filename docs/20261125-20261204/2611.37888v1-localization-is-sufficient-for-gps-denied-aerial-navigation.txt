@@ -1,0 +1,1141 @@
+Localization Is Sufficient for GPS-Denied Aerial Navigation
+Rukai Gao
+Washington University in St. Louis
+Michael Lanier
+Washington University in St. Louis
+Eric Xing
+Washington University in St. Louis
+Nathan Jacobs
+Washington University in St. Louis
+Abstract
+Zero-shot visual place recognition against georeferenced
+aerial imagery supports accurate GPS-denied UAV position
+estimation without task-specific training, but existing results
+rely on prescribed flight paths, inertial odometry, and maps
+that describe the current scene. We study what happens
+when the loop is closed: a UAV released at an unknown
+position must reach a known goal using only sequential ob-
+servations and a pre-acquired reference map, with no route,
+no inertial odometry in the localization chain, and no train-
+ing. We formalize this setting as a continuous POMDP and
+prove a finite-sample bound showing that the belief concen-
+trates at a rate given by the difference between two diver-
+gences, terrain distinctiveness and reference-map staleness,
+and that the controller enters this rate only by choosing
+where the margin is sampled. A matching lower bound fol-
+lows: where the margin is near-uniform over the reachable
+region, an information-seeking detour can improve concen-
+tration by at most a map-determined factor, and where stal-
+eness dominates it cannot help at all. Between these lies
+a regime of sharply varying margin in which a detour can
+pay, and which our benchmarks do not isolate. Empirically,
+we find that localization is the binding constraint: a par-
+ticle filter weighted by off-the-shelf foundation-model de-
+scriptors and guided by direct goal-pointing reaches suc-
+cess rates of 0.91 and 0.60 across mild and severe map-
+change benchmarks (temporally extended SwissView and
+post-disaster xBD), outperforming the strongest reinforce-
+ment learning baseline (0.76 and 0.36) and a SLAM+A∗
+pipeline (0.51 and 0.08). The advantage widens as the map
+ages: SLAM+A∗falls from 0.51 to 0.08 under structural
+change, the belief-space approach from 0.91 to 0.60. As the
+analysis predicts, four active-localization mechanisms give
+no improvement on these two benchmarks and often cost ef-
+ficiency.
+1. Introduction
+Autonomous UAV flight generally assumes GPS for global
+positioning. That assumption breaks in disaster response
+over damaged infrastructure, contested airspace, and urban
+canyons with severe multipath. The standard alternative is
+to localize visually against georeferenced aerial imagery,
+and the approach has matured: particle filters over satellite
+imagery recover global pose from uninformed starts [12,
+15], and foundation-model place descriptors match zero-
+shot across seasons, lighting, and weather [10, 11]. How-
+ever, existing evaluations remain open-loop: pose is mea-
+sured along prescribed routes with inertial odometry an-
+choring estimates between fixes, and location estimates do
+not steer the vehicle.
+Closing the control loop changes the problem in two
+ways.
+First, errors propagate dynamically: mislocaliza-
+tion steers the UAV off-course, drawing subsequent ob-
+servations from unintended locations.
+Second, reference
+maps are historical. Vegetation shifts, construction alters
+terrain, and disaster-response settings contain destroyed an-
+chor structures by definition. Appearance-invariant match-
+ing addresses visual variance, but cannot handle missing
+structural anchors.
+We study the setting where a UAV is released at an
+unknown position and must reach a known goal from se-
+quential camera observations alone, against a stale refer-
+ence map, with no route, no fine-tuning, and no inertial
+odometry. The aircraft still carries an IMU, which any air-
+frame needs for attitude stabilization; what we withhold
+is inertial odometry as an input to localization, so that
+the visual channel can be evaluated on its own. Single-
+estimate SLAM pipelines drift when visual correspon-
+dences weaken, executing erroneous plans with undimin-
+ished confidence (Fig. 1(a)). Learned policies internalize
+appearance variations but require per-environment training
+and lack explicit uncertainty representations.
+Representing ambiguity avoids premature commitment
+over repetitive terrain (Fig. 1(b)). Much like a human nav-
+igating with an outdated map, heading directly toward the
+1
+arXiv:2611.37888v1  [cs.RO]  27 Nov 2026
+
+
+Figure 1. Navigating against a reference map that is no longer current. The UAV is released at an unknown position and must reach
+a known goal. Over visually repetitive terrain, an observation is consistent with many map locations at once. (a) A method restricted to a
+single pose estimate must commit to one of them. The route it plans is correct for the pose it assumes, but executing that route from the
+true pose lands the UAV elsewhere, and nothing in the system registers the error. (b) Retaining competing hypotheses instead, the UAV
+continues toward the goal without committing, eliminating false hypotheses as it passes terrain whose appearance differs under each of
+them.
+target lets ambiguity resolve as distinctive landmarks are
+encountered on the way; detours help only when the nomi-
+nal path has no distinguishing features, and not at all when
+those features are missing from the map.
+We argue that for goal-directed flight in open terrain,
+localization is the binding constraint. How fast an accu-
+rate belief forms is set by map distinctiveness and staleness,
+which the route can sample but not change. Sec. 5 makes
+this precise: the belief concentrates at a rate equal to the gap
+between terrain distinctiveness and map staleness, and the
+controller chooses only where that gap is sampled. A par-
+ticle filter weighted by off-the-shelf descriptors and guided
+by a naive goal-pointing controller achieves success rates of
+0.91 and 0.60 on temporally extended SwissView100 [16]
+and post-disaster xBD [8], outperforming RL (0.76/0.36)
+and SLAM+A∗(0.51/0.08) baselines. Four standard active-
+localization mechanisms give no gain on either benchmark,
+because on both the margin varies little over the region a
+detour could reach. Our contributions are:
+• Benchmark to be publicly released for reference-
+map staleness. We construct two calibrated evaluation
+regimes isolating temporal change (SwissView100) and
+severe structural modification (xBD), and report baselines
+for zero-shot GPS-denied control under map drift. We
+will release the benchmark with all code, gym environ-
+ments, and artifacts.
+• Theoretical bounds on passive control sufficiency. We
+formalize the problem as a continuous POMDP and give a
+finite-sample bound (Thm. 1) on how fast the belief con-
+centrates under a passive goal-pointing controller. The
+rate is the gap between terrain distinctiveness and map
+staleness, both divergences fixed by the map. A matching
+lower bound (Prop. 1) shows that no policy concentrates
+the belief faster. Together they cap what an active con-
+troller can gain (Cor. 1) by how much the margin varies
+over the reachable region, and they explain the negative
+result below.
+• Sufficiency of belief-space localization. We show em-
+pirically that passive belief maintenance outperforms
+learned policies and SLAM pipelines under map degra-
+dation, and that on both benchmarks active motion strate-
+gies do not improve on direct goal-directed flight.
+2. Related Work
+Absolute Visual Localization.
+Global UAV positioning
+without GPS typically pairs map matching with particle fil-
+ters or factor graphs [3, 6, 12, 15], with earlier work register-
+ing onboard views against public orthoimagery [17]. These
+pipelines evaluate pose open-loop along prescribed routes,
+with inertial odometry anchoring estimates between visual
+fixes. We withhold inertial odometry from the localization
+chain and close the control loop, so errors compound into
+the flight path.
+Zero-Shot Place Recognition. Foundation-model descrip-
+tors enable condition-invariant place recognition without
+fine-tuning [11]. Recent frameworks like FoundLoc [10]
+combine zero-shot descriptors with inertial odometry for
+open-loop pose estimation. We test whether zero-shot fea-
+tures alone are sufficient to drive goal-directed flight, and
+we evaluate them under severe structural map staleness as
+well as photometric and seasonal variation.
+Active Localization & Belief Planning.
+Active local-
+ization and POMDP belief-space planning select trajecto-
+ries to minimize pose uncertainty under Monte Carlo sam-
+pling [2, 20, 21]. These methods assume reference maps
+faithfully reflect the world.
+Convergence guarantees for
+2
+
+
+Monte Carlo localization likewise presume a map match-
+ing the environment [4, 5, 20], and cover the filter in isola-
+tion but not a vehicle steered by it. [13] considers planning
+where state information is present in hindsight. We give a
+closed-loop bound under a map known to be stale, whose
+rate is set by the map–world discrepancy, with the action
+sequence entering only through where the margin is sam-
+pled. When maps are structurally out of date, ambiguity
+comes from map inaccuracy and exploration cannot recover
+information the map never contained.
+Learned Aerial Navigation. Active geo-localization uses
+reinforcement learning to search for targets from known
+start poses [16, 18, 19], requiring per-environment train-
+ing and lacking explicit uncertainty representations. We in-
+vert the setting (known goal, unknown start) and show that
+zero-shot belief filtering outperforms learned policies with
+no training.
+3. Problem Statement
+We consider GPS-denied aerial navigation where a UAV
+starts at an unknown position p0 ∈Ωand must navigate
+to a known goal pg ∈Ωusing only a downward-facing
+camera and a pre-acquired reference map M. No GPS is
+available, and no inertial or visual odometry feeds the local-
+ization chain, so dead reckoning is unavailable; the IMU an
+airframe needs for attitude stabilization is assumed present
+but is not used to estimate position. We estimate position
+in the map plane at fixed altitude and nadir attitude, not full
+6-DoF pose, so the observation footprint is determined by
+position alone. The map M is also temporally stale: visual
+content during deployment differs from reference imagery
+because of seasonal, structural, and environmental changes.
+At step t, the UAV occupies true position pt ∈Ω, exe-
+cutes continuous motion at ∈A, and captures local obser-
+vation zt. Realized state transitions follow pt+1 ∼T(pt+1 |
+pt, at, et) under actuation uncertainty and environmental
+disturbances et. Given history ht = (z0, a0, . . . , at−1, zt),
+the UAV maintains a posterior belief over its current posi-
+tion bt(p) = P(pt = p | ht, M), initialized uniformly over
+Ωand approximated by a weighted particle set:
+Pt =
+n
+p(n)
+t
+, w(n)
+t
+oN
+n=1 ,
+N
+X
+n=1
+w(n)
+t
+= 1.
+(1)
+We maintain the full distribution Pt and not a point esti-
+mate, because repetitive terrain makes P(zt | pt, M) mul-
+timodal and map staleness miscalibrates it systematically.
+Sec. 5 states when deferring pose commitment is guaran-
+teed to dissipate the false hypotheses, and shows that the
+rate is set by the map, not by the route.
+4. Method
+We evaluate whether zero-shot belief-space localization,
+closed into a navigation loop, is sufficient to reach a
+goal under reference-map staleness.
+The pipeline is de-
+liberately minimal: a particle filter over the mapped re-
+gion, weighted by off-the-shelf foundation-model descrip-
+tors matched against the reference map, paired with a con-
+troller that steers toward the goal from the current belief
+estimate. Sec. 4.3 describes four additional mechanisms,
+drawn from the active-localization literature, that we imple-
+ment and evaluate; their effect is reported in Sec. 7.
+4.1. Reference-Map Localization
+Offline map description.
+We partition the geo-referenced reference map M into
+crops with known centers {xi}L
+i=1, laid on a grid of stride
+half the crop width, so neighboring crops overlap by half,
+and extract an AnyLoc [11] descriptor fi for each crop.
+AnyLoc is used off the shelf, with no fine-tuning on either
+benchmark, so the pipeline requires no task-specific train-
+ing data. This computation depends only on M and is per-
+formed once per map, prior to deployment.
+Observation likelihood.
+For an incoming observation zt, its descriptor is compared
+with all reference descriptors,
+st(j) = sim(f(zt), fj).
+(2)
+The visual likelihood is a Boltzmann distribution over this
+similarity field,
+Lt(j) = exp
+
+γ
+
+st(j) −max
+k
+st(k)
+
+,
+(3)
+which attains its maximum at the best-matching crop and
+decays with similarity deficit. The inverse temperature γ is
+fixed across observations and benchmarks.
+Particle filter.
+The UAV maintains the weighted particle belief Pt of
+Eq. (1).
+Since the initial position is unknown, particles
+are initialized approximately uniformly over Ω. Given a
+commanded heading θt and magnitude mt, each particle is
+propagated under stochastic heading and magnitude errors
+together with persistent environmental disturbance,
+p(n)
+t+1 = p(n)
+t
++ m(n)
+t
+"
+cos θ(n)
+t
+sin θ(n)
+t
+#
++ e(n)
+t
+,
+(4)
+and weights are updated by
+w(n)
+t
+∝w(n)
+t−Lt(c(p(n)
+t
+)),
+(5)
+where c(·) returns the index of the reference crop contain-
+ing a given position. Because the likelihood in Eq. (3) is flat
+3
+
+
+wherever the similarity field is flat, an observation consis-
+tent with many map locations produces a correspondingly
+diffuse weight update and leaves competing hypotheses in-
+tact, without any explicit mechanism for detecting that this
+has occurred.
+4.2. Goal-Directed Control
+The current location estimate is the weighted particle mean,
+ˆpt =
+X
+n
+w(n)
+t
+p(n)
+t
+,
+(6)
+and the controller points from this estimate toward the
+known goal,
+θgoal
+t
+= arctan2(pg,y −ˆpt,y, pg,x −ˆpt,x).
+(7)
+The UAV flies toward the goal under whatever pose estimate
+the belief currently supports, and the trajectory is corrected
+implicitly as the belief concentrates. A heading is a setpoint
+that an inner attitude and velocity loop tracks. That loop
+runs orders of magnitude faster, on inertial feedback, and
+holds the aircraft up. The guidance layer is intentionally as
+simple as possible. If the belief is accurate, reaching the
+goal requires nothing further, and localization carries the
+whole task.
+4.3. Evaluated Extensions
+The pipeline above makes no attempt to detect ambiguity or
+to act on it, and its controller does not deviate from the goal
+heading to improve localization. Each of the four mecha-
+nisms below addresses a case where the plain pipeline may
+fall short: it sharpens the likelihood, restores lost hypothe-
+ses, summarizes a multimodal belief, or steers toward ter-
+rain where observations discriminate more strongly. Each
+has precedent in the active-localization literature and aug-
+ments or replaces one stage of the pipeline. Sec. 7 measures
+their contribution.
+Map-conditioned observation utility.
+A reference location is difficult to localize when it is visu-
+ally similar to geographically distant regions. We define its
+ambiguity as
+Ai =
+X
+j
+[max(0, sij −τs)]p
+"
+1 −exp
+ 
+−d2
+ij
+d2
+0
+!#
+,
+(8)
+where sij = f ⊤
+i fj, dij = ∥xi −xj∥2, and d0 sets the sep-
+aration beyond which a lookalike is counted. The second
+factor suppresses nearby lookalikes, whose confusion costs
+little, and retains distant ones, whose confusion is costly.
+Normalizing Ai gives a utility Ui ∈[0, 1], and the same
+construction on the observation similarity field yields Ut;
+replacing γ in Eq. (3) with γUt then lets distinctive observa-
+tions sharpen the belief while ambiguous ones barely move
+it.
+Hypothesis reinvigoration.
+A finite particle population cannot recover a hypothe-
+sis once every particle representing it has disappeared,
+but replacing many particles on the strength of one
+observation destabilizes localization under appearance
+change.
+When a high-utility observation disagrees
+strongly with the predicted belief, measured by Gt
+=
+P
+n w(n)
+t−Lt(c(p(n)
+t
+))/ maxj Lt(j), we sample a small pro-
+posal set from the global likelihood. Proposals are held out-
+side the operational filter and promoted only if their evi-
+dence exceeds that of the main belief by a prescribed ratio
+after the next observation; otherwise they are discarded.
+Robust point estimate.
+Because a multimodal belief need not have a meaningful
+arithmetic mean, Eq. (6) can place the estimate between
+modes, in a location the posterior considers implausible.
+The weighted geometric median arg minp
+P
+n w(n)
+t
+∥p(n)
+t
+−
+p∥2 remains at or near a mode instead.
+Belief-aware recovery.
+Belief spread is measured by R90, the minimum ra-
+dius around the estimate containing 90% of the posterior
+mass. Multimodality is identified by fitting Gaussian mix-
+ture models with varying component counts and selecting
+among them by the integrated classification likelihood, sub-
+ject to minimum component mass and spatial separation.
+When either broad spread or multimodality persists across
+several observations, the controller departs from Eq. (7) in
+favor of an information-seeking maneuver.
+Candidates are relative displacements in a goal-facing
+frame, so that one candidate can be scored under every hy-
+pothesis the belief holds: by utility alone when the belief is
+merely broad, and by utility weighted with the expected de-
+scriptor disagreement between mode pairs when it is mul-
+timodal, since modes are separated only by evidence that
+differs between them. Beam search ranks candidate trajec-
+tories by recovery value per unit of extra travel, the highest-
+ranked are verified by Monte Carlo rollout of vehicle and
+filter together, and only the first action is executed before
+the decision is reconsidered. The supplementary material
+gives the scoring functions in full.
+5. Theoretical Analysis
+We now establish when the pipeline of Sec. 4, without its
+extensions, suffices to reach the goal. The analysis isolates
+one per-step quantity governing how fast the belief concen-
+trates, shows that it is a property of map and terrain and not
+of the trajectory, and characterizes two regimes in which no
+controller improves it.
+Setup.
+Sec. 3 gives the ingredients of the POMDP
+⟨S, A, T, Z, OM, R⟩with S = Ω, heading actions, tran-
+sitions from Eq. (4), and observations scored against M by
+OM from Eq. (3). Deployment observations come from the
+4
+
+
+Figure 2. The two regimes of Cor. 1, on a controlled instance of the model analyzed here. The map either still describes the world (a)
+or has been structurally overwritten (b), and the filter of Sec. 4 is flown along two prescribed routes, direct and information-seeking, which
+therefore differ only in where the margin D of Eq. (9) is sampled. Left of each pair: the operating region shaded by D at ∥∆∥= ρ. Right:
+median and interquartile range over 24 episodes of Λmax
+t
+= max∥∆∥≥ρ log wt(pt+∆)/wt(pt), the quantity Thm. 1 bounds, ending at the
+goal. (a) With the margin positive, both routes accumulate evidence at the same rate and localize by t = 6; the detour buys nothing for its
+20% of extra path. (b) With staleness dominating, Λmax
+t
+stays above zero and neither route localizes: the evidence a detour would gather
+is missing from the map, not merely unvisited.
+world OW(· | p), which the map no longer matches; the
+belief of Eq. (1) is updated by bt+1 ∝bt OM, and the pol-
+icy is Eq. (7) acting on the mean of Eq. (6). We analyze
+these importance weights directly; resampling is a variance-
+reduction step that leaves their expectations unchanged.
+Assumption 1 (Bounded evidence per step). There is B <
+∞with
+ log OM(z | p) −log OM(z | q)
+ ≤B for all z
+and all p, q ∈Ω.
+This holds by construction here. Reading Eq. (3) as a den-
+sity in z with normalizer Z(p) gives log OM(z | p) −
+log OM(z | q) = γ (st(c(p)) −st(c(q))) −log Z(p)/Z(q),
+so with cosine similarities in [−1, 1], B ≤2γ + ω for ω the
+oscillation of log Z over Ω, both fixed before deployment.
+Per-step discriminability. For a true position p and a hy-
+pothesis displaced by ∆, define
+D(p, ∆) ≜Ez∼OW(·|p)
+
+log
+OM(z | p)
+OM(z | p + ∆)
+
+,
+(9)
+the expected log-evidence that one observation at p con-
+tributes against that hypothesis.
+Assumption 2 (Predictable evidence). Conditioned on the
+history, the expected log-evidence one observation con-
+tributes against a displaced hypothesis is D(pτ, ∆): E[ℓτ |
+Fτ−1] = −D(pτ, ∆).
+Conditional independence of observations given the true po-
+sitions, the usual particle-filtering assumption, implies this
+but is stronger than needed: only the conditional mean en-
+ters the martingale argument below. Overlapping fields of
+view and a reused descriptor therefore do not break the
+bound: the correlation they introduce reduces the evidence a
+step adds beyond what the history already supplies, shrink-
+ing Dmin and lengthening T0.
+Lemma
+1
+(Terrain
+information
+decomposition).
+Let
+∆like(p, ∆) = KL
+ OW(· | p) ∥OM(· | p + ∆)
+
+and
+δ(p) = KL
+ OW(· | p) ∥OM(· | p)
+
+. Then
+D(p, ∆) = ∆like(p, ∆) −δ(p),
+(10)
+so D(p, ∆) > 0 if and only if ∆like(p, ∆) > δ(p).
+Proof. Write Ez∼OW(·|p)[log OM(z | q)] = E[log OW(z |
+p)] −KL(OW(· | p)∥OM(· | q)) and apply it to q = p and
+q = p + ∆in Eq. (9); the world entropy cancels.
+δ(p) measures how poorly the stale map explains the world
+at the correct location and ∆like how poorly it explains it
+at a displaced one, so an observation is informative exactly
+when distinctiveness exceeds staleness.
+Lemma 2 (Offset invariance). Let ∆t be the displace-
+ment between a hypothesis and the true position, and let
+the filter propagate particles under the vehicle’s own er-
+ror distribution, of per-step covariance Σ.
+Then for ev-
+ery action sequence {θτ}τ≤t: (i) E[∆t] = ∆0, and (ii)
+tr Cov(∆t) = tr Cov(∆0)+t tr Σ. Only when the per-step
+error is isotropic does the rotation drop out of the recursion,
+making the whole distribution of ∆t, and not just these two
+moments, action-independent.
+Proof. The controller of Eq. (7) is a function of the belief,
+not of any hypothesis, so it issues one command (θt, mt)
+that every particle and the vehicle receive alike.
+Differ-
+encing two instances of Eq. (4) under it, the commanded
+5
+
+
+displacement cancels and leaves ∆t+1 = ∆t + R(θt)ηt,
+with R a rotation and ηt the difference between the vehi-
+cle’s error draw and the particle’s. By hypothesis the two
+come from the same distribution and are independent of
+Ft, so ηt has mean zero; θt is Ft-measurable, and taking
+expectations gives (i). For (ii), Cov(∆t) = Cov(∆0) +
+P
+τ<t R(θτ)ΣR(θτ)⊤, and each summand has trace tr Σ
+whatever θτ is. Actions rotate the covariance but cannot
+shrink it: ∆t is a driftless random walk whose spread grows
+as t tr Σ, absorbed into ρ.
+A controller therefore cannot alter ∆, nor D(·, ·), which
+the map and the world fix. It influences the belief through
+one channel only: which positions pτ are visited, and hence
+where D is sampled.
+Theorem 1 (Finite-sample concentration). Under Assump-
+tions 1–2, for any η s.t. 0 < η < 1 and any horizon T, with
+probability at least 1−η the following holds simultaneously
+for all N particles and all t ≤T:
+log wt(p′)
+wt(pt) ≤log w0(p′)
+w0(p0) −
+t
+X
+τ=1
+D(pτ, ∆)
++ 2B
+p
+2t log(NT/η).
+(11)
+If in addition the margin of Lemma 1 is uniformly posi-
+tive along the realized trajectory, ∆like(pτ, ∆) −δ(pτ) ≥
+Dmin > 0 for every ∥∆∥≥ρ, then every hypothesis outside
+Bρ(pt) has vanishing relative weight once
+t ≥T0 = O
+B2 log(NT/η)
+D2
+min
+
+,
+(12)
+after which ˆpt tracks pt to within ρ and, in an obstacle-free
+domain, the controller reaches Bϵ(pg), ϵ ≥ρ, in finite time.
+Proof. The normalizer is common to all particles, so it can-
+cels in the ratio and log wt(p′)
+wt(pt) = log w0(p′)
+w0(p0) + Λt with
+Λt = P
+τ≤t ℓτ and ℓτ
+= log OM(zτ |pτ +∆)
+OM(zτ |pτ ) .
+By As-
+sumption 2 and Eq. (9), E[ℓτ | Fτ−1] = −D(pτ, ∆), so
+Λt + P
+τ≤t D(pτ, ∆) is a martingale whose increments are
+bounded by 2B under Assumption 1. Azuma–Hoeffding
+bounds its deviation by 2B
+p
+2t log(1/η′) with probability
+1 −η′; a union bound over the N particles and T steps
+with η′ = η/(NT) gives Eq. (11), uniformly in t ≤T
+rather than at a single time. Being uniform over ∥∆∥≥ρ,
+the margin also covers the displacement that Lem. 2 lets
+wander, while it stays outside Bρ. Under the uniform mar-
+gin the drift term is at least tDmin, which dominates the
+√
+t fluctuation once t satisfies Eq. (12), driving the ratio to
+zero. The posterior then concentrates in Bρ(pt), so ˆpt is
+accurate to within ρ, the heading error in Eq. (7) is at most
+arcsin(ρ/∥pg−ˆpt∥) < π/2, and each step reduces ∥pg−pt∥
+in expectation while that distance exceeds ρ.
+The guarantee is silent before T0. While the belief is mul-
+timodal the mean of Eq. (6) can fall between modes, so
+the heading is unconstrained and the vehicle may travel
+as far as T0 steps off course. Without obstacles this costs
+path length alone, which is why the plain mean suffices
+in Eq. (7); where collisions are possible it does not, and a
+mode-consistent estimate such as the geometric median of
+Sec. 4.3, or an explicit safety constraint, is required.
+Proposition 1 (No policy concentrates faster than the map
+allows). Suppose D(p, ∆) ≤Dmax for all p ∈Ωop and
+all ∥∆∥≥ρ. Fix ε, η ∈(0, 1). Then under every admis-
+sible policy, with probability at least 1 −η, no hypothesis
+at displacement ∆is driven below relative weight ε before
+step
+τε ≥min
+log(1/ε)
+2Dmax
+,
+log2(1/ε)
+32B2 log(1/η)
+
+.
+(13)
+Proof. Where Thm. 1 lower-bounds the drift to show that
+concentration is fast enough, here we upper-bound it to
+show that no policy makes concentration arbitrarily fast.
+With Λt and the martingale Mt of that proof, Λt = Mt −
+P
+τ≤t D(pτ, ∆) ≥Mt −tDmax, since no admissible pol-
+icy leaves Ωop and D ≤Dmax there. Azuma–Hoeffding on
+the lower tail of Mt, whose increments are bounded by 2B
+under Assumption 1, gives Mt ≥−2B
+p
+2t log(1/η) with
+probability at least 1 −η, so
+Λt ≥−tDmax −2B
+p
+2t log(1/η).
+Driving the hypothesis below relative weight ε requires
+Λt ≤−log(1/ε), hence tDmax + 2B
+p
+2t log(1/η) ≥
+log(1/ε). For t < log(1/ε)/(2Dmax) the drift term is be-
+low 1
+2 log(1/ε), and for t < log2(1/ε)/(32B2 log(1/η))
+the fluctuation term is; below the minimum of the two both
+hold, so their sum cannot reach log(1/ε) and no such t ex-
+ists.
+Corollary 1 (Two regimes in which motion cannot help).
+Let Ωop be the region reachable within the travel budget,
+let κ be the extra path length a detour spends over direct
+flight, write Dmax = supΩop D, and read D = ∆like −δ
+via Lemma 1. Both conditions below are required for all
+p ∈Ωop and all ∥∆∥≥ρ. (i) If Dmin ≤D with Dmin > 0,
+every admissible policy, the passive one included, concen-
+trates within T0 of Eq. (12), and by Prop. 1 none con-
+centrates before Eq. (13). Dividing the two, the speedup
+a detour can buy over passive flight is at most a factor
+O
+ B2Dmax log(NT/η) / D2
+min log(1/ε)
+
+, a constant fixed
+by the map and not by the controller, and the detour pays κ
+on top of it. What governs that constant is the heterogene-
+ity Dmax/Dmin of the margin over Ωop: where the margin
+is near-uniform a route has nothing to exploit, and where
+6
+
+
+it varies sharply (open water beside a feature-rich coast-
+line) a detour may be worth its length. (ii) If δ ≥∆like,
+then D ≤0 by Lemma 1 and the policy cannot move ∆by
+Lemma 2, so E[Λt] = −P
+τ D(pτ, ∆) ≥0 for every reach-
+able trajectory. No policy drives a false hypothesis down in
+expectation, because the evidence a detour would gather is
+absent from the map and not merely unvisited.
+Fig. 2 instantiates both regimes on a map whose margin
+is known by construction. Between them lies a third case
+the corollary does not cover, and which the heterogeneity
+term above identifies: a direct route that is uninformative
+while some reachable detour is not. There a detour can
+reduce T0, and nothing here says otherwise. The bounds
+do not say which case real maps fall into, that is, whether
+terrain distinctiveness (∆like) outpaces staleness (δ) on out-
+dated imagery, and how often the two separate across a sin-
+gle reachable region. Sec. 6 measures the success and cost
+of passive navigation against SLAM and RL baselines at
+two calibrated levels of staleness, and Sec. 7 tests Cor. 1 on
+the two regimes it covers.
+6. Experiments and Results
+Baselines.
+We compare against three navigation base-
+lines. (i) Double DQN [22] is a discrete-action reinforce-
+ment learning baseline that selects among eight motion
+headings using visual localization features and goal infor-
+mation. (ii) DDPG [14] uses the same navigation-state rep-
+resentation while predicting a continuous motion heading.
+(iii) SLAM+A∗combines visual localization and odome-
+try with pose-graph optimization and A∗planning [7, 9]:
+the initial pose is estimated globally from the first observa-
+tion, after which SIFT visual odometry between consecu-
+tive frames and absolute registration against the reference
+map enter a pose graph as relative and absolute factors, and
+the single MAP pose drives the planner. It is map-anchored
+rather than pure odometry, so it does not drift in the usual
+unbounded sense while the map still describes the scene.
+It fails here because the absolute factors are what degrade:
+where structures are gone, registration returns a confident
+but wrong constraint, and with a single pose hypothesis
+there is nothing to contradict it. Full settings are in the sup-
+plementary material. The reinforcement learning baselines
+are trained per environment; SLAM+A∗and our method re-
+quire no training. All methods share the same GPS-denied
+setting.
+Evaluation metrics.
+We report success rate (SR), Success
+weighted by Path Length (SPL) [1], and Success weighted
+by Completion Time (SCT) [23].
+An episode succeeds
+when the UAV reaches the goal region without leaving the
+valid map or exceeding twice the straight-line distance to it.
+Figure 3.
+Example temporal acquisitions from the same
+SwissView scene in 2019, 2022, and 2025. The images cover the
+same 1 km2 geographic region and are pixel-aligned, while ex-
+hibiting temporal appearance changes across acquisitions.
+For N evaluation episodes, SPL is defined as
+SPL = 1
+N
+N
+X
+i=1
+Si
+li
+max(pi, li),
+(14)
+where Si ∈{0, 1} denotes success, li is the shortest start-to-
+goal distance, and pi is the path length traveled. SCT anal-
+ogously measures success-weighted completion-time effi-
+ciency,
+SCT = 1
+N
+N
+X
+i=1
+Si
+Ti
+max(Ci, Ti),
+(15)
+where Ci is the realized completion time and Ti the min-
+imum completion time under the same vehicle dynamics.
+Higher is better for all three; SPL and SCT are success rates
+discounted by path and time efficiency, respectively.
+Datasets.
+We evaluate on two aerial-image benchmarks represent-
+ing different levels of reference-to-deployment appearance
+change. Our primary benchmark is a temporal extension
+of SwissView100 [16], built from Swisstopo’s SWISSIM-
+AGE 10 cm imagery: 100 scenes sampled across Switzer-
+land spanning urban, rural, mountainous, agricultural, and
+natural terrain, each a 10,000 × 10,000 image covering
+1 km × 1 km.
+We extend it with multiple acquisitions of the same 100
+scenes, typically about three years apart: 44 scenes have
+two, 55 have three, and one has four, giving 257 regis-
+tered images and, since the direction of temporal change
+is retained, 430 ordered reference–observation pairs. Ac-
+quisitions of a scene are pixel-aligned, so the benchmark
+isolates temporal appearance variation (vegetation, season,
+illumination, shadow, land use, construction) without artifi-
+cial image transformations. Fig. 3 shows one scene in 2019,
+2022, and 2025.
+Our second benchmark is xBD [8], which provides
+paired pre- and post-disaster satellite imagery. Temporal
+SwissView varies mainly in appearance over time. xBD
+contains much stronger reference-to-deployment change
+caused by natural disasters, including large-scale structural
+7
+
+
+Table 1.
+Navigation performance on the temporally extended
+SwissView test set (mild map staleness). Values are mean ± 95%
+confidence interval; higher is better.
+Method
+SR ↑
+SPL ↑
+SCT ↑
+Double DQN [22]
+0.74 ± 0.07
+0.67 ± 0.07
+0.67 ± 0.07
+DDPG [14]
+0.76 ± 0.07
+0.69 ± 0.07
+0.69 ± 0.07
+SLAM+A∗
+0.51 ± 0.08
+0.49 ± 0.08
+0.49 ± 0.08
+Belief-space (ours)
+0.91 ± 0.05
+0.88 ± 0.05
+0.86 ± 0.05
+Table 2. Navigation performance on the xBD test set under severe
+pre-/post-disaster change (severe map staleness). Values are mean
+± 95% confidence interval; higher is better.
+Method
+SR ↑
+SPL ↑
+SCT ↑
+Double DQN [22]
+0.36 ± 0.07
+0.32 ± 0.06
+0.32 ± 0.06
+DDPG [14]
+0.34 ± 0.07
+0.30 ± 0.06
+0.30 ± 0.06
+SLAM+A∗
+0.08 ± 0.04
+0.07 ± 0.03
+0.07 ± 0.03
+Belief-space (ours)
+0.60 ± 0.07
+0.57 ± 0.07
+0.56 ± 0.07
+modification and the disappearance or alteration of previ-
+ously visible landmarks.
+Implementation details.
+SwissView uses 512 × 512 local observations with a 256-
+pixel navigation step; xBD uses 128 × 128 observations
+with a 64-pixel step, and motion and disturbance magni-
+tudes are scaled by 1/4 accordingly. The descriptor is Any-
+Loc [11] used off the shelf, with no fine-tuning on either
+benchmark. Additional configuration and the reinforcement
+learning training details are in the supplementary material.
+Navigation performance.
+Tables 1 and 2 report performance on the two benchmarks
+as mean ± half-width of the 95% bootstrap confidence in-
+terval.
+On SwissView, belief-space localization reaches an SR
+of 0.91 against 0.76 for the strongest learned baseline and
+0.51 for SLAM+A∗, with the highest SPL and SCT as well.
+Efficiency is high in absolute terms (SPL = 0.88, SCT =
+0.86): successful episodes follow near-direct routes, as ex-
+pected when an accurate belief leaves little to correct.
+On xBD the same approach retains an SR of 0.60,
+against 0.36 for the strongest learned baseline and 0.08 for
+SLAM+A∗. The margin over the learned baselines widens
+from 0.15 on SwissView to 0.24 on xBD, and the gap over
+SLAM+A∗widens from 0.40 to 0.52. The value of repre-
+senting the full posterior therefore grows as the reference
+map becomes less faithful.
+SLAM+A∗is the most severely affected by structural
+change, falling from 0.51 to 0.08. It commits to a single
+pose from visual correspondences with the reference im-
+agery; once structures are removed those correspondences
+remain and mislead, the pose graph absorbs the bad absolute
+factor, and the error propagates into the plan undetected.
+Retaining a distribution avoids this collapse: an observa-
+tion consistent with several locations leaves the belief dif-
+fuse where a single pose would be confidently wrong, and
+the belief reconcentrates once the trajectory reaches terrain
+the map still describes.
+Navigation-side mechanisms.
+The numbers above are for the bare pipeline, which does
+nothing beyond maintaining a belief and pointing at the
+goal, with no training, no inertial odometry, and no route
+planning. Mechanisms that use motion to resolve localiza-
+tion ambiguity, standard in active localization, do not im-
+prove on it: adding any of the four extensions of Sec. 4.3
+leaves performance unchanged or lowers it, analyzed in
+Sec. 7. This agrees with Thm. 1: the concentration rate de-
+pends on the margin between distinctiveness and staleness,
+which the controller does not alter.
+7. Further Analyses and Ablation Studies
+Protocol.
+We strip the four mechanisms of Sec. 4.3 cumulatively, in
+the order of Table 3, ending at the bare pipeline: uniform
+initialization, fixed likelihood weighting, arithmetic-mean
+pose, and direct goal-pointing control.
+Active recovery costs efficiency and does not raise suc-
+cess.
+Removing recovery is a large efficiency win on SwissView
+(SCT 0.69 →0.86, SR 0.87 →0.92), as goal-directed mo-
+tion meets distinguishing terrain without detours. On xBD
+the same removal moves SR from 0.60 to 0.55 and SCT
+from 0.50 to 0.52, both inside the confidence intervals, and
+the next step of the ablation (removing reinvigoration) re-
+turns SR to 0.60 with SCT 0.56.
+Auxiliary mechanisms are redundant.
+Removing reinvigoration, geometric-median summariza-
+tion, and the utility Ut leaves performance within the confi-
+dence intervals in both regimes (Table 3); the filter already
+represents ambiguity by spreading the posterior. The bare
+pipeline sits within the confidence interval of the best con-
+figuration on every metric (0.91/0.60 SR): forward motion
+is itself an information-gathering trajectory.
+Geometric-
+median summarization is the one mechanism we would
+keep on a deployed system despite this. It did not hurt on
+either benchmark, it costs almost nothing, and Sec. 5 identi-
+fies when it matters: before T0, where the guarantee is silent
+and an arithmetic mean can sit between modes. We report
+the arithmetic mean as the default only to keep the evaluated
+pipeline minimal.
+This agrees with Cor. 1. Where distinctiveness exceeds
+staleness along the direct route, a detour buys a bounded re-
+duction in T0 but pays its length in full, as in the SCT loss
+of 0.86 →0.69 on SwissView; where staleness dominates,
+as over uniform canopy (Fig. 4), no trajectory recovers evi-
+dence the map lacks. On xBD, recovery changes neither SR
+8
+
+
+Table 3. Ablation results on SwissView and xBD (mean ± 95% CI); best per column in bold. No configuration separates from the bare
+pipeline beyond its confidence interval on success rate.
+SwissView (mild staleness)
+xBD (severe staleness)
+Configuration
+SR ↑
+SPL ↑
+SCT ↑
+SR ↑
+SPL ↑
+SCT ↑
+Full (all mechanisms)
+0.87 ± 0.06
+0.77 ± 0.05
+0.69 ± 0.06
+0.60 ± 0.07
+0.54 ± 0.06
+0.50 ± 0.06
+−Recovery
+0.92 ± 0.04
+0.88 ± 0.04
+0.86 ± 0.04
+0.55 ± 0.07
+0.53 ± 0.07
+0.52 ± 0.07
+−Recovery, −Reinvig.
+0.92 ± 0.04
+0.88 ± 0.04
+0.86 ± 0.04
+0.60 ± 0.07
+0.57 ± 0.07
+0.56 ± 0.07
+−Recovery, −Reinvig., −GeoMed
+0.90 ± 0.05
+0.85 ± 0.05
+0.83 ± 0.05
+0.59 ± 0.07
+0.57 ± 0.07
+0.56 ± 0.07
+Bare pipeline
+0.91 ± 0.05
+0.88 ± 0.05
+0.86 ± 0.05
+0.60 ± 0.07
+0.57 ± 0.07
+0.56 ± 0.07
+Figure 4. When the sufficiency margin holds, and when it does not. Each row shows four snapshots (left to right) of belief particles
+(orange) as the UAV flies toward the goal (star). Top: particles start diffuse and contract sharply once the UAV passes distinctive built-up
+terrain on its direct path to the goal. Bottom: over uniform forest canopy the observations stay ambiguous throughout. Particles keep
+re-clustering on visually similar but incorrect locations.
+nor SCT beyond the confidence intervals, so these results do
+not show that it helps there. The ablations are cumulative,
+in the order of Table 3, so they measure each mechanism
+against those still active and not in isolation; a mechanism
+that helps only in combination would not show here. The
+results show that on these two benchmarks no active mech-
+anism improves on direct goal-directed flight. They do not
+show that active localization is useless in general, and Cor. 1
+does not claim it.
+8. Conclusion
+Retaining a belief over multimodal hypotheses lets a passive
+goal-pointing controller navigate against stale maps, where
+SLAM commits to a wrong fix and per-environment RL is
+brittle. Four standard active-localization mechanisms fail to
+improve on it, and the bounds say why: belief concentration
+is set by map staleness and terrain distinctiveness, which
+the route samples but cannot change. The gain available to
+any controller is therefore capped by how much that margin
+varies over the region it can reach. On both benchmarks it
+varies little, and the gain is correspondingly absent. Where
+it varies sharply the cap is loose and a detour may pay. This
+evaluation does not isolate that regime, and it does not close
+the gap from aligned orthoimagery to onboard views.
+Limitations.
+Observations are crops of aerial and satel-
+lite orthoimagery rather than onboard UAV frames, so
+tilt, motion blur, altitude variation, and the oblique-to-
+nadir domain gap are absent. Neither benchmark isolates
+the heterogeneous-margin regime in which an information-
+seeking detour should help, which is the sharpest untested
+prediction of Cor. 1. We report navigation outcomes but
+not single-frame retrieval accuracy, so the share of the
+task the filter contributes over direct descriptor match-
+ing is not separated out.
+The analysis assumes an
+obstacle-free domain and planar motion at fixed alti-
+tude.
+References
+[1] Peter Anderson, Angel Chang, Devendra Singh Chaplot,
+Alexey Dosovitskiy, Saurabh Gupta, Vladlen Koltun, Jana
+9
+
+
+Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva,
+and Amir R. Zamir. On evaluation of embodied navigation
+agents. arXiv preprint arXiv:1807.06757, 2018. 7
+[2] Wolfram Burgard, Dieter Fox, and Sebastian Thrun. Active
+mobile robot localization. In International Joint Conference
+on Artificial Intelligence (IJCAI), pages 1346–1352, 1997. 2
+[3] Andy Couturier and Moulay A. Akhloufi. A review on abso-
+lute visual localization for UAV. Robotics and Autonomous
+Systems, 135:103666, 2021. 2
+[4] Frank Dellaert, Dieter Fox, Wolfram Burgard, and Sebas-
+tian Thrun. Monte carlo localization for mobile robots. In
+IEEE International Conference on Robotics and Automation
+(ICRA), pages 1322–1328, 1999. 3
+[5] Dieter Fox.
+Adapting the sample size in particle fil-
+ters through KLD-sampling. The International Journal of
+Robotics Research, 22(12):985–1003, 2003. 3
+[6] Hunter Goforth and Simon Lucey. GPS-denied UAV local-
+ization using pre-existing satellite imagery. In IEEE Inter-
+national Conference on Robotics and Automation (ICRA),
+pages 2974–2980, 2019. 2
+[7] Giorgio Grisetti, Rainer K¨ummerle, Cyrill Stachniss, and
+Wolfram Burgard. A tutorial on graph-based slam. IEEE
+Intelligent Transportation Systems Magazine, 2(4):31–43,
+2010. 7
+[8] Ritwik Gupta, Bryce Goodman, Nirav Patel, Ricky Hosfelt,
+Sandra Sajeev, Eric Heim, Jigar Doshi, Keane Lucas, Howie
+Choset, and Matthew Gaston. Creating xbd: A dataset for
+assessing building damage from satellite imagery. In Pro-
+ceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR) Workshops, 2019. 2, 7
+[9] Peter E. Hart, Nils J. Nilsson, and Bertram Raphael. A for-
+mal basis for the heuristic determination of minimum cost
+paths. IEEE Transactions on Systems Science and Cybernet-
+ics, 4(2):100–107, 1968. 7
+[10] Yao He, Ivan Cisneros, Nikhil Keetha, Jay Patrikar, Zelin Ye,
+Ian Higgins, Yaoyu Hu, Parv Kapoor, and Sebastian Scherer.
+FoundLoc: Vision-based onboard aerial localization in the
+wild, 2023. 1, 2
+[11] Nikhil
+Keetha,
+Avneesh
+Mishra,
+Jay
+Karhade,
+Kr-
+ishna Murthy Jatavallabhula, Sebastian Scherer, Madhava
+Krishna, and Sourav Garg. Anyloc: Towards universal visual
+place recognition. IEEE Robotics and Automation Letters, 9
+(2):1286–1293, 2023. 1, 2, 3, 8
+[12] Jouko Kinnari, Riccardo Renzulli, Francesco Verdoja, and
+Ville Kyrki. LSVL: Large-scale season-invariant visual lo-
+calization for UAVs.
+Robotics and Autonomous Systems,
+168:104497, 2023. 1, 2
+[13] Michael Lanier, Ying Xu, Nathan Jacobs, Chongjie Zhang,
+and Yevgeniy Vorobeychik. Learning interpretable policies
+in hindsight-observable POMDPs through partially super-
+vised reinforcement learning. In 2024 International Confer-
+ence on Machine Learning and Applications (ICMLA), 2024.
+3
+[14] Timothy P. Lillicrap, Jonathan J. Hunt, Alexander Pritzel,
+Nicolas Heess, Tom Erez, Yuval Tassa, David Silver, and
+Daan Wierstra. Continuous control with deep reinforcement
+learning. In 4th International Conference on Learning Rep-
+resentations (ICLR), 2016. 7, 8
+[15] Mathias Mantelli, Diego Pittol, Renan Neuland, Anderson
+Ribacki, Renan Maffei, Vitor Jorge, Edson Prestes, and
+Mariana Kolberg.
+A novel measurement model based on
+aBRIEF for global localization of a UAV over satellite im-
+ages.
+Robotics and Autonomous Systems, 112:304–319,
+2019. 1, 2
+[16] Li Mi, Manon B´echaz, Zeming Chen, Antoine Bosselut,
+and Devis Tuia.
+Geoexplorer:
+Active geo-localization
+with curiosity-driven exploration.
+In Proceedings of the
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 6122–6131, 2025. 2, 3, 7
+[17] Bhavit Patel, Timothy D. Barfoot, and Angela P. Schoel-
+lig. Visual localization with Google Earth images for robust
+global pose estimation of UAVs. In IEEE International Con-
+ference on Robotics and Automation (ICRA), pages 6491–
+6497, 2020. 2
+[18] Aleksis Pirinen, Anton Samuelsson, John Backsund, and
+Kalle ˚Astr¨om.
+Aerial view localization with reinforce-
+ment learning: Towards emulating search-and-rescue.
+In
+ICLR Workshop on Machine Learning for Remote Sensing
+(ML4RS), 2023. 3
+[19] Anindya Sarkar, Srikumar Sastry, Aleksis Pirinen, Chongjie
+Zhang,
+Nathan
+Jacobs,
+and
+Yevgeniy
+Vorobeychik.
+GOMAA-Geo:
+GOal
+modality
+agnostic
+active
+geo-
+localization. In Advances in Neural Information Processing
+Systems (NeurIPS), 2024. 3
+[20] Sebastian Thrun, Wolfram Burgard, and Dieter Fox. Proba-
+bilistic Robotics. MIT Press, 2005. 2, 3
+[21] Jur van den Berg, Sachin Patil, and Ron Alterovitz. Motion
+planning under uncertainty using iterative local optimization
+in belief space. The International Journal of Robotics Re-
+search, 31(11):1263–1278, 2012. 2
+[22] Hado van Hasselt, Arthur Guez, and David Silver. Deep re-
+inforcement learning with double q-learning. In Proceed-
+ings of the AAAI Conference on Artificial Intelligence, pages
+2094–2100, 2016. 7, 8
+[23] Naoki Yokoyama, Sehoon Ha, and Dhruv Batra. Success
+weighted by completion time: A dynamics-aware evaluation
+criteria for embodied navigation. In 2021 IEEE/RSJ Interna-
+tional Conference on Intelligent Robots and Systems (IROS),
+2021. 7
+10

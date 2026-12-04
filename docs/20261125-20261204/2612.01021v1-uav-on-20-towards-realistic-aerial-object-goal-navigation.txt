@@ -1,0 +1,1824 @@
+UAV-ON 2.0: Towards
+Realistic Aerial Object-Goal Navigation
+Jianqiang Xiao
+Haoxiang Shi
+Guangyang Li
+Xu Chen
+Xiang Deng
+Liqiang Nie∗
+Harbin Institute of Technology, Shenzhen
+xiaojianqiang@hit.edu.cn
+Abstract
+Aerial object-goal navigation aims to enable unmanned aerial vehicles (UAVs)
+to autonomously locate semantically specified targets in large-scale outdoor en-
+vironments. However, existing aerial ObjectNav benchmarks primarily focus on
+static targets in relatively open settings, while high-level point-to-point motion
+interfaces often abstract away the challenges of trajectory planning and flight ex-
+ecution. Consequently, these benchmarks provide limited assessment of active
+search under occlusion, adaptation to moving targets, and navigation under physical
+constraints. To address these limitations, we introduce UAV-ON 2.0, a benchmark
+that advances aerial ObjectNav along three complementary dimensions: occlusion-
+aware search, dynamic-target search, and execution-aware evaluation. UAV-ON
+2.0 comprises 4,000 language-conditioned episodes spanning 20 map families and
+35 scene instances, organized into three task settings—open-visible, occluded, and
+dynamic—with dedicated protocols for scene and object generalization. Beyond
+expanding the task settings, we establish a modular execution framework that
+connects high-level navigation decisions to local trajectory planning and flight
+execution, rather than relying solely on simulator-level point-to-point motion com-
+mands. Our evaluation protocol further accounts for time-varying target positions
+and distinguishes goal-region entry, collision-free goal-region entry, and successful
+task completion. Baseline evaluations reveal substantially lower success rates for
+semantic navigation agents in occluded and moving-target settings than in open-
+visible search, while exposing a pronounced gap between goal-region entry and
+successful task completion.
+Keywords: Object Goal Navigation; Aerial Embodied AI; Occluded-Target Search; Moving-Target
+Search; Benchmark
+1
+Introduction
+A UAV searching for a language-described target must do more than recognize the target in an
+image. In real-world aerial search, targets may be hidden behind buildings or vegetation, requiring
+the UAV to actively seek informative viewpoints to improve target observability, a fundamental
+challenge in active vision [1, 10]. Moving targets introduce additional challenges, as previously
+acquired observations may become outdated during the search. Even when a promising destination is
+identified, reaching it safely through obstacle-filled space remains difficult, motivating obstacle-aware
+trajectory planning for UAV flight [46, 50]. Aerial object-goal navigation (ObjectNav) under these
+conditions therefore requires active information acquisition, adaptation to temporal change, and
+physically feasible flight execution.
+∗Corresponding author
+Preprint.
+arXiv:2612.01021v1  [cs.RO]  1 Dec 2026
+
+
+(a) Open-visible
+(b) Occluded
+(c) Dynamic
+Target
+Target
+Target
+Occlusion
+��
+��
+��
+Figure 1: UAV-ON 2.0 extends aerial object-goal navigation to three search conditions: (a) T0
+open-visible targets, (b) T1 occluded targets that require active viewpoint changes, and (c) T2 moving
+targets that require time-aware search.
+Existing aerial ObjectNav benchmarks only partially assess these capabilities. UAV-ON [35] primarily
+focuses on static targets in relatively open settings, while occluded and moving targets have not been
+systematically organized into distinct evaluation conditions. On the execution side, aerial navigation
+benchmarks employ different action interfaces, ranging from predefined motion primitives [20, 18, 13]
+to continuous flight commands [31]. However, evaluations relying on predefined motion primitives or
+high-level simulator motion commands [20, 18, 13, 35] may abstract away local obstacle avoidance
+and trajectory feasibility constraints that are central to autonomous UAV flight [46, 50]. Consequently,
+they provide limited insight into how high-level navigation decisions translate into physically executed
+trajectories.
+These limitations affect how benchmark results can be interpreted. Open-visible settings emphasize
+semantic localization and exploration coverage without explicitly testing an agent’s ability to acquire
+informative viewpoints under occlusion. Static targets do not test adaptation to changing target
+locations. Similarly, high-level motion interfaces can obscure failures arising from local trajectory
+planning and physical execution. Consequently, conventional success metrics [2] alone cannot distin-
+guish whether an agent reaches the goal region, avoids collisions during execution, or successfully
+completes the task.
+We introduce UAV-ON 2.0, a benchmark that extends aerial ObjectNav to occlusion-aware and
+dynamic-target search under a unified execution-aware evaluation protocol (Fig. 1). The benchmark
+comprises 4,000 language-conditioned episodes (2,000 for training and 2,000 for testing) across
+20 map families and 35 scene instances, organized into three search conditions: open-visible (T0),
+occluded-target (T1), and moving-target (T2) search. Beyond these task settings, UAV-ON 2.0
+provides a modular execution framework that connects high-level navigation decisions to local
+trajectory planning and flight execution through a standardized interface. All evaluated agents share
+the same execution configuration, enabling consistent assessment of navigation decisions under
+simulated flight dynamics. The evaluation further distinguishes goal-region entry (OSR), collision-
+free entry (Safe OSR), and successful completion (SR), with dynamic episodes evaluated against
+time-varying target positions.
+Evaluations with four representative agents—a random navigation baseline, a CLIP-based heuristic
+navigation agent [24], and two frontier-based agents [36, 47] guided by an open-vocabulary de-
+tector [19] and a VLM [4], respectively—reveal several important findings. Both frontier-based
+semantic agents exhibit substantial performance degradation in the newly introduced occluded and
+moving-target settings compared with open-visible search, highlighting the increased difficulty of
+these tasks. Moreover, gaps between goal-region entry and successful completion reveal that reaching
+2
+
+
+a target region does not necessarily translate into successful task completion. Further analysis of
+collision and termination outcomes exposes distinct failure patterns across navigation agents.
+Our contributions are threefold:
+• Challenging aerial ObjectNav benchmark. We establish a benchmark with three comple-
+mentary search settings—open-visible, occluded, and moving-target search—comprising
+4,000 language-conditioned episodes across 20 map families and 35 scene instances. The
+benchmark includes dedicated scene- and object-generalization protocols, supported by a
+systematic episode construction and validation pipeline.
+• Unified execution-aware evaluation protocol. We establish a modular evaluation inter-
+face that connects high-level navigation decisions to a shared local trajectory planner and
+simulated flight execution. The protocol standardizes waypoint constraints, collision and
+termination rules, and success evaluation against time-varying target positions, enabling
+consistent assessment through SR, OSR, Safe OSR, and SPL.
+• Benchmark evaluation and diagnostic analysis. We evaluate four representative agents on
+the same 2,000 test episodes. Paired episode-level comparisons reveal statistically supported
+performance differences, including a reversal in the relative SR and OSR rankings of the two
+frontier-based agents. Together with termination analyses, these results expose a substantial
+gap between goal-region entry and successful task completion.
+2
+Related Work
+2.1
+Aerial Object-Goal Navigation
+Object-goal navigation (ObjectNav) requires an agent to find a semantically specified target in
+an unknown environment. Ground-based approaches have explored goal-oriented semantic map-
+ping and exploration [7, 8], potential-based planning and unseen-target prediction [26, 44], and
+learned navigation policies and visual representations [38, 14]. Zero-shot methods leverage vision–
+language models [21, 41], including language-driven navigation with hidden-object descriptions [12].
+Language-model-guided exploration uses semantic priors [28, 49, 43], topological reasoning [33],
+and structured scene representations [39, 40]; open-vocabulary 3D scene understanding offers com-
+plementary text-aligned spatial representations [22].
+Aerial ObjectNav shares the goal-search objective but introduces additional challenges arising from
+three-dimensional flight and viewpoint-dependent observability. Related 3D exploration frameworks,
+including TARE [5] and FUEL [47], address spatial exploration and motion planning. UAV-ON [35]
+established a large-scale benchmark for open-world aerial ObjectNav. Building on this setting,
+APEX [45] introduces asynchronous hierarchical exploration with spatio-semantic mapping, while
+OctMem-Agent [48] employs adaptive octree memory to improve scene understanding and spatial
+exploration. These methods advance semantic reasoning, spatial memory, and target search in aerial
+environments. However, existing aerial ObjectNav evaluations primarily focus on static targets,
+leaving systematic assessment of occlusion-aware and moving-target search largely unexplored.
+2.2
+Aerial Navigation Benchmarks
+Embodied navigation benchmarks such as Habitat [27] established standardized evaluation protocols
+using metrics including SR and SPL [2], supported by large-scale 3D scene datasets [34, 6, 25].
+Subsequent benchmarks expanded navigation toward multi-object navigation and memory [32],
+open-vocabulary object goals [42], and multi-modal lifelong navigation [15], while Habitat 2.0 and
+3.0 [30, 23] introduced more interactive environments. Vision-and-language navigation has also been
+studied through route-instruction benchmarks [3, 17] and continuous-environment evaluation [16].
+In the aerial domain, AerialVLN [20] established large-scale UAV vision-and-language navigation,
+with subsequent work extending aerial navigation to dialogue-based interaction [11, 9]. CityNav [18]
+introduces real-world urban environments with geographically grounded navigation goals, while
+OpenFly [13] provides a large-scale platform for aerial vision-language navigation. OpenUAV [31]
+emphasizes realistic flight control and assistant-guided object search, and AeroVerse [37] provides
+a multi-task benchmark suite for aerospace embodied models. Although these efforts advance
+aerial navigation from different perspectives, their task definitions and evaluation protocols differ
+3
+
+
+Benchmark
+Task
+Occl. Mov.
+Execution
+AerialVLN [20]
+VLN
+–
+–
+Discrete
+OpenUAV [31]
+Assisted
+–
+–
+6-DoF flight
+CityNav [18]
+VLN
+–
+–
+Discrete
+OpenFly [13]
+VLN
+–
+–
+Discrete
+UAV-ON [35]
+ObjectNav
+–
+–
+Param. actions
+UAV-ON 2.0 (ours) ObjectNav
+✓
+✓
+Wpt.+planner
+Table 1: Comparison with aerial navigation benchmarks. Occl./Mov. indicate dedicated occluded-
+and moving-target settings. Execution denotes the representative evaluation interface.
+Dynamic test episode (of 500)
+Small
+Medium
+Large
+Test episodes by target footprint class
+(c) Semantic Long-Tail Distribution
+(d) Scene Diversity
+(e) Target Size Distribution
+(f) Map-family Task Distribution
+(g) Dynamic Target Composition
+T0: Open-visible
+T1: Occluded
+T2: Dynamic
+T0: Open-visible
+T1: Occluded
+T2: Dynamic
+Test-only maps
+Test-only maps
+Test episodes
+(a) Target Category Diversity
+(b) Description Vocabulary
+Category rank
+1
+100
+200
+300
+100
+101
+102
+Test episodes category (log)
+Human - 415 eps (head)
+5-eps threshold
+tail - 255 categories with ≤ 5eps
+Figure 2: Overview of the UAV-ON 2.0 test set. The test set contains 2,000 episodes across 20
+map families. (a) Frequency-weighted word cloud of 340 target categories. (b) Vocabulary diversity
+from 852 distinct target descriptions. (c) Long-tailed distribution of target categories by episode
+frequency. (d) Representative simulated environments. (e) Target size distribution across the three
+search conditions, grouped by object footprint. (f) Episode distribution across map families, with
+five test-only families highlighted. (g) Composition of the 500 moving-target episodes across human,
+animal, and vehicle categories.
+from autonomous semantic-goal search under explicit occlusion, target motion, and shared local
+planning constraints. UAV-ON 2.0 addresses these dimensions through dedicated search conditions,
+episode-level geometric and physical validity checks, and a unified planning-and-execution evaluation
+protocol (Table 1).
+3
+The UAV-ON 2.0 Benchmark
+3.1
+Task Formulation
+An episode is a partially observable, language-conditioned sequential decision problem. The agent
+receives a semantic goal specification consisting of the target’s name, size, and natural-language
+description, together with the initial UAV state and a search budget of H=150 decision steps. At each
+decision step, the agent observes five RGB-D views (four horizontal cameras covering 360◦and one
+downward-facing camera) and its ego-state. It then outputs an ordered list of candidate waypoints, a
+stopping decision, and an optional viewpoint yaw. A shared execution framework (Sec. 4.1) translates
+these navigation decisions into locally planned flight trajectories.
+4
+
+
+An episode terminates when the agent issues a stop command, the decision budget is exhausted, or
+the UAV collides with the environment. To bound the initial search scale, each episode initializes
+the target within an 80 m horizontal radius of the UAV’s starting position, without imposing a hard
+boundary on subsequent flight. Success requires a valid stop within rs = 20 m of the target, evaluated
+against its current position for moving targets or any annotated reference point for extended targets,
+without collision.
+The benchmark defines three search conditions (Fig. 1). Open-visible search (T0) considers static
+targets that are visible from a wide range of viewpoints. Occluded-target search (T1) introduces
+static targets hidden behind buildings or vegetation, requiring the agent to actively seek informative
+viewpoints to locate them [1, 10]. Moving-target search (T2) involves targets that patrol within the
+environment, requiring the agent to adapt its search as previously observed target positions become
+outdated. While T1 primarily challenges spatial observability, T2 introduces temporal changes
+in target location. These conditions represent distinct evaluation settings rather than a factorial
+separation of occlusion and motion.
+Moving-target episodes are constructed using three fixed reference points that define a triangular
+patrol region. These points are used for episode construction and annotation, while the target moves
+along a patrol trajectory during navigation. UAV starting positions are sampled relative to the patrol
+region to provide a broad range of initial target distances, with all released episodes starting outside
+the success radius. Success is evaluated against the target’s live position at the stopping decision
+(Sec. 4.2).
+3.2
+Dataset Composition
+Scale and splits. UAV-ON 2.0 comprises 4,000 episodes across 20 map families and 35 scene
+instances (15 training and 20 testing instances). Each split contains 800 open-visible, 700 occluded-
+target, and 500 moving-target episodes. The dataset covers 395 canonical target categories, including
+340 in the test set (Fig. 2). The test set contains 852 distinct target descriptions, and 255 of its 340
+categories appear in at most five episodes, reflecting a long-tailed semantic distribution (Fig. 2b,c).
+Target footprint distributions also vary across the three search conditions (Fig. 2e).
+Split semantics. Training and test episodes are disjoint, with no shared start–goal pairs. All 15
+training map families appear in the test set, alongside five test-only families.
+Generalization protocols. The evaluation covers all 2,000 test episodes, including 559 (28%) from
+five test-only map families (Barnyard, BattleField, BrushifyRoad, CityStreet, and NYC). Object
+generalization concerns unseen target assets rather than unseen semantic categories, with unseen-asset
+proportions of 50.4%, 64.4%, and 84.4% for T0, T1, and T2, respectively.
+3.3
+Episode Construction
+UAV-ON 2.0 constructs and validates episodes through a unified pipeline (Fig. 3). For T0 and T1,
+candidate UAV starting positions are sampled from annular regions around static targets, subject
+to terrain-aware altitude constraints. For T2, starting positions are sampled from the feasible inter-
+section of three discs centered on patrol reference points, rather than relative to the moving target’s
+instantaneous position. Geometric reachability is then verified using A∗search on a 1 m occupancy
+grid, requiring a collision-aware path from each starting position to the corresponding goal region.
+Geometric reachability does not guarantee successful local execution. Physical spawn feasibility is
+checked through repeated in-simulator collision tests, while terrain consistency checks reject starting
+positions that violate ground-elevation constraints. Only candidates passing these validation stages
+are retained, with episode selection based on environment validity rather than agent performance.
+The resulting 2,000-episode test set is frozen for reproducible evaluation, with valid grid-based
+goal-region reference paths for all episodes. Independent post-construction audits further assess
+physical spawn stability and terrain consistency. Detailed construction criteria and validation results
+are provided in the supplementary material.
+5
+
+
+T0/T1: Static Targets
+T2: Dynamic Targets
+East offset (m)
+East offset (m)
+North offset (m)
+North offset (m)
+Target (static)
+Start T0
+Start T1
+Start T2
+R = 79m boundary
+���� = 10m exclusion
+Calibration anchor
+Feasible intersection
+(a) Start-Goal Sampling
+(b) Physics-aware Spawn Verification
+teleport
+1
+Candidate Spawn
+2
+0.7 s live hover
+3
+SAFE
+Displacement check
+Collision check
+|Δp| < 0.5m
+No fresh collision
+SAFE spawn 
+accepted
+spawn point
+Target
+Start
+A* Traj
+Anchor
+Target
+Start
+A* Traj
+Target
+Start
+A* Traj
+T0: Open-visible
+T1: Occluded
+T2: Dynamic
+(c) Voxel-based Reachability Validation
+Target
+Target
+Target
+Anchor
+Traj
+Figure 3: Validated episode construction. (a) Start–goal sampling for the three search conditions,
+with terrain-aware altitude constraints. (b) Physics-aware spawn verification using an independent
+hover test with displacement and collision checks. (c) Voxel-based reachability validation using A∗
+on a 1 m occupancy grid. The resulting paths provide shortest-path references for evaluation rather
+than agent trajectories.
+(a) Bounded Waypoint Interface
+far waypoint
+current pose
+clipped
+ local goal
+near 
+waypoint
+vertical band ± 2m
+horizontal displacement ≤ 5m
+high-level waypoint (agent)
+planned trajectory (shared local planner)
+execute trajectory (in simulation)
+Agent waypoint
+(high-level decision)
+Shared local planner
+(trajectory generation)
+Physical execution 
+(simulation)
+Executed pose 
++next observation
+(b) Planner-based Execution
+Figure 4: Shared planner-based embodied execution. (a) High-level waypoint commands are bounded
+to a 5 m horizontal displacement and a ±2 m altitude band. (b) A shared local planning module
+generates obstacle-aware trajectories for execution under simulated flight dynamics.
+4
+Embodied Evaluation Protocol
+4.1
+Closed-Loop Execution
+All agents operate under a shared closed-loop execution protocol (Fig. 4). At each decision step, an
+agent receives RGB-D observations and ego-state information, and outputs candidate waypoints, an
+optional viewpoint yaw, and a stopping decision. The execution framework selects and bounds a
+candidate waypoint, generates a local trajectory, and executes it under simulated flight dynamics.
+Subsequent decisions are made using updated observations, allowing agents to adapt their navigation
+decisions based on the outcomes of previous actions.
+Two components standardize the execution of high-level navigation decisions. Bounded waypoint
+interface (Fig. 4a): waypoint commands are restricted to a maximum horizontal displacement of
+6
+
+
+Agent
+SR (%) ↑
+OSR (%) ↑
+Safe OSR (%) ↑
+SPL (%) ↑
+T0
+T1
+T2
+All
+T0
+T1
+T2
+All
+T0
+T1
+T2
+All
+T0
+T1
+T2
+All
+Blind Random 3.00 1.71 1.60 2.20
+8.50
+7.86
+11.80
+9.10
+7.25
+6.86
+11.20
+8.10
+0.39 0.17 0.27 0.28
+CLIP-H
+0.50 0.14 0.80 0.45
+4.38
+3.86
+4.00
+4.10
+4.38
+3.86
+4.00
+4.10
+0.09 0.11 0.14 0.11
+GDN-Frontier
+6.50 3.14 4.00 4.70 12.12 10.00 16.80 12.55 11.88
+9.43
+16.40 12.15 3.16 1.78 1.99 2.39
+Qwen-Frontier 6.50 1.14 1.00 3.25 18.25 14.57 22.20 17.95 17.38 13.57 21.60 17.10 3.27 0.46 0.19 1.52
+Table 2: Performance of four representative agents on the UAV-ON 2.0 test set (2,000 episodes).
+T0, T1, and T2 contain 800 open-visible, 700 occluded-target, and 500 moving-target episodes,
+respectively. The “All” columns report performance over the complete test set. SR denotes Success
+Rate, OSR Oracle Success Rate, Safe OSR collision-free OSR, and SPL Success-weighted Path
+Length. All agents are evaluated on identical episodes without exclusions. Bold indicates the best
+result in each column, including ties.
+5 m and an altitude change within ±2 m of the current UAV position. More distant waypoints are
+truncated to these limits, ensuring a consistent local action scale across agents. Planner-based
+execution (Fig. 4b): a shared local planning module converts the bounded waypoint into an obstacle-
+aware trajectory, which is executed under simulated flight dynamics [29]. Our implementation uses
+an EGO-Planner-style local planner [50], while the modular interface separates high-level navigation
+decisions from the underlying trajectory planner. Specifically, the planner builds a local occupancy
+map from the five depth views and UAV ego-state, generates optimized B-spline trajectories, and
+tracks them through a 20 Hz velocity-feedback controller. Thus, navigation performance is assessed
+through physically executed trajectories rather than idealized point-to-point motion commands.
+The execution interface supports both waypoint-level and asynchronous decision making. In the
+default mode, agents make navigation decisions upon receiving observations at decision points. The
+asynchronous mode allows agents to receive streaming observations and issue new waypoint or stop
+commands during flight. New waypoint commands can supersede the current waypoint before the
+ongoing flight leg is completed, while stop requests initiate braking under simulated flight dynamics.
+Both modes preserve the same waypoint bounds. All four evaluated agents use the default waypoint-
+level mode with a 150-step decision budget. A proposed distance-budgeted continuous-execution
+profile for high-frequency navigation policies is outlined in the supplementary material.
+To ensure fair comparisons, all four evaluated agents operate under identical waypoint constraints,
+sensor configurations, collision rules, and a 150-step decision budget. Under the evaluation protocol,
+agents are restricted to permitted observations and ego-state information; direct simulator control and
+access to privileged ground-truth information, including moving-target poses, are prohibited. All four
+agents use the same local planning backend, ensuring consistent execution conditions. Consequently,
+the reported performance differences are measured under a common executor rather than across
+different trajectory planning implementations.
+4.2
+Evaluation Metrics
+Evaluation measures. We report SR, OSR, Safe OSR, and SPL to evaluate different aspects of
+navigation performance. Success Rate (SR) measures successful task completion, requiring a valid
+stop within the success radius rs = 20 m without environmental collision. For moving targets,
+success is determined using the target’s live position at the stopping decision. Oracle Success Rate
+(OSR) records whether the UAV ever enters the goal region along its executed trajectory, regardless
+of subsequent collision or termination. It measures spatial entry rather than visual target recognition.
+Safe OSR additionally requires the absence of environmental collisions throughout the episode. By
+definition, SR ≤SafeOSR ≤OSR. Success-weighted Path Length (SPL) measures path efficiency
+conditioned on success.
+Collision and validity rules. Environmental collisions are treated as navigation failures and remain
+in the evaluation denominator. They invalidate SR, Safe OSR, and SPL, while OSR preserves any
+recorded goal-region entry. Infrastructure faults and method-process errors are logged separately,
+with any exclusions documented alongside the corresponding evaluation denominators.
+Dense oracle. Goal-region entry is evaluated by a benchmark-side oracle that samples UAV-to-target
+distances at 10 Hz in simulation time, independently of the agent’s observation and decision frequency.
+7
+
+
+The terminal position is also explicitly checked. For moving targets, distances are computed against
+the live actor pose rather than a static reference. The oracle is inaccessible to navigation agents and
+applies uniformly across evaluation profiles.
+Goal-region reference and SPL. SPL uses a shortest-path reference computed on a 1 m occupancy
+grid with 6-connectivity and 1 m obstacle dilation. The reference distance is the shortest path from
+the starting position to any reachable free cell within the goal region, consistent with the success
+radius. For moving targets, the reference goal region is fixed around the patrol centroid, whereas
+success is evaluated against the live target position. Dynamic SPL therefore provides a proxy measure
+of path efficiency under a static spatial reference, rather than the efficiency of an optimal interception
+trajectory.
+4.3
+Representative Agents
+We evaluate four representative agents covering different approaches to aerial object-goal naviga-
+tion. Blind Random selects waypoints without using goal semantics, serving as a non-semantic
+reference. CLIP-H employs CLIP [24] to score candidate waypoints through visual–language
+similarity, providing a lightweight navigation heuristic without explicit mapping. GDN-Frontier
+combines GroundingDINO [19] for open-vocabulary object detection with FUEL-style 3D fron-
+tier exploration [47], coupling semantic target detection with spatial exploration. Qwen-Frontier
+uses Qwen3-VL [4] to evaluate visual observations against the target description and guide frontier
+selection through an image–text matching value map.
+These agents represent non-semantic exploration, map-free visual–language navigation, detector-
+guided frontier exploration, and VLM-guided frontier exploration, respectively. GDN-Frontier and
+Qwen-Frontier share the same frontier exploration scaffold but differ in both their perception and
+stopping mechanisms; their comparison therefore does not constitute a single-variable ablation. All
+four agents are evaluated without training or fine-tuning on UAV-ON 2.0, with T0, T1, and T2
+serving as evaluation conditions rather than separately trained tasks. Detailed implementations and
+configurations are provided in the supplementary material.
+5
+Benchmark Evaluation
+5.1
+Baseline Performance
+We evaluate four representative agents on the same 2,000 test episodes under a unified execution and
+evaluation protocol. Table 2 summarizes their performance in terms of SR, OSR, Safe OSR, and SPL.
+GDN-Frontier achieves the highest overall SR (4.70%), whereas Qwen-Frontier achieves the highest
+OSR (17.95%) despite a lower SR (3.25%). Paired episode-level comparisons support both GDN-
+Frontier’s SR advantage over Qwen-Frontier (Holm-adjusted p = 0.0253) and Qwen-Frontier’s OSR
+advantage (p < 0.001). This ranking reversal highlights the complementary information captured
+by goal-region entry and successful task completion. Full statistical results are provided in the
+supplementary material.
+Across the predefined generalization splits, neither frontier-based agent shows a consistent SR
+decrease on test-only map families, whereas both attain lower SR on unseen target assets. Because
+these agents are not trained on UAV-ON 2.0 and the subsets differ in composition, these results
+describe performance across benchmark splits rather than isolated generalization effects (see the
+supplementary material).
+5.2
+Search-Condition Analysis
+The results reveal substantial performance differences across search conditions, particularly for
+frontier-based semantic agents. Qwen-Frontier’s SR decreases from 6.50% in open-visible search
+(T0) to 1.14% under occlusion (T1) and 1.00% with moving targets (T2), while GDN-Frontier
+declines from 6.50% to 3.14% and 4.00%, respectively. These results indicate that performance on
+open-visible targets does not necessarily transfer to more challenging search conditions. However,
+the three conditions are not controlled interventions: scene composition and target characteristics
+vary across tasks, and moving targets may also be occluded. We therefore interpret these differences
+as observed performance contrasts rather than isolated causal effects of occlusion or target motion.
+8
+
+
+Blind Random
+CLIP-H
+GDN-Frontier
+Qwen-Frontier
+65.95 %
+27.35 %
+6.70 %
+12.30 %
+85.45 %
+2.25 %
+56.65 %
+38.25 %
+5.10 %
+25.40 %
+67.25 %
+7.35 %
+Stop
+Budget
+Collision
+0
+20
+40
+60
+80
+100
+Share of episodes (%)
+Figure 5: Termination outcomes of four representative agents on the UAV-ON 2.0 test set (2,000
+episodes). Each bar shows the proportion of episodes ending through stopping, decision-budget
+exhaustion, or environmental collision.
+Dynamic-target evaluation reveals a further distinction between goal-region entry and successful
+task completion. Despite lower SR in T2 than T0, GDN-Frontier’s OSR increases from 12.12% to
+16.80%, and Qwen-Frontier’s from 18.25% to 22.20%. Blind Random exhibits a similar pattern, with
+OSR increasing from 8.50% to 11.80% while SR remains low. Because both the UAV and target can
+move, goal-region entry reflects their relative proximity and does not necessarily indicate effective
+target pursuit or recognition.
+5.3
+Entry-to-Completion Gap
+Fig. 5 shows distinct termination patterns across agents. CLIP-H and Qwen-Frontier predominantly
+exhaust their decision budgets (85% and 67%), whereas Blind Random and GDN-Frontier more
+frequently terminate through stop events (66% and 57%). Environmental collisions account for at
+most 8% of episodes across all four agents. These distributions characterize how episodes end, but do
+not directly identify whether failures arise from perception, planning, or stopping decisions.
+The gap between goal-region entry and task completion is more pronounced than the loss associated
+with collisions. As shown in Table 2, the difference between Safe OSR and SR ranges from 3.7 to
+13.9 percentage points across the four agents, whereas the difference between OSR and Safe OSR is
+at most 1.0 percentage point. This contrast is particularly evident for Qwen-Frontier (13.9 versus 0.9
+percentage points) and GDN-Frontier (7.5 versus 0.4 percentage points). These results indicate that
+agents frequently enter the goal region without collision but fail to complete the task successfully.
+Importantly, this entry-to-completion gap does not necessarily reflect stopping errors alone. Agents
+may enter the region without recognizing the target, stop outside the success radius, exhaust their
+decision budgets, or lose proximity to a moving target.
+For the two frontier-based semantic agents, the entry-to-completion gap is substantially larger in
+moving-target search. For Qwen-Frontier, the Safe OSR–SR gap increases from 10.88 percentage
+points in T0 to 20.60 in T2, while GDN-Frontier exhibits a corresponding increase from 5.38 to
+12.40 points. Unlike static-target navigation, successful termination in T2 depends on the target’s
+live position at the stopping decision, so transient proximity does not necessarily translate into a
+successful stop. Although the task conditions also differ in scene and target characteristics, these
+results highlight the importance of distinguishing spatial goal-region entry from successful task
+completion when evaluating dynamic-target navigation. We further examine the agents’ stopping
+signals in Sec. 5.4.
+5.4
+Stopping Diagnostics
+To better understand these outcomes, we examine the stopping signals used by the four agents. Blind
+Random employs a fixed-probability stopping rule, while the three semantic agents rely on different
+visual signals. GDN-Frontier requires high detector confidence to trigger target-based stopping, but
+such detections are infrequent in the tested environments. Qwen-Frontier’s image–text matching
+9
+
+
+scores remain low for small targets, making reliable stopping difficult. For CLIP-H, near-goal and
+distant observations yield nearly identical median similarity scores (0.199 versus 0.197 across 591
+calibration samples), indicating limited distance discrimination in the tested configuration. These
+findings suggest that threshold adjustment alone may be insufficient to achieve reliable stopping,
+although unsuccessful episodes may also involve exploration and perception failures.
+6
+Discussion and Conclusion
+What UAV-ON 2.0 reveals.
+Under a shared execution protocol, the two frontier-based agents
+exhibit lower SR under occluded and moving-target conditions than in open-visible search. The
+substantial gap between Safe OSR and SR further shows that collision-free goal-region entry does
+not necessarily yield successful task completion. Despite the low absolute SR of current baselines,
+paired comparisons reveal statistically supported differences in navigation performance. These
+results establish discriminative reference points rather than an upper bound on achievable benchmark
+performance.
+Limitations.
+UAV-ON 2.0 remains simulation-based and does not establish real-world transfer.
+Moving targets follow scripted patrol motions, and the three search conditions do not independently
+isolate the effects of occlusion and motion. Training and test sets partially share map families, limiting
+unseen-scene generalization claims to the five test-only families. Dynamic SPL relies on a fixed
+spatial reference rather than an optimal interception trajectory. Since all evaluated agents share a
+single local planning backend, the sensitivity of evaluation outcomes to alternative planners remains
+unexamined. Future work will examine real-world transfer and evaluation under alternative local
+planners.
+Conclusion.
+UAV-ON 2.0 provides a benchmark for studying aerial object search under challenging
+visibility, target motion, and simulated flight execution, with a unified execution-aware evaluation
+protocol. It serves as a common testbed for developing and evaluating aerial navigation methods
+across these challenges.
+References
+[1] John Aloimonos, Isaac Weiss, and Amit Bandyopadhyay. Active vision. International Journal of Computer
+Vision, 1(4):333–356, 1988. doi: 10.1007/BF00133571.
+[2] Peter Anderson, Angel Chang, Devendra Singh Chaplot, Alexey Dosovitskiy, Saurabh Gupta, Vladlen
+Koltun, Jana Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva, and Amir R. Zamir. On
+evaluation of embodied navigation agents. arXiv preprint arXiv:1807.06757, 2018.
+[3] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark Johnson, Niko Sunderhauf, Ian Reid, Stephen
+Gould, and Anton van den Hengel. Vision-and-language navigation: Interpreting visually-grounded
+navigation instructions in real environments. In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), pages 3674–3683, 2018.
+[4] Shuai Bai et al. Qwen3-VL technical report. arXiv preprint arXiv:2511.21631, 2025.
+[5] Chao Cao, Hongbiao Zhu, Howie Choset, and Ji Zhang. TARE: A hierarchical framework for efficiently
+exploring complex 3D environments. In Robotics: Science and Systems (RSS), 2021.
+[6] Angel Chang, Angela Dai, Thomas Funkhouser, Maciej Halber, Matthias Niessner, Manolis Savva, Shuran
+Song, Andy Zeng, and Yinda Zhang. Matterport3D: Learning from RGB-D data in indoor environments.
+In International Conference on 3D Vision (3DV), pages 667–676, 2017. doi: 10.1109/3DV.2017.00081.
+[7] Devendra Singh Chaplot, Dhiraj Gandhi, Abhinav Gupta, and Ruslan Salakhutdinov. Object goal navigation
+using goal-oriented semantic exploration. In Advances in Neural Information Processing Systems (NeurIPS),
+pages 4247–4258, 2020.
+[8] Devendra Singh Chaplot, Dhiraj Gandhi, Saurabh Gupta, Abhinav Gupta, and Ruslan Salakhutdinov.
+Learning to explore using active neural SLAM. In International Conference on Learning Representations
+(ICLR), 2020.
+10
+
+
+[9] Jinyu Chen, Hongyu Li, Zongheng Tang, Xiaoduo Li, Wenjun Wu, and Si Liu. Aerialvla: A vision-
+language-action model for aerial navigation with online dialogue. In Proceedings of the AAAI Conference
+on Artificial Intelligence (AAAI), pages 18161–18169, 2026. doi: 10.1609/aaai.v40i22.38878.
+[10] C. Ian Connolly. The determination of next best views. In IEEE International Conference on Robotics and
+Automation (ICRA), pages 432–435, 1985.
+[11] Yue Fan, Winson Chen, Tongzhou Jiang, Chun Zhou, Yi Zhang, and Xin Wang. Aerial vision-and-dialog
+navigation. In Findings of the Association for Computational Linguistics: ACL 2023, pages 3043–3061,
+2023. doi: 10.18653/v1/2023.findings-acl.190.
+[12] Samir Yitzhak Gadre, Mitchell Wortsman, Gabriel Ilharco, Ludwig Schmidt, and Shuran Song. CoWs on
+pasture: Baselines and benchmarks for language-driven zero-shot object navigation. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 23171–23181, 2023.
+[13] Yunpeng Gao, Chenhui Li, Zhongrui You, Junli Liu, et al. OpenFly: A comprehensive platform for aerial
+vision-language navigation. In International Conference on Learning Representations (ICLR), 2026.
+[14] Yicong Hong, Yang Zhou, Ruiyi Zhang, Franck Dernoncourt, Trung Bui, Stephen Gould, and Hao Tan.
+Learning navigational visual representations with semantic map supervision. In Proceedings of the
+IEEE/CVF International Conference on Computer Vision (ICCV), pages 3055–3067, 2023.
+[15] Mukul Khanna, Ram Ramrakhya, Gunjan Chhablani, Sriram Yenamandra, Theophile Gervet, Matthew
+Chang, Zsolt Kira, Devendra Singh Chaplot, Dhruv Batra, and Roozbeh Mottaghi. GOAT-Bench: A
+benchmark for multi-modal lifelong navigation. In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), pages 16373–16383, 2024.
+[16] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Batra, and Stefan Lee. Beyond the nav-graph:
+Vision-and-language navigation in continuous environments. In European Conference on Computer Vision
+(ECCV), pages 104–120, 2020.
+[17] Alexander Ku, Peter Anderson, Roma Patel, Eugene Ie, and Jason Baldridge. Room-across-room: Mul-
+tilingual vision-and-language navigation with dense spatiotemporal grounding. In Proceedings of the
+Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 4392–4412, 2020.
+doi: 10.18653/v1/2020.emnlp-main.356.
+[18] Jungdae Lee, Taiki Miyanishi, Shuhei Kurita, Koya Sakamoto, Daichi Azuma, Yutaka Matsuo, and
+Nakamasa Inoue. CityNav: A large-scale dataset for real-world aerial navigation. In Proceedings of the
+IEEE/CVF International Conference on Computer Vision (ICCV), pages 5912–5922, 2025.
+[19] Shilong Liu, Zhaoyang Zeng, Tianhe Ren, Feng Li, Hao Zhang, Jie Yang, Qing Jiang, Chunyuan Li,
+Jianwei Yang, Hang Su, Jun Zhu, and Lei Zhang. Grounding DINO: Marrying DINO with grounded
+pre-training for open-set object detection. In European Conference on Computer Vision (ECCV), 2024.
+doi: 10.1007/978-3-031-72970-6_3.
+[20] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yanning Zhang, and Qi Wu. AerialVLN:
+Vision-and-language navigation for UAVs. In Proceedings of the IEEE/CVF International Conference on
+Computer Vision (ICCV), pages 15384–15394, 2023.
+[21] Arjun Majumdar, Gunjan Aggarwal, Bhavika Devnani, Judy Hoffman, and Dhruv Batra. ZSON: Zero-shot
+object-goal navigation using multimodal goal embeddings. In Advances in Neural Information Processing
+Systems (NeurIPS), volume 35, pages 32340–32352, 2022. doi: 10.52202/068431-2343.
+[22] Songyou Peng, Kyle Genova, Chiyu Jiang, Andrea Tagliasacchi, Marc Pollefeys, and Thomas Funkhouser.
+OpenScene: 3d scene understanding with open vocabularies. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages 815–824, 2023.
+[23] Xavier Puig, Eric Undersander, Andrew Szot, Mikael Dallaire Cote, et al. Habitat 3.0: A co-habitat for
+humans, avatars, and robots. In International Conference on Learning Representations (ICLR), 2024.
+[24] Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish
+Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, Gretchen Krueger, and Ilya Sutskever. Learning trans-
+ferable visual models from natural language supervision. In Proceedings of the International Conference
+on Machine Learning (ICML), 2021.
+[25] Santhosh K. Ramakrishnan, Aaron Gokaslan, Erik Wijmans, Oleksandr Maksymets, Alex Clegg, John
+Turner, Eric Undersander, Wojciech Galuba, Andrew Westbury, Angel X. Chang, Manolis Savva, Yili
+Zhao, and Dhruv Batra. Habitat-matterport 3D dataset (HM3D): 1000 large-scale 3d environments for
+embodied AI. In Advances in Neural Information Processing Systems (NeurIPS), 2021.
+11
+
+
+[26] Santhosh Kumar Ramakrishnan, Devendra Singh Chaplot, Ziad Al-Halah, Jitendra Malik, and Kristen Grau-
+man. PONI: Potential functions for objectgoal navigation with interaction-free learning. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 18890–18900,
+2022.
+[27] Manolis Savva, Abhishek Kadian, Oleksandr Maksymets, Yili Zhao, Erik Wijmans, Bhavana Jain, Julian
+Straub, Jia Liu, Vladlen Koltun, Jitendra Malik, Devi Parikh, and Dhruv Batra. Habitat: A platform for
+embodied AI research. In Proceedings of the IEEE/CVF International Conference on Computer Vision
+(ICCV), 2019.
+[28] Dhruv Shah, Michael Robert Equi, Bła˙zej Osi´nski, Fei Xia, Brian Ichter, and Sergey Levine. Navigation
+with large language models: Semantic guesswork as a heuristic for planning. In Conference on Robot
+Learning (CoRL), pages 2683–2699, 2023.
+[29] Shital Shah, Debadeepta Dey, Chris Lovett, and Ashish Kapoor. AirSim: High-fidelity visual and physical
+simulation for autonomous vehicles. In Field and Service Robotics, 2018.
+[30] Andrew Szot, Alexander Clegg, Eric Undersander, Erik Wijmans, et al. Habitat 2.0: Training home
+assistants to rearrange their habitat. In Advances in Neural Information Processing Systems (NeurIPS),
+pages 251–266, 2021.
+[31] Xiangyu Wang, Donglin Yang, Ziqin Wang, Hohin Kwan, Jinyu Chen, Wenjun Wu, Hongsheng Li,
+Yue Liao, and Si Liu. Towards realistic UAV vision-language navigation: Platform, benchmark, and
+methodology. In International Conference on Learning Representations (ICLR), 2025.
+[32] Saim Wani, Shivansh Patel, Unnat Jain, Angel Chang, and Manolis Savva. MultiON: Benchmarking
+semantic map memory using multi-object navigation. In Advances in Neural Information Processing
+Systems (NeurIPS), pages 9700–9712, 2020.
+[33] Pengying Wu, Yao Mu, Bingxian Wu, Yi Hou, Ji Ma, Shanghang Zhang, and Chang Liu. VoroNav: Voronoi-
+based zero-shot object navigation with large language model. In Proceedings of the 41st International
+Conference on Machine Learning (ICML), volume 235 of Proceedings of Machine Learning Research,
+pages 53757–53775, 2024.
+[34] Fei Xia, Amir R. Zamir, Zhiyang He, Alexander Sax, Jitendra Malik, and Silvio Savarese. Gibson env:
+Real-world perception for embodied agents. In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), pages 9068–9079, 2018.
+[35] Jianqiang Xiao, Yuexuan Sun, Yixin Shao, Boxi Gan, Rongqiang Liu, Yanjin Wu, Weili Guan, and Xiang
+Deng. UAV-ON: A benchmark for open-world object goal navigation with aerial agents. In Proceedings of
+the 33rd ACM International Conference on Multimedia (ACM MM), 2025. doi: 10.1145/3746027.3758251.
+[36] Brian Yamauchi. A frontier-based approach for autonomous exploration. In IEEE International Symposium
+on Computational Intelligence in Robotics and Automation (CIRA), pages 146–151, 1997.
+[37] Fanglong Yao, Yuanchang Yue, Youzhi Liu, Zhigang Wang, Lei Jin, Bin Zhao, Jian Zhao, Xian Sun, and
+Kun Fu. AeroVerse: Uav-agent benchmark suite for simulating, pre-training, finetuning, and evaluating
+aerospace embodied foundation models. IEEE Transactions on Pattern Analysis and Machine Intelligence,
+48(10):12301–12318, 2026. doi: 10.1109/TPAMI.2026.3697634.
+[38] Joel Ye, Dhruv Batra, Abhishek Das, and Erik Wijmans. Auxiliary tasks and exploration enable ObjectGoal
+navigation. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV), pages
+16117–16126, 2021.
+[39] Hang Yin, Xiuwei Xu, Zhenyu Wu, Jie Zhou, and Jiwen Lu. SG-Nav: Online 3d scene graph prompting for
+LLM-based zero-shot object navigation. In Advances in Neural Information Processing Systems (NeurIPS),
+volume 37, 2024. doi: 10.52202/079017-0171.
+[40] Hang Yin, Xiuwei Xu, Linqing Zhao, Ziwei Wang, Jie Zhou, and Jiwen Lu. UniGoal: Towards universal
+zero-shot goal-oriented navigation. In Proceedings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 19057–19066, 2025.
+[41] Naoki Yokoyama, Sehoon Ha, Dhruv Batra, Jiuguang Wang, and Bernadette Bucher. VLFM: Vision-
+language frontier maps for zero-shot semantic navigation. In IEEE International Conference on Robotics
+and Automation (ICRA), pages 42–48, 2024. doi: 10.1109/ICRA57147.2024.10610712.
+[42] Naoki Yokoyama, Ram Ramrakhya, Abhishek Das, Dhruv Batra, and Sehoon Ha. HM3D-OVON: A dataset
+and benchmark for open-vocabulary object goal navigation. In IEEE/RSJ International Conference on
+Intelligent Robots and Systems (IROS), pages 5543–5550, 2024. doi: 10.1109/IROS58592.2024.10802709.
+12
+
+
+[43] Bangguo Yu, Hamidreza Kasaei, and Ming Cao. L3MVN: Leveraging large language models for visual
+target navigation. In IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2023.
+doi: 10.1109/IROS55552.2023.10342512.
+[44] Albert J. Zhai and Shenlong Wang. PEANUT: Predicting and navigating to unseen targets. In Proceedings
+of the IEEE/CVF International Conference on Computer Vision (ICCV), pages 10926–10935, 2023.
+[45] Daoxuan Zhang, Ping Chen, Xiaobo Xia, Xiu Su, Ruichen Zhen, Jianqiang Xiao, and Shuo Yang. APEX:
+A decoupled memory-based explorer for asynchronous aerial object goal navigation. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 15232–15242, 2026.
+[46] Boyu Zhou, Fei Gao, Luqi Wang, Chuhao Liu, and Shaojie Shen. Robust and efficient quadrotor trajectory
+generation for fast autonomous flight. IEEE Robotics and Automation Letters, 4(4):3529–3536, 2019.
+[47] Boyu Zhou, Yichen Zhang, Xinyi Chen, and Shaojie Shen. FUEL: Fast UAV exploration using incremental
+frontier structure and hierarchical planning. IEEE Robotics and Automation Letters, 6(2):779–786, 2021.
+doi: 10.1109/LRA.2021.3051563.
+[48] Jiacong Zhou, Jiaxu Miao, Yourun Lin, Xianyun Wang, Jun Xiao, and Jun Yu. Memory-augmented
+scene understanding and exploration for open-world aerial object-goal navigation. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 21616–21626, 2026.
+[49] Kaiwen Zhou, Kaizhi Zheng, Connor Pryor, Yilin Shen, Hongxia Jin, Lise Getoor, and Xin Eric Wang.
+ESC: Exploration with soft commonsense constraints for zero-shot object navigation. In Proceedings of
+the International Conference on Machine Learning (ICML), pages 42829–42842, 2023.
+[50] Xin Zhou, Zhepei Wang, Hongkai Ye, Chao Xu, and Fei Gao. EGO-Planner: An ESDF-free gradient-
+based local planner for quadrotors. IEEE Robotics and Automation Letters, 6(2):478–485, 2021. doi:
+10.1109/LRA.2020.3047728.
+13
+
+
+Supplementary Material
+CabinLake
+Train & Test
+TankCleaningCenter
+CityPark
+EastVillage
+IndustrialCity
+BrushifyUrban
+MiddleAgeVillage
+Slum
+AncientTown
+WesternTown
+Venice
+Neighborhood
+WinterTown
+DownTown
+UrbanJapan
+CityStreet
+BattleField
+BrushifyRoad
+Barnyard
+NYC
+Test Only
+Figure 6: The 20 unique map families in UAV-ON 2.0, one aerial view each. Environments span
+dense urban cores, waterfronts and canals, snowfields, farmland and rangeland, industrial plants, and
+residential blocks; the 35 independently packaged instances are built from these families (Sec. A).
+This appendix provides additional details and analyses supporting the main paper. Section A describes
+dataset construction, episode sampling, and quality validation. Section B details the evaluation metrics,
+shared planner, execution profiles, and fairness rules. Section C presents the four reference agents and
+their implementation details, while Sec. D reports platform configurations and diagnostic experiments.
+Section E provides extended results, including paired statistical comparisons, exploration-range
+analysis, lightweight evaluation subsets, and generalization studies. Finally, Sec. F summarizes
+reproducibility and release information. We include the four evaluated agents as reference points for
+task difficulty rather than as state-of-the-art attempts: all four are zero-shot, share a frozen execution
+stack, and involve no benchmark-specific training, so the observed success rates primarily reflect the
+difficulty of the task suite and leave substantial room for future methods. All baseline performance
+statistics derive from the frozen 2,000-episode test split.
+A
+Dataset Construction Details
+A.1
+Scene Assets and Target Examples
+The benchmark builds on 35 independently packaged scene instances of 20 unique map families.
+Each instance is a packaged Unreal Engine build flown through AirSim, with per-instance sensor
+rigs and camera field of view read from the live simulator at runtime (Sec. D.1); the families span
+dense urban cores, waterfronts and canals, snowfields, farmland and rangeland, industrial plants, and
+residential blocks (Fig. 6).
+Occluded-target (T1) instances are situated near structural occluders, including buildings, vegetation,
+and surrounding objects. Such geometry makes target visibility dependent on the unmanned aerial
+vehicle’s (UAV) observation viewpoint. Fig. 7 illustrates representative target placements and their
+surrounding structures.
+14
+
+
+DownTown: 
+Target[T1 person]
+IndustrialCity: 
+Target[T1 dog]
+Neighborhood: 
+Target[T1 tent]
+WesternTown: 
+Target[T1 bull]
+Figure 7: Representative occluded-target (T1) examples. Targets are situated near occluding structures,
+such as buildings, vegetation, and surrounding objects, resulting in viewpoint-dependent visibility.
+Red boxes and zoomed insets highlight the targets in four environments: DownTown (person),
+IndustrialCity (dog), Neighborhood (tent), and WesternTown (bull).
+Moving targets (T2) follow scripted patrol motions defined by three reference markers. The mark-
+ers specify the patrol region, while executed trajectories may follow curved paths rather than the
+marker triangle’s edges. Fig. 8 visualizes representative target motions recorded at 10 Hz over 120 s,
+illustrating variations in trajectory geometry and target speed.
+A.2
+Episode Sampling
+Static (T0/T1) spawn candidates are drawn by uniform-areal disk sampling of radius 79 m around the
+goal (r = 79√u m for u∼U[0, 1)), satisfying the benchmark’s horizontal search-range constraint
+of r < 80 m. The disk draw is combined with a minimum-distance rejection check — at least 10 m
+horizontal distance to the goal — and a nominal 20 m altitude offset above the goal plane. Final
+birth heights are set by a terrain-aware above-ground-level (AGL) gate — height over the local
+terrain rather than world-z — described below. The radius bound applies horizontally, so straight-line
+start–goal distances in the released split reach 81.5 m (67 of 2,000 episodes exceed 79 m).
+Dynamic (T2) starting positions are sampled within the bounding box of the three patrol markers
+using rejection sampling. A candidate is accepted only if it lies within all three 79 m-radius discs
+centered on the markers and maintains a horizontal distance of at least 10 m from the static patrol
+anchor. Sampling allows up to 200 attempts, with the same nominal altitude offset as in T0/T1.
+A.3
+Episode Validation and Quality Control
+Geometric reachability. Reference connectivity is validated using A∗search on a 1 m-resolution,
+6-connected occupancy grid with obstacle dilation. Each retained episode must have a collision-
+aware reference path from its starting position to the goal region. All 2,000 test episodes have valid
+goal-region reference paths in the frozen registry (Sec. B). Geometric connectivity, however, does not
+guarantee successful execution by an online local planner.
+Physical spawn and terrain checks. Spawn feasibility is evaluated using simulator-based collision,
+stability, and terrain-consistency checks. Additional live-hover tests are applied selectively rather than
+to every released spawn. Among 820 tested stations, 794 satisfied the 0.7 s hover criterion (|∆p| <
+0.5 m without new collision), 9 were rejected after physical ejection, and 17 were inconclusive and
+re-tested. Ground elevation is measured per scene by downward-depth sampling on a 5 m grid,
+smoothed with a conservative windowed maximum, and serves as the terrain reference for both the
+15
+
+
+BrushifyUrban: 
+Target[T2 boat]
+CabinLake: 
+Target[T2 person]
+Venice: 
+Target[T2 dog]
+WinterTown: 
+Target[T2 penguin]
+Figure 8: Representative dynamic (T2) targets and their patrol routes. For each example the aerial
+view (red box, zoom inset) locates the actor in its scene; the panel beside it shows the measured
+patrol trajectory over 120 s at 10 Hz (blue path; open squares = the three route markers, dashed =
+their triangle; axes centered on the route centroid). Shown: BrushifyUrban boat (median 3.7 m/s),
+CabinLake person (1.3 m/s), Venice dog (1.2 m/s), WinterTown penguin (2.4 m/s).
+AGL gate and the below-ground audits (no violations across 7,417 probes). Among 198 ambiguous
+candidates, 170 were cleared, 22 rejected, and 6 discarded as inconclusive. These construction-time
+checks determine candidate admission, with detailed implementation procedures provided in Sec. D.
+Validation check Criterion / method
+Audited outcome
+Geometric
+reachability
+1 m
+grid,
+6-
+connected A∗
+2,000/2,000
+valid
+paths
+Hover stability
+0.7 s hover, |∆p| <
+0.5 m
+794 passed / 820 sta-
+tions
+Terrain
+consis-
+tency
+Ground-elevation
+probes
+0 violations / 7,417
+probes
+Ambiguous
+spawn verifica-
+tion
+Additional
+surface
+checks
+170 passed, 22 re-
+jected, 6 dropped
+Table 3: Dataset validation summary. All 2,000 test
+episodes have valid geometric reference paths. Hover
+checks cover 820 sampled stations, of which 794 passed, 9
+were rejected after physical ejection, and 17 were inconclu-
+sive and re-tested. Terrain and ambiguous-spawn results
+refer to separate construction-time checks, not additional
+episode counts.
+Seven-gate quality filtering.
+The
+5,195-episode candidate pool was fil-
+tered to 2,000 by seven construction-
+time validation stages: start–geodesic
+pairing; a reachability band (15 m <
+construction-time path to the goal col-
+umn < 180 m — distinct from the goal-
+region reference used for SPL, which
+reaches any free cell within the 20 m
+success region and hence yields shorter
+paths) with AGL ≥10 m birth height;
+spawn and path occupancy screens; zero
+offline audit flags; live-physics verdicts
+(spawns over unmeasured terrain re-
+quire a live-probe SAFE verdict); and
+live adjudication of candidates whose
+offline occupancy evidence was ambigu-
+ous (the 198-candidate surface-probe au-
+dit above). Selection uses environment-
+validity signals only — never per-
+method success rates. Table 3 summa-
+rizes the audited outcomes.
+A.4
+Dataset Finalization and Statistics
+Invalid or missing episodes are replaced while preserving their episode IDs, and the final release
+and goal-region reference registry are frozen for evaluation. Both training and test splits follow the
+same episode-sampling and geometric-validity procedures. All 2,000 episodes in each split have
+valid goal-region reference paths, including geometric re-verification of the training split at freezing.
+16
+
+
+The additional live-hover validation campaign described above was conducted for selected test-split
+candidates, but not for the training split.
+Beyond the statistics reported in the main paper, the test split contains 1,390 annotated target instances,
+of which 898 are referenced by at least one released episode. Goal-region reference-path lengths
+range from 4 to 98 m (quartiles: 34/53/71 m). Moving targets (T2) have speeds of 0.65–3.7 m/s and
+patrol-route scales of 10–60 m. Table 6 provides per-scene and per-condition episode counts for the
+frozen test split and its subsets.
+B
+Evaluation Protocol Formal Semantics
+B.1
+Termination and Metric Semantics
+SR requires an agent-initiated stop whose final distance to the target is ≤rs = 20 m — evaluated
+against the live target position for moving targets — without environmental collision. OSR records
+whether the UAV entered the goal region at any point during the episode, regardless of subsequent
+collision. Safe OSR additionally requires the episode to be collision-free. Collision immediately
+terminates an episode, yielding zero SR, Safe OSR, and SPL, while OSR preserves any prior goal-
+region entry; missed stops and budget exhaustion are failures whose entry outcome follows the OSR
+definition. Success is evaluated at the vehicle’s rest position after the stop command completes
+(including braking), not at the instant the command is issued. The 79 m radius constrains only initial
+spawn sampling (Sec. A); UAV flight is not subject to a corresponding spatial boundary, and agents
+empirically range well beyond it (Sec. E.1). Infrastructure failures, such as simulator errors or failed
+environment initialization, are handled separately from navigation outcomes and trigger episode
+retries rather than being counted as navigation failures.
+B.2
+Goal-Region Reference and SPL
+The reference path is computed as the shortest 6-connected path on a 1 m-resolution occupancy grid
+with 1 m obstacle dilation, from the starting position to any reachable free cell within 20 m of the
+target, matching the spatial threshold used in the success criterion. All 2,000 test episodes have valid
+goal-region reference paths in the frozen registry. SPL is computed as SPLi = Siℓi/ max(pi, ℓi),
+where Si indicates navigation success, ℓi is the reference path length, and pi is the actual traveled
+distance; unsuccessful episodes receive zero SPL. For moving targets (T2), the reference is computed
+to a fixed goal region around the patrol centroid, whereas success is evaluated against the target’s
+live position. Therefore, T2 SPL serves as a proxy for path efficiency rather than a measure of
+time-optimal interception.
+B.3
+Shared Planner and Execution Profiles
+Planner-agnostic execution interface.
+UAV-ON 2.0 separates high-level navigation decisions
+from low-level trajectory planning and flight control through a modular execution interface. At each
+decision point, the agent receives permitted onboard observations and vehicle state, and outputs
+an ordered set of candidate waypoints or a stop decision. The evaluation stack selects and bounds
+the waypoint command before passing it to the shared execution backend, limiting horizontal
+displacement to 5 m and vertical displacement to ±2 m relative to the current vehicle position. The
+backend then generates and executes a feasible trajectory, while the agent remains responsible for
+semantic search, waypoint selection, and stopping decisions. This interface does not prescribe a
+particular local planning algorithm, although all baseline experiments reported in this paper use the
+same planner implementation and sensor configuration.
+Current local planner implementation.
+The evaluated backend adopts an EGO-Planner-style,
+ESDF-free trajectory-optimization pipeline implemented independently rather than wrapping the
+upstream EGO-Planner release. Each bounded waypoint is executed in three stages. (i) Guide-path
+generation: weighted 3-D A∗search over the incrementally constructed voxel map, with lateral
+and vertical detour candidates when the direct route is obstructed. (ii) Trajectory optimization:
+cubic B-spline control points are optimized under smoothness, guide-attraction, and obstacle-distance
+objectives, without constructing a Euclidean distance field. (iii) Time allocation and tracking: iterative
+time rescaling under the 2.0 m/s speed and 2.0 m/s2 acceleration caps, with the trajectory tracked at
+17
+
+
+20 Hz using velocity commands. Thus, waypoint execution relies on continuous trajectory tracking
+rather than simulator-level point-to-point motion primitives.
+Online mapping and execution safety.
+The planner constructs its local obstacle map exclusively
+from the five onboard depth cameras and vehicle state; ground-truth occupancy, scene meshes, object
+identities, and target poses are never provided. The map is reset at the beginning of each execution
+leg, active trajectories are revalidated against map updates, and clearance gates halt the vehicle before
+map-confirmed obstacles. If trajectory optimization fails or a waypoint remains blocked, the vehicle
+hovers and retries planning using updated map observations. Persistent blockage produces a leg-level
+failure, which consumes one decision step and returns control to the agent from the achieved vehicle
+pose. No direct straight-line motion fallback is used. Collision immediately terminates the episode,
+whereas an agent-initiated stop is executed through trajectory cancellation and physical braking
+followed by a zero-velocity hold, rather than instantaneous simulator freezing.
+Evaluated waypoint-level profile.
+All four baseline agents in this study use the default waypoint-
+level execution profile with a maximum of H = 150 high-level decisions. At each decision point, the
+agent issues waypoint candidates or a stop command, and the shared backend executes the selected
+bounded waypoint before the next decision. A failed execution leg also consumes a decision step,
+without necessarily terminating the episode. This profile provides a common execution and control
+interface for comparing high-level search and stopping behaviors under identical local planning
+constraints.
+Proposed continuous-execution profile.
+The modular interface also admits a proposed asyn-
+chronous execution profile for navigation policies that continuously update their motion commands.
+In this profile, the agent may issue a new waypoint or stop command during an active trajectory;
+the new command supersedes the current execution leg through the same interruption and brak-
+ing mechanisms. The waypoint displacement bounds, collision semantics, and success criterion
+remain unchanged. Because high-frequency command streams do not correspond naturally to dis-
+crete decision steps, we propose replacing the step budget with a distance budget defined over the
+cumulative executed 3-D vehicle trajectory. A nominal budget of Bdist = 800 m is selected to
+approximate the commanded-distance scale of the default profile: 150 decisions with maximum
+horizontal and vertical waypoint displacements of 5 m and 2 m correspond to an upper bound of
+approximately 150
+√
+52 + 22 ≈808 m in cumulative waypoint-to-waypoint straight-line distance.
+Unlike the command-based reference, the budget counts actual traveled 3-D distance: hovering
+and planning contribute nothing, while all physical displacement (including avoidance and recovery
+motion) accumulates. Reaching the budget triggers controlled braking and budget-exhaustion ter-
+mination; a separate episode-time limit prevents indefinite stalling. The 800 m budget is therefore
+a nominal scale alignment rather than a strict equivalence to the 150-step protocol, particularly in
+cluttered environments where detours increase traveled distance. This continuous profile is proposed
+as an extension and is not used in the baseline experiments reported in this paper.
+B.4
+Evaluation Fairness and Instrument Isolation
+Ground-truth isolation.
+In addition to permitted onboard observations and vehicle state, each agent
+receives only sanitized episode metadata, including the episode identifier, scene, natural-language goal
+description, task condition, and initial vehicle pose. Target coordinates, ground-truth actor identifiers,
+reference paths, and privileged scene information are never exposed through agent-facing interfaces.
+Ground-truth target poses and distances are accessible only to evaluation-side components for metric
+computation. Recorded initial orientations were additionally audited for directional bias relative to
+target bearing (circular concentration R = 0.054, suggesting limited directional concentration in the
+audited sample). All evaluated agents use the same local planning backend and waypoint constraints,
+ensuring that comparisons are conducted under a common execution implementation.
+Evaluation instrument isolation.
+Evaluation-side instrumentation operates independently of the
+navigation agents and shared planner, without feeding ground-truth information back into their
+decision or control processes. The dense oracle — the goal-region-entry measurement described
+in the main paper — samples UAV–target distances at 10 Hz of simulation time along the executed
+trajectory, through a connection separate from all agents. Agents interface with the harness in one
+of two modes: some receive harness-sampled observations without any direct simulator access,
+18
+
+
+while others sample observations themselves through a restricted read-only sensing interface. Both
+modes prohibit access to privileged target information, and evaluation records are kept separate from
+agent-facing data.
+C
+Agent Implementations and Calibration
+C.1
+Baseline Overview and Shared Components
+Agent
+Perception
+(frozen)
+Exploration
+Stopping rule
+Blind
+Ran-
+dom
+— (pose only)
+random walk
+p=1/150 per de-
+cision
+CLIP-
+H [24]
+CLIP ViT-B/16 greedy view se-
+lection
+best-view cosine
+≥0.24
+GDN-
+Frontier [19]
+Grounding
+DINO (full)
+shared frontier
+scaffold
+same-cam conf ≥
+0.75, 2 hops
+Qwen-
+Frontier [4]
+Qwen3-VL-8B
+shared frontier
+scaffold
+ITM raw ≥80, 2
+hops
+Table 4: Agent summary. All perception-model parameters
+are frozen; no navigation-policy training, trajectory supervi-
+sion, or model fine-tuning on UAV-ON 2.0 was performed.
+The frontier agents’ stopping thresholds were tuned on small
+development pilots (below). GDN- and Qwen-Frontier share
+the frontier scaffold but differ in both the value-map scorer
+and the stopping rule.
+Table 4 summarizes the four agents.
+All agents share the available sensor
+interface (five RGB-D views plus ego
+state), the waypoint bounds, and the
+execution backend (Sec. B.3), while
+their actual inputs differ: Blind Ran-
+dom uses only its own pose, CLIP-H
+scores four views, and the two fron-
+tier agents use all five cameras. GDN-
+and Qwen-Frontier run an identical
+FUEL-style frontier scaffold: each de-
+cision fuses the RGB-D views into a
+point cloud, voxelizes it into an oc-
+cupancy grid, extracts 3D frontiers,
+paints a persistent 3D value map with
+the agent’s scorer (detection confi-
+dence or image–text similarity), and
+selects the highest-value frontier cen-
+troid as the next waypoint. This explo-
+ration map is the agent’s own percep-
+tual construct and is distinct from the
+executor’s obstacle map (Sec. B.3). The two frontier agents differ in the scorer that paints the value
+map and in the stopping rule.
+C.2
+Agent-Specific Implementations
+Blind Random.
+Reads only its own pose; no RGB-D or semantic perception. Each decision draws
+a random azimuth with a 10–25 m movement intent and ±1.5 m vertical jitter, truncated by the
+shared 5 m guard. Stopping is an independent per-decision Bernoulli draw with probability 1/150
+— an expected stopping time of 150 decisions absent other terminations — giving a deliberately
+non-semantic lower bound.
+CLIP-H.
+Frozen CLIP ViT-B/16 (openai/clip-vit-base-patch16). The prompt is the full
+task text (“a <name>. <description>”, 77-token truncation). Each decision scores the four fixed
+egocentric views — front, left, right, and the downward camera — by image–text cosine and flies
+a bounded step along the best-scoring direction. The agent maintains no spatial map or semantic
+memory, retaining only limited execution state for its motion guards. Stopping fires when the best
+view’s cosine reaches 0.24, checked both before and after guard substitutions. Three guards are
+active in the released configuration: reverse-direction masking (a left↔right flip falls back to the
+second-best view), a ground-contact veto (descend is rejected when the downward depth reads ≤5 m),
+and a descent limiter (a check that vetoes further descent when the downward ground distance rises
+while descending — the vehicle is already below the surface — plus a 15 m monotone descent budget
+relative to spawn height).
+GDN-Frontier.
+Frozen Grounding DINO (full checkpoint) runs in a separate GPU process and
+scores all five cameras each decision. The detection prompt is a short class phrase (“a <name>”)
+extracted from the task text, augmented with at most one variant phrase mined from the task’s own
+description via a fixed noun/color wordlist; detections under either phrase count, and no external
+retrieval or knowledge base is used at inference time. Frontier selection follows the shared scaffold:
+the value map is painted with maximum detection confidence, the highest-value frontier centroid
+19
+
+
+becomes the next waypoint after a 3.5 m near-field clearance re-ranking, and when any camera’s
+confidence reaches 0.75 the waypoint instead steps along the detecting camera’s azimuth (pursuit).
+Stopping requires confidence ≥0.75 on the same camera in two consecutive decisions.
+Qwen-Frontier.
+Frozen Qwen3-VL-8B-Instruct is served behind an OpenAI-compatible endpoint
+on a separate GPU (temperature 0). The image–text matching (ITM) prompt is the description
+sentence with the class name stripped (in our probe configuration, retaining the class name produced
+raw scores of 0 on chair-shadow views where the stripped prompt scored 30); all five cameras are
+scored each decision. The model is prompted for a 0–100 integer, affined to [0.20, 0.95] — a heuristic
+rescaling that paints the shared value map and ranks frontiers, not a calibrated probability. Pursuit
+steps along the hottest camera’s azimuth when any camera reaches raw 60 (a downward hotspot yields
+a shallow descent); stopping requires the per-decision maximum raw score ≥80 in two consecutive
+decisions.
+C.3
+Stopping Calibration and Diagnostics
+CLIP-H’s 0.24 is transferred unchanged from UAV-ON [35]; the two frontier thresholds were selected
+on small development pilot runs and placed against the probe evidence below. CLIP-H. A 591-view
+probe on train-side scenes (stratified azimuths, radii, and heights) measured near-ring (≤20 m) best-
+view cosine medians of 0.199 versus 0.197 in the far field (>55 m), with trigger rates near 1:1 at every
+threshold. Within this probe the similarity signal does not separate near from far — consistent with
+the very low released SR (0.45%), though not a proof that no threshold could work. GDN-Frontier.
+Development probes show detector confidence on true targets overlapping distractor confidence (0.23–
+0.74 vs. 0.25–0.74) on stylized renders. The 0.75 threshold sits above the range observed in these
+probes — a deliberately conservative choice — and the two-hop same-camera confirmation further
+suppresses isolated false positives; the rule does not establish reliable target/distractor separation.
+Qwen-Frontier. Aimed probes on large targets measured raw scores of 95 at ≤20 m, 85 at 25 m, and
+0 at 30 m; the threshold 80 was set below the 25 m level, so it cannot strictly separate the inside of the
+20 m success region from its outside (25 m probes still score 85). In the same probes, small-target
+scores stayed at the scoring floor (ambient raw ≤30 on urban scenes) across distances — a property
+of the scoring signal under this probe configuration, not a general capability bound of the model.
+Threshold sensitivity. Replaying logged scores across thresholds confirms that the signals, not their
+thresholds, bound these agents: CLIP-H’s virtual SR stays ≤0.8% at any threshold (126-episode
+replay; stops would trigger at median hop 4, 57 m out), and Qwen-Frontier’s raw thresholds 40–90
+replay to zero stops (all decision hops remain >20 m from the target, at floor scores).
+C.4
+Implementation and Compute Cost
+The effective sensor configuration shared by all agents (five RGB-D views, runtime-read camera field
+of view (FOV), and depth-modality handling) is documented in Sec. D.1. All released results were
+produced on a single 8×L40S node (48 GB per card) in a stable configuration of seven simulator
+instances with four drones each — 28 concurrent episodes — the eighth card hosting model services;
+the vision–language model (VLM) service’s memory footprint bounds the configuration at seven lanes.
+A full 2,000-episode pass costs ∼7 days of wall-clock for CLIP-H, ∼4 for Qwen-Frontier, ∼2.5 for
+GDN-Frontier, and ∼1.5 for Blind Random. Wall-clock reflects the joint effect of inference latency,
+episode duration, and termination behavior rather than model cost alone: CLIP-H has relatively
+low per-decision inference cost but frequently exhausts the full 150-step budget, resulting in the
+longest overall evaluation time, whereas Qwen-Frontier’s per-decision VLM calls dominate its cost.
+A complete four-agent evaluation on a single node therefore takes about two weeks, which motivates
+the frozen nested subsets (Sec. E.3).
+D
+Platform and Determinism Diagnostics
+D.1
+Sensor Configuration
+Each UAV is equipped with five RGB-D cameras: four horizontal views at yaw angles of 0◦,
+90◦, −90◦, and 180◦, providing near-complete surrounding coverage, and one downward-facing
+camera. Depth observations are captured at 256 × 256 resolution. The effective camera FOV is
+20
+
+
+approximately 89.9◦, obtained from the simulator’s camera-information interface at initialization and
+used consistently throughout the evaluation stack. Depth is consumed in meters, with scene-specific
+modality selection and runtime calibration where the primary depth output is non-metric; all effective
+configurations ship with the released evaluation stack.
+D.2
+Observation Throughput
+Under multi-vehicle rendering load, the effective acquisition rate of full-resolution, five-camera
+observation batches is approximately 0.5 Hz — the platform-level constraint behind the decision-
+point observation interface used by the evaluated agents. A reduced-resolution 360◦observation
+stream (the streaming interface’s low-resolution mode, Sec. D) achieves measured rates of 0.85,
+1.02, and 1.26 Hz under nominal request frequencies of 1, 2, and 5 Hz, respectively; all figures are
+measured throughput, not requested rates. The navigation observation stream is independent of the
+evaluation-side instrumentation (Sec. C), and its effective rate depends on the rendering workload
+and sensor configuration.
+D.3
+OracleFast: Stopping-Time Diagnostics
+A controlled experiment examining when a reactive agent should stop: across 62 matched dynamic-
+target episodes, two stopping strategies run under otherwise identical conditions, both stopping on an
+idealized geometric oracle detector (field-of-view and distance based, ignoring occlusion) so that
+stopping timing is isolated from detection quality — stop mid-leg the moment the target crosses
+the distance threshold, versus evaluating the same condition only at decision points. Decision-time
+stopping outperformed flight-time stopping (19% vs. 6% SR): braking during active flight overshoots
+the trigger distance (mean +2.7 m, up to 11 m), pushing marginal triggers outside the success region,
+so more frequent stop evaluation does not improve success once physical braking is considered.
+OracleFast is a controlled execution diagnostic rather than a benchmark navigation agent.
+D.4
+Reset Reproducibility
+The simulator employs a verified reset procedure consisting of repeated teleportation and initialization
+checks. The maximum spawn-position deviation observed across reset probes was 10.5 mm. An
+additional audit re-initialized the episodes of the frozen split twice: initial horizontal positions and yaw
+angles reproduced identically, with a handful of exceptions attributed to archived environment defects
+rather than initialization nondeterminism, and altitude reproducing at the millimeter-to-centimeter
+level, with the largest offsets occurring on the first episode of a freshly started scene process. These
+results demonstrate reproducibility of episode initialization, rather than deterministic reproduction of
+complete navigation trajectories.
+D.5
+Streaming Decision Interface
+The platform additionally provides an asynchronous observation and decision interface for reactive
+navigation methods. Observations can be delivered during decision, flight, and hold phases. In-flight
+observations follow a latest-wins policy, while command arbitration uses execution-leg and sequence
+identifiers to prevent stale responses from overriding newer commands. Agents may update waypoints
+or request stopping during an active trajectory through the shared execution backend. Although the
+interface supports nominal sensing requests over a range of frequencies, the effective observation rate
+remains limited by the measured rendering and acquisition throughput described above. The dense
+oracle operates on the evaluation side and never exposes privileged target information to navigation
+agents or the planner. The proposed distance-budgeted continuous-execution profile, including its
+nominal 800 m trajectory-length budget, is described in Sec. B.3; it is not used by the four evaluated
+baseline agents.
+E
+Full and Extended Results
+E.1
+Extended Metrics and Paired Comparisons
+Exploration beyond the initial sampling range.
+UAV-ON [35] guarded its teleport-style actions
+with a method-side ±50 m confinement box; UAV-ON 2.0 sets no termination or failure rule tied
+21
+
+
+Agent
+Max. horiz. excursion (m)
+>80 m
+Succ. after
+Med.
+P90
+Max
+episodes
+>80 m
+Blind Random
+68
+100
+184
+586/2,000
+1/44
+CLIP-H
+65
+100
+353
+489/2,000
+0/9
+GDN-Frontier
+60
+90
+284
+344/2,000
+0/94
+Qwen-Frontier
+95
+235
+576
+1182/2,000
+7/65
+Table 5: Exploration beyond the initial sampling range. Decision-sampled maximum horizontal
+excursion from a fixed reference center (the static target center for T0/T1; the static patrol anchor for
+T2 — live actor poses are never used), over each episode’s per-action poses including the final one.
+The 80 m scale is the nominal initialization range, not a flight boundary. “Succ. after >80 m” counts
+successful episodes whose excursion exceeded it (N = the agent’s total successes, matching Table 2);
+all such episodes finish back inside the 80 m reference.
+Scene
+Full split
+1k
+500
+T0
+T1
+T2
+N
+N
+N
+AncientTown
+37
+46
+14
+97
+49
+25
+Barnyard
+50
+19
+29
+98
+50
+26
+BattleField
+47
+59
+24
+130
+64
+31
+BrushifyRoad
+46
+30
+38
+114
+57
+28
+BrushifyUrban
+39
+37
+30
+106
+52
+26
+CabinLake
+47
+61
+34
+142
+70
+34
+CityPark
+47
+49
+32
+128
+63
+31
+CityStreet
+47
+48
+36
+131
+65
+32
+DownTown
+21
+7
+15
+43
+23
+12
+EastVillage
+49
+45
+25
+119
+58
+29
+IndustrialCity
+47
+40
+31
+118
+58
+28
+MiddleAgeVillage
+48
+41
+16
+105
+52
+26
+NYC
+27
+28
+31
+86
+44
+22
+Neighborhood
+39
+22
+16
+77
+39
+20
+Slum
+35
+36
+31
+102
+51
+26
+TankCleaningCenter
+50
+60
+30
+140
+70
+34
+UrbanJapan
+8
+9
+8
+25
+13
+7
+Venice
+27
+35
+16
+78
+40
+20
+WesternTown
+46
+19
+30
+95
+48
+25
+WinterTown
+43
+9
+14
+66
+34
+18
+Total
+800
+700
+500
+2,000
+1,000
+500
+Table 6: Per-scene composition of the full frozen split and the lightweight subsets. Left: the
+full split’s per-condition composition; right: total episode counts per scene in UAV-ON 2.0-1k and
+Ablation-500. Each halving step keeps half of every (scene, condition) cell, with rounding in favor of
+the thinnest scenes.
+to the initial sampling range, and Table 5 quantifies the resulting behavior. Qwen-Frontier is the
+only agent that ranges far horizontally: 59% of its episodes at some point exceed the nominal 80 m
+scale (median maximum excursion 95 m; extreme 576 m), while the other three stay mostly within it
+(17–29% of episodes; medians 60–68 m). CLIP-H’s large final distances reflect vertical descent rather
+than horizontal ranging: its horizontal excursion median is 65 m, yet its descent-heavy trajectories
+end far from the target plane. Excursion does not imply failure: 8 of the 212 successful episodes
+exceeded the 80 m scale at some point and succeeded — 7 of Qwen-Frontier’s 65 successes and 1
+of Blind Random’s, every one verified to finish back inside the 80 m reference — so out-and-back
+search is a real, occasionally successful behavior under the unconfined protocol.
+Because all four agents ran the same 2,000 episodes, their outcomes can be compared exactly per
+episode (Table 7). Five of the six SR pairs differ significantly after Holm correction, and all six
+OSR pairs do; the one borderline case is Blind Random vs. Qwen-Frontier, whose bootstrap interval
+marginally excludes zero while the exact McNemar test does not (p = 0.0527). The most instructive
+comparison is the frontier pair: GDN-Frontier leads SR (+1.45 pp, p = 0.0253) while Qwen-Frontier
+22
+
+
+Pair (A −B)
+SR
+OSR
+∆[95% CI]
+pHolm
+∆[95% CI]
+pHolm
+Blind Random −CLIP-H
++1.75 [1.10, 2.45]
+1.5×10−6
++5.00 [3.60, 6.45]
+4.1×10−11
+Blind Random −GDN-Frontier
+−2.50 [−3.60, −1.40]
+3.0×10−5
+−3.45 [−5.25, −1.70]
+1.5×10−4
+Blind Random −Qwen-Frontier
+−1.05 [−2.05, −0.05]
+0.0527†
+−8.85 [−10.90, −6.90]
+7.8×10−17
+CLIP-H −GDN-Frontier
+−4.25 [−5.25, −3.30]
+3.3×10−18
+−8.45 [−10.05, −6.85]
+4.3×10−24
+CLIP-H −Qwen-Frontier
+−2.80 [−3.65, −2.00]
+2.9×10−11
+−13.85 [−15.70, −12.00]
+2.7×10−48
+GDN-Frontier −Qwen-Frontier
++1.45 [0.35, 2.55]
+0.0253
+−5.40 [−7.30, −3.40]
+1.4×10−7
+Table 7: Paired episode-level comparisons on the 2,000 shared test episodes. ∆= success-rate
+difference in percentage points (A −B); 95% confidence intervals (CIs) from episode-level paired
+percentile bootstrap (104 resamples, fixed seed); p from exact McNemar tests, Holm-adjusted across
+the six pairs within each metric. †Not significant at 0.05 (see text).
+Scene axis
+Asset axis
+Episodes
+SR (%)
+Blind
+CLIP-H
+GDN
+Qwen
+Shared families (15)
+Seen assets
+506
+1.98 (10)
+0.59 (3)
+5.53 (28)
+3.56 (18)
+Shared families (15)
+Unseen assets
+935
+2.78 (26)
+0.43 (4)
+4.39 (41)
+2.57 (24)
+Test-only families (5)
+Seen assets
+218
+0.92 (2)
+0.46 (1)
+7.34 (16)
+8.26 (18)
+Test-only families (5)
+Unseen assets
+341
+1.76 (6)
+0.29 (1)
+2.64 (9)
+1.47 (5)
+Table 8: Generalization: joint scene × asset breakdown of the frozen evaluation split. Scene axis:
+map families shared with the training split vs. test-only families (Barnyard, BattleField, BrushifyRoad,
+CityStreet, NYC). Asset axis: construction-time asset isolation (seen-in-training status). SR in percent
+with success counts in parentheses (Blind = Blind Random, GDN = GDN-Frontier, Qwen = Qwen-
+Frontier). The four cells partition the 2,000 episodes; each axis’s marginal slices follow by summing
+cell pairs, and success counts sum across cells to the frozen totals of Table 2.
+leads OSR (+5.40 pp, p = 1.4×10−7) — entering the goal region and completing the task are
+different skills, and the two metrics separate them. The agents’ successes agree: only 16 episodes
+are solved by both frontier agents, against 78 solved only by GDN-Frontier and 49 only by Qwen-
+Frontier. The frontier pair also starts even — both solve 52 of the 800 open-visible episodes — and
+separates only under occlusion and target motion. A map-family cluster bootstrap (the 20 families as
+resampling units) widens the intervals by roughly 1.5–2× but leaves every verdict unchanged, the
+borderline pair included. Because GDN- and Qwen-Frontier differ in perception and stopping at the
+same time, their contrast compares two agent designs under shared execution rather than isolating a
+single component. These differences are measurable but modest: the best absolute SR is 4.70%, so
+the ranking separates early-stage agents on a benchmark whose ceiling is still far away.
+E.2
+Result Provenance
+Each released pool contains exactly 2,000 episodes per agent, scored exactly once under the frozen
+evaluation semantics; for every episode the record of the latest completed attempt is used, selected by
+completion timestamp rather than outcome. OSR and Safe OSR are evaluated over each episode’s
+executed trajectory against the goal region (the live target pose for dynamic goals, including the final
+stop). All reported cells use the full frozen denominators (n=2,000; 800/700/500 per condition) with
+no exclusions; inter-drone contact is treated as an infrastructure anomaly rather than a navigation
+outcome, and the frozen release contains none. Episode identity is audited against the frozen registry
+on every analysis run (start pose, goal, task type, object, mover; 8,000/8,000 checks across the four
+agents).
+E.3
+Lightweight Evaluation Subsets
+Running all four agents on the full split is the official protocol but deliberately heavyweight (Sec. C.4).
+For cheaper iteration and ablations we release two frozen, strictly nested subsets:
+• UAV-ON 2.0-1k (testset1k): 1,000 episodes (400/350/250 per condition) — half of every
+(scene, condition) cell of the full split, with rounding in favor of the thinnest scenes.
+23
+
+
+Agent
+Subset
+SR (%)
+OSR (%)
+Safe OSR (%)
+Collision (%)
+DTS (m)
+SPL
+Blind Random
+full 2,000
+2.20
+9.10
+8.10
+6.70
+59.8
+0.0028
+UAV-ON 2.0-1k
+1.90
+8.90
+7.60
+6.80
+60.2
+0.0019
+Ablation-500
+2.80
+9.20
+8.20
+6.60
+59.8
+0.0028
+CLIP-H
+full 2,000
+0.45
+4.10
+4.10
+2.25
+115.0
+0.0011
+UAV-ON 2.0-1k
+0.40
+4.40
+4.40
+2.20
+115.2
+0.0015
+Ablation-500
+0.40
+4.60
+4.60
+2.00
+114.3
+0.0015
+GDN-Frontier
+full 2,000
+4.70
+12.55
+12.15
+5.10
+56.7
+0.0239
+UAV-ON 2.0-1k
+3.50
+11.40
+11.10
+5.30
+57.0
+0.0172
+Ablation-500
+2.60
+12.00
+11.60
+5.40
+57.5
+0.0117
+Qwen-Frontier
+full 2,000
+3.25
+17.95
+17.10
+7.35
+103.3
+0.0152
+UAV-ON 2.0-1k
+3.30
+17.20
+16.50
+7.40
+104.2
+0.0159
+Ablation-500
+2.40
+14.40
+14.00
+7.60
+105.2
+0.0118
+Table 9: Lightweight subsets: reference scores. Subset episode sets are seeded stratified halves
+(nested; Sec. E.3); scores re-score the frozen full-pool records through the identical pipeline as
+Table 2. DTS = mean final agent–target distance at termination. No new simulation is involved.
+The subsets are intended for development iteration and ablations; official comparisons use the full
+2,000-episode split.
+• Ablation-500 (testset_abl500): 500 episodes (200/175/125) — the same halving applied
+inside the 1k subset, so Ablation-500 ⊂UAV-ON 2.0-1k ⊂full split.
+Selection is stratified by scene and condition only and is outcome-agnostic — never based on any
+agent’s results. Table 6 gives the per-scene composition of all three pools. Table 9 reports reference
+scores obtained by re-scoring the frozen full-pool records on the subset episodes (no new simulation;
+the same pipeline as Table 2), cutting the per-pass cost proportionally. At low success rates the
+estimates fluctuate with the draw — GDN-Frontier’s SR moves 4.70 →3.50 →2.60% across
+full/1k/500 — so the subsets serve development and ablation calibration; official comparisons use the
+full 2,000-episode split.
+E.4
+Scene and Object Generalization
+Table 8 breaks the frozen results along the two generalization axes; per-scene composition is in Ta-
+ble 6. The scene axis contrasts the 15 map families shared with the training split (1,441 episodes) with
+the five test-only families (559). The object axis uses the seen-in-training flag — a construction-time
+annotation of whether the target’s asset was also placed in the training scenes, fixed at construc-
+tion and never re-derived from episode overlap or category co-occurrence; test-side unseen rates
+are 50.4%/64.4%/84.4% for T0/T1/T2. Summing cells recovers each axis’s marginal slices and
+reproduces the main paper’s statements: neither frontier agent drops consistently on test-only fami-
+lies, while both drop on unseen assets. The unseen-asset penalty holds within both scene strata —
+GDN-Frontier falls from 5.53% to 4.39% on shared families and from 7.34% to 2.64% on test-only;
+Qwen-Frontier from 3.56% to 2.57% and from 8.26% to 1.47% — while Blind Random shows no
+gradient on either axis. The strongest cell for both frontier agents is test-only scenes with seen assets.
+These are descriptive comparisons: per-cell success counts are small (1–41) and the two axes are not
+independently controlled, so we read them as qualitative trends rather than effects of scene or asset
+novelty alone. Success counts sum across cells to the frozen totals of Table 2.
+E.5
+SPL and Path-Efficiency Analysis
+The per-episode SPL term is gi/ max(gi, ℓi) — goal-region geodesic over own path length, capped
+at 1 — multiplied by the success indicator. Failed episodes contribute 0 by definition, so the path
+term is carried only by successful episodes and the SPL denominator never depends on trajectory
+archives. Aggregate SPL therefore decomposes exactly: SPL = SR × ¯r, with SR as a ratio and ¯r the
+mean path efficiency of successful episodes. On the frozen split ¯r = 0.508 for GDN-Frontier versus
+0.466 for Qwen-Frontier — GDN-Frontier’s SPL lead comes from both a higher success rate and
+more efficient successful trajectories.
+24
+
+
+F
+Reproducibility and Release Information
+F.1
+Running the benchmark
+A single entry point drives full campaigns end to end — scene lifecycle, verified spawns, method
+subprocesses, termination, and metrics — with a multi-instance orchestrator for parallel scheduling;
+every reported metric is recomputable from archived run artifacts alone. Environment: packaged
+Unreal Engine (UE) 4.27 scenes with AirSim, and a Python environment with pinned dependencies.
+F.2
+Reproducibility statement
+The release bundles the complete evaluation framework — scene lifecycle, verified spawning, the
+shared execution backend, metrics, and the four reference agent implementations — together with
+the packaged scene binaries and the frozen dataset: the 2,000-episode test split with its goal-region
+registry and the nested lightweight subsets. The release is registry-locked: all 2,000 goal-region
+reference entries are valid, and any post-release change would ship as a new version with a diff
+manifest. All agent configurations and stopping thresholds are specified in Sec. C, executor parameters
+in Sec. B.3, and compute cost in Sec. C.4; statistical methodology is documented in Sec. E.1.
+F.3
+Sim-to-real positioning
+The waypoint contract is the sim-side carrier of a backend-swappable execution interface; the paper
+claims no real-world transfer. The streaming decision interface (Sec. D) is the platform affordance
+for future sim-to-real method development.
+25

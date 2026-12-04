@@ -1,0 +1,1346 @@
+Tiny Dreamer: Lightweight World Models for RGB UAV Control
+Mengzhao Li*, Zijing Zhang*, Ruixin Wang*, Muhan Lyu*, Jifeng Hu*, Jinwu Gao*, Huajun Chen◦,
+Yi Chang*, Hechang Chen*,2
+*Jilin University
+◦Zhejiang University
+Abstract
+Vision-based UAV control requires temporal reasoning
+within limited onboard computing budgets, while actuator
+mismatch complicates the prediction of action outcomes.
+We present Tiny Dreamer, a lightweight world-model frame-
+work designed to reduce online computation and improve
+policy learning under actuator variation. A Dynamic Rout-
+ing Network (DRNet) adaptively activates directional, local,
+and spectral branches with low-rank channel mixing, while
+a causal Transformer summarizes RGB and command his-
+tory. Actuator-Conditioned Imagination (ACI) conditions a
+few-step latent generator on thrust gain, response lag, and
+command delay, keeping the actuator domain fixed through-
+out each imagined rollout. We use imagined rollouts from
+the world model to train the actor and critic. During flight,
+the visual encoder and causal Transformer process RGB and
+command history, and the actor issues commands to the low-
+level flight controller, which stabilizes the UAV. Experiments
+show that routing reduces active computation and inference
+latency while retaining competitive control performance. Ac-
+tuator conditioning improves long-horizon prediction and
+reduces tracking error under the evaluated shifts, with zero-
+shot trajectory tracking demonstrated on a physical UAV.
+Dynamic routing reduces active computation by 32.1% and
+P95 inference latency by 13.9% relative to all-branch execu-
+tion, and scheduled ACI reduces zero-shot tracking RMSE
+on the P450 by 17.0% relative to unconditioned actuator
+randomization.
+1. Introduction
+Vision-based unmanned aerial vehicle (UAV) control must
+infer motion from images and issue timely commands within
+onboard computing budgets. Blur, occlusion, and actuator-
+response ambiguity make temporal reasoning essential,
+while inference delays can render observations stale. Prior
+learned-flight systems [19, 31, 39] motivate efficient mod-
+els with explicit sensing and command interfaces. Figure 1
+2Correspondence: chenhc@jlu.edu.cn, School of Artificial Intelligence,
+Jilin University.
+Figure 1. Tiny Dreamer for visual UAV control. RGB and com-
+mand history support four control tasks under onboard computing
+constraints and actuator variation.
+summarizes our tasks and deployment challenges. In Tiny
+Dreamer, the RGB-only policy receives RGB frames as its
+sole sensory input, along with its own past control com-
+mands. The low-level flight controller uses state feedback
+for stabilization.
+Model-based reinforcement learning uses a learned world
+model to predict future outcomes conditioned on actions and
+trains the policy on imagined rollouts [7, 9, 10, 12]. Pre-
+diction errors can accumulate along these rollouts and bias
+policy learning, particularly when the world model fails to
+capture changes in actuator response. The resulting problem
+is to learn from actuator-consistent imagined futures while
+keeping deployment within onboard inference budgets. Tiny
+Dreamer conditions imagined rollouts on actuator parame-
+ters so that the policy can train across different thrust gains,
+response lags, and command delays. To reduce onboard
+computation, Tiny Dreamer performs imagined rollouts only
+during training, retaining the visual encoder, finite-history
+model, and actor for deployment.
+Executing every visual branch imposes fixed computation,
+even when different observations require different visual fea-
+1
+arXiv:2611.38471v1  [cs.RO]  28 Nov 2026
+
+
+tures. Although efficient backbones [16, 32, 36] reduce
+overall cost, their execution paths remain fixed. Conditional
+computation [4, 40, 41] enables adaptive execution, but ef-
+ficiently selecting complementary spatial and spectral fea-
+tures remains challenging. To address this, we propose DR-
+Net, which adaptively selects directional, local, and spectral
+branches with low-rank channel mixing. The spectral branch
+applies learnable frequency-band filtering through FFT and
+inverse FFT. Because routing and frequency transforms in-
+troduce overhead, we evaluate both active computation and
+measured device latency.
+Differences in thrust gain, response lag, and command de-
+lay can cause the same control command to produce different
+UAV motions. Dynamics randomization samples different
+combinations of these parameters during training, exposing
+the policy to varied actuator responses [28]. When training
+a policy on imagined rollouts, the world model must also
+predict action outcomes under these different parameter com-
+binations. ACI therefore conditions the latent generator on
+actuator parameters and keeps them fixed throughout each
+imagined rollout, so that the generated trajectory reflects a
+consistent actuator response. During flight, the actor receives
+no actuator parameters and acts from RGB and command
+history.
+Tiny Dreamer combines DRNet and ACI in a controller
+with a fixed history window. We train the controller in Isaac
+Sim and evaluate its zero-shot transfer to Gazebo and a phys-
+ical P450 quadrotor. Dynamic routing reduces computation
+and inference latency while achieving a gate traversal suc-
+cess rate comparable to executing all visual branches. In
+real-world trajectory tracking, scheduled ACI achieves lower
+tracking error than unconditioned actuator randomization.
+Our key contributions are as follows:
+• We propose DRNet, a structured visual encoder with con-
+ditional directional, local, and spectral branches and low-
+rank channel mixing, designed to skip inactive branches
+during inference.
+• We formulate ACI, which conditions latent future gener-
+ation on thrust gain, response lag, and command delay
+while holding the actuator condition consistent across
+each imagined trajectory.
+• We integrate DRNet and ACI into a finite-context UAV
+controller and evaluate task performance, onboard infer-
+ence cost, and zero-shot transfer in Gazebo and on a
+physical P450 quadrotor.
+2. Related Work
+Visual UAV control connects three questions: how to predict
+useful futures from images, how to keep visual inference
+within an onboard budget, and how to learn when command-
+to-motion dynamics vary. We organize prior work around
+these questions and use them to clarify the scope of Tiny
+Dreamer.
+World Models and Visual Flight. World Models [7],
+PlaNet [9], and the Dreamer family [10–13] established
+latent prediction and imagined behavior learning for vi-
+sual control; DreamerV2 extended this line with discrete
+latent states [11]. Subsequent approaches address differ-
+ent uses of the learned model: PETS represents prediction
+uncertainty, TD-MPC and TD-MPC2 optimize control tra-
+jectories, and EfficientZero combines model learning with
+search [5, 14, 15, 43]. IRIS, STORM, and DIAMOND de-
+velop temporal or generative world models [2, 26, 44], while
+flow matching, rectified flow, consistency models, and short-
+cut models motivate efficient latent generation [6, 22, 23, 35].
+In visual flight, Swift, Dream to Fly [31], SkyDreamer [39],
+and AirDreamer [24] study learned UAV policies with dif-
+fering sensing and execution interfaces; AirDreamer also
+uses a world model [24]. These lines motivate our use of
+imagined futures; our focus is to keep each rollout consistent
+with one actuator response while measuring the deployed
+policy’s visual cost.
+Visual Computation Under Onboard Budgets. Mo-
+bileNetV2/V3 [16, 32] and EfficientNet [36] reduce the cost
+of a fixed visual backbone. Conditional computation in-
+stead varies the work performed for each input: Squeeze-
+and-Excitation recalibrates channels [18], CondConv and
+Dynamic Convolution mix kernels, and SkipNet and sparse
+experts adapt execution paths [34]. DrQ improves learning
+from pixels through augmentation [42], addressing data use
+rather than the cost of an executed policy. DRNet selects
+among directional, local, and spectral operators and applies
+low-rank channel mixing. Because selection, Fourier trans-
+forms, and memory traffic carry overhead, we report active
+GFLOPs alongside measured device latency.
+Actuator Variation and Sim-to-Real Transfer. Do-
+main randomization exposes policies to changes in appear-
+ance and physical response; SimOpt adapts simulation dis-
+tributions using real experience [3, 37]. Meta-learned dy-
+namics, CaDM, and PEARL infer context from experi-
+ence [20, 27, 30], while FiLM conditions features [29].
+These methods motivate adaptation to uncertain dynamics.
+ACI uses known thrust gain, response lag, and command
+delay to condition training-time future generation, holding
+one condition fixed throughout each imagined rollout. At
+deployment, the generator is removed and the actor receives
+neither actuator codes nor parameter updates; it acts from
+RGB and command history.
+3. Method
+Figure 2 shows training; θ, ϕ, ω, η, ψ, ξ denote the encoder,
+history model, generator, actuator adapter, actor, and critic.
+2
+
+
+Figure 2. Tiny Dreamer training and deployment. (a) Domain-tagged data collection with a PPO teacher [33]. (b) Routed encoding and
+actuator-conditioned latent prediction. (c) Actor–Critic learning with a fixed actuator domain per imagined rollout. (d) Deployment: DRNet
+encodes RGB observations, the causal Transformer processes visual tokens and action history, and the actor outputs commands to the flight
+controller.
+3.1. Observation and Action Interface
+Visual flight is a partially observed control problem maximiz-
+ing Eπ
+P
+t γtrt. The actor observes 64 × 64 RGB images
+and its issued commands:
+zt = fθ(ot)
+ht = gϕ(zt−H+1:t, at−H+1:t−1)
+at ∼πψ(· | ht).
+(1)
+Here fθ, gϕ, and πψ are the visual encoder, history model,
+and actor. Context has H images and H −1 actions with
+masked reset padding; bounded body-frame velocity/yaw-
+rate commands are clipped before replay. Depth, gate la-
+bels, actuator parameters, and external state estimates are
+excluded from the actor. FAST-LIO and PX4 provide low-
+level feedback and stabilization; simulator state or recorded
+trajectories provide rewards and evaluation targets. Obser-
+vation, command, and actuator ticks are timestamp-aligned
+with frame holds.
+3.2. Structured Encoding and Sparse Routing
+A shared stem produces xt with C channels. Figure 3 illus-
+trates B = 3 shape-compatible branches: directional, local
+depthwise, and spectral, motivated by efficient convolution
+and spectral mixing [17, 21, 45].
+Learnable Directional Depthwise Convolution. Four
+operators Di use horizontal 1 × 5, vertical 5 × 1, and main-
+/anti-diagonal masked 3 × 3 kernels, with groups = C, unit
+Figure 3. DRNet architecture. A shared stem feeds three opera-
+tors; top-Bact routing reweights selected outputs before low-rank
+residual mixing and pooling. Features flow along blue paths; dashed
+orange paths carry routing weights.
+stride, and size-preserving padding. Their outputs are fused
+with learned weights:
+Fdir(xt) =
+4
+X
+i=1
+αiDi(xt)
+αi = softmax(β)i.
+(2)
+The masks are fixed, and the kernels and fusion logits β are
+learned end-to-end. Dense masked convolutions are costed
+as executed kernels, without assuming savings from zeroed
+weights.
+Channel-Wise Frequency-Band Filtering. A learned
+3
+
+
+spectral mask multiplies the RFFT2 coefficients of each
+channel:
+Mc(u, v) = 1 +
+Bf
+X
+b=1
+θc,bϕb(u, v).
+(3)
+The mask combines Bf = 4 fixed real frequency-band
+bases, symmetric under frequency inversion, with learned
+per-channel gains θc,b. The real, inversion-symmetric re-
+sponse retains all frequencies and freezes at deployment;
+IRFFT2 restores the original spatial size, while routing re-
+mains dynamic.
+The router scores each branch, a top-Bact mask mb keeps
+only its active entries, and the retained weights are renormal-
+ized:
+qb = softmax(R(xt))b
+eqb =
+mbqb
+P
+j mjqj
+yt =
+X
+b
+eqbFb(xt).
+(4)
+Active outputs are combined into yt and encoded by zt =
+Pool(yt+U(V yt)). Channel projections V : RC →Rr and
+U : Rr →RC, with r < C, cost 2Cr per spatial location.
+Initial soft routing transitions to a straight-through sparse
+mask. Deployment must skip inactive branches to realize
+compute savings.
+Codec training combines three terms:
+Lrec = E∥dκ(zt) −ot∥1
+Lbal = B
+X
+b
+(E[qb] −1/B)2
+Lcost = E
+X
+b
+qbCb.
+(5)
+The three terms target reconstruction, utilization balancing,
+and expected cost, and training then performs hard-route
+adaptation and freezing. Here Cb estimates branch cost,
+distinct from executed compute and device latency. The
+decoder is training-only; reconstruction alone does not guar-
+antee control sufficiency.
+3.3. Finite-Context Dynamics and Supervision
+Interleaved visual and past-action tokens are processed by a
+causal Transformer [38] to capture temporal dependencies
+between visual observations and the control commands is-
+sued by the policy. Specifically, the Transformer operates on
+a finite context consisting of H visual observations and H−1
+past actions, preserving their temporal ordering. The hidden
+representation associated with the latest visual token is used
+as the current history state ht, which summarizes the avail-
+able visual and action context for subsequent prediction. The
+selected action at is then provided to the future prediction
+module, allowing the latent dynamics to model the next-state
+transition conditioned on both the recent interaction history
+and the current control command.
+To preserve temporal causality, the attention mask re-
+stricts each token to attending only to itself and preceding
+tokens, thereby preventing information leakage from future
+observations or actions. With 2H−1 interleaved tokens, stan-
+dard full self-attention incurs quadratic computational com-
+plexity with respect to the context length. Grouped-query
+attention (GQA) [1] and key-value caching may offer oppor-
+tunities to reduce inference overhead; however, their actual
+benefits depend on the implementation and target hardware
+and therefore require separate profiling. The fixed-context
+formulation also provides a consistent temporal interface for
+replay-based model training and online policy inference.
+For latent dynamics supervision, the frozen visual codec
+provides a stop-gradient target representation of the next
+observation, where sg(·) denotes the stop-gradient operator:
+¯zt+1 = sg
+ fθ(ot+1)
+
+.
+(6)
+This target supplies a visual representation for supervising
+future latent prediction without introducing external state
+estimates into the visual representation. Notation separates
+the three quantities involved: the non-detached encoding
+zt+1 = fθ(ot+1) of the real next observation, its stop-
+gradient copy ¯zt+1, which serves as the regression target,
+and the generator prediction ˆzt+1. In parallel, the reward and
+continuation heads are supervised using replay transitions,
+with (ht, at, zt+1) as their inputs, so both heads are trained
+on real encoded latents rather than on generated ones. The
+reward head estimates the immediate task reward, whereas
+the continuation head predicts whether the transition con-
+tinues beyond the current step. Time-limit truncation is
+distinguished from task termination so that an episode end-
+ing due to a predefined time horizon is not incorrectly treated
+as a terminal event. Regarding task specification, hover and
+trajectory-tracking tasks use task-specific fixed references,
+whereas gate traversal and obstacle avoidance rely on visual
+targets. These references are used in task definition and
+evaluation rather than supplied as arbitrary reference inputs
+to the policy. Consequently, the deployed controller oper-
+ates from RGB observations and its own command history
+without requiring an additional arbitrary-reference input.
+3.4. Few-Step Conditional Future Generation
+Motivated by flow matching [22], shortcut models [6], and
+Dreamer 4 [13], we introduce a conditional clean-latent gen-
+erator to predict future latent representations from the current
+observation history, previous actions, and actuator condi-
+tions. Specifically, the conditioning context is defined as
+ct = (ht, at, eδ), where ht denotes the encoded observation
+history, at represents the corresponding action context, and
+4
+
+
+eδ encodes the actuator-domain parameters. When actuator-
+conditioned imagination (ACI) is disabled, a fixed nominal
+code is used instead.
+Given a Gaussian noise sample ζ ∼N(0, I) and a target
+latent ¯zt+1, we construct an interpolation between the noise
+distribution and the clean latent representation:
+xs = (1 −s)ζ + s¯zt+1
+vω(xs, s, ℓ; ct) = Fω(xs, s, ℓ; ct) −xs
+1 −s
+.
+(7)
+Here s ∈[0, 1) denotes the interpolation time, ℓspecifies the
+requested generation step, and Fω predicts the correspond-
+ing clean latent endpoint. The velocity parameterization
+therefore expresses the displacement from the current inter-
+polated state to the predicted clean endpoint, normalized by
+the remaining interval 1 −s.
+To support multi-step generation, ℓis sampled from a
+predefined dyadic grid, while s is selected from compatible
+grid points satisfying s+ℓ≤1. For the minimum generation
+step ℓmin, the observed clean latent ¯zt+1 provides the direct
+training target. For larger generation steps, we construct a
+shortcut target using two successive half-step evaluations of
+a periodically updated teacher network with parameters ¯ω:
+b1 = v¯ω(xs, s, ℓ/2; ct)
+x′ = xs + (ℓ/2)b1
+b2 = v¯ω(x′, s + ℓ/2, ℓ/2; ct).
+(8)
+Here, ¯ω is a detached, periodically updated teacher snapshot.
+The intermediate state x′ is obtained through the first half-
+step, after which the second teacher evaluation estimates the
+local velocity over the subsequent half-step. Both evalua-
+tions retain the same actuator domain, observation history,
+and action context, thereby preserving conditioning consis-
+tency throughout the teacher rollout.
+The two half-step velocities are averaged to obtain a local
+velocity estimate,
+¯b = 1
+2 sg(b1 + b2).
+(9)
+Since Fω parameterizes the clean endpoint, this velocity
+estimate is extrapolated over the remaining interval 1 −s to
+construct the clean-space shortcut target:
+ysc = sg
+
+xs + (1 −s)¯b
+
+.
+(10)
+Importantly, ℓdetermines the interval used for the teacher’s
+two-step velocity estimation, whereas 1 −s defines the ex-
+trapolation interval to the clean endpoint. Thus, the shortcut
+target is an endpoint estimate based on the teacher’s locally
+averaged velocity, rather than merely the intermediate state
+after two half-steps.
+The generator is optimized using a weighted clean-space
+regression objective:
+Lgen = E
+h
+w(s) ∥Fω(xs, s, ℓ; ct) −y∥2
+2
+i
+.
+(11)
+The target is selected according to the requested generation
+step:
+y =
+(
+¯zt+1,
+ℓ= ℓmin
+ysc,
+ℓ> ℓmin.
+(12)
+The time-dependent weighting function is defined as w(s) =
+w0 + (1 −w0)s, where w0 is selected on the validation
+set with 0 < w0 ≤1. All shortcut targets are detached
+from gradient propagation, while gradients are propagated
+through the student generator. This objective distills longer-
+step clean-endpoint predictions from shorter-step teacher
+evaluations; no formal convergence guarantee is assumed.
+During imagination, each predicted transition is gener-
+ated by integrating J steps from a fresh Gaussian noise sam-
+ple. The resulting latent prediction ˆzt+1 and its associated
+action are then appended to the context history for subse-
+quent prediction, so the predicted latent replaces zt+1 as the
+next-latent input at every imagined step. Here, K denotes
+the number of imagined transitions, whereas H denotes the
+length of the observed context window. These quantities
+describe distinct aspects of the temporal prediction process.
+The generator is used only during training and is omitted
+at deployment, where the policy operates directly on RGB
+observations and action history.
+3.5. Physically Grounded Actuator Conditioning
+Figure 4 illustrates the control and training paths. ACI varies
+collective-thrust gain, shared lag, and delay downstream of
+the velocity-to-thrust controller; lighting, wind, and rotor-
+specific faults are outside this persistent actuator model.
+At actuator tick n, define
+δ = (kT , τT , d)
+uδ
+n = kT T cmd
+n−d
+αδ = exp(−∆ta/τT )
+Tn+1 = clip0,Tmax
+ αδTn + (1 −αδ)uδ
+n + ϵn
+
+.
+(13)
+Positive kT , τT and integer d ≥0 specify gain, lag, and
+delay in actuator ticks. The reset delay buffer is initialized
+consistently, and bounded noise ϵn is sampled at physical
+ticks. For velocity commands, Eq. 13 acts after velocity-to-
+thrust conversion; it is an actuator surrogate, not a complete
+motor model.
+Source trajectories retain their known δ in domain-tagged
+replay Dδ. Log-scale the positive gain/lag parameters, scale
+delay by a fixed actuator-tick unit, and normalize using
+source-only constants ν(δ).
+A two-layer adapter gives
+5
+
+
+Figure 4. ACI control and training paths. The flight controller
+maps velocity/yaw-rate commands to actuator inputs. Domain-
+tagged replay conditions imagination with one fixed domain per
+rollout. Real-flight hardware is described in Section 4.4.
+eδ = Aη(ν(δ)). In selected generation blocks it modulates
+layer-normalized features with bounded scale and shift:
+efl = [1 + βl tanh Sl(eδ)] ⊙LN(fl)
++ βl tanh Bl(eδ).
+(14)
+The multiplicative modulation factors remain positive and
+bounded in (1 −βl, 1 + βl), since 0 < βl < 1. This con-
+straint limits the magnitude of feature modulation rather
+than directly bounding the physical prediction error. DR-
+Net and the actor receive no domain code.
+Prediction
+ˆzt+1 = Fω,η(xs, s, ℓ; ht, at, eδ) uses the same δ for replay
+targets, both teacher half-steps, and every imagined tran-
+sition. Fresh generation noise varies futures within that
+domain rather than resampling actuator identity.
+Domain-matched replay must cover sampled gains and
+lags; the actor infers shifts only from RGB/action history,
+which alone does not establish sim-to-real transfer.
+The curriculum samples matching replay/domain pairs
+from pq(δ) = (1 −wq)pnom(δ) + wqpbroad(δ). The de-
+creasing schedule uses wq = wmin + (wmax −wmin)(1 −
+q/Q)+, where q counts policy updates, Q is duration,
+and 0 < wmin ≤wmax ≤1. Only mixture weights change;
+broad-domain support is fixed. Comparisons do not isolate
+schedule shape from cumulative exposure.
+3.6. Policy Learning in Coherent Imagination
+Behavior optimization freezes the world model and starts
+from a domain-matched replay history.
+A squashed-
+Gaussian actor samples ak, the generator predicts ˆzk+1 in
+the fixed domain, and the heads predict ˆrk, ˆck. Likelihoods
+include the squashing correction. For detached target critic
+V¯ξ, horizon K ≥1, and terminal Gλ
+K = V¯ξ(hK), use
+Gλ
+k = ˆrk + γˆck
+
+(1 −λ)V¯ξ(hk+1) + λGλ
+k+1
+
+Ak = Gλ
+k −Vξ(hk).
+(15)
+With W0 = 1, Wk+1 = γˆckWk, ℓπ
+k = log πψ(sg(ak) |
+sg(hk)), and policy entropy Hk, the score-function objective
+is
+Lπ = −E
+K−1
+X
+k=0
+Wk
+
+ℓπ
+k sg(Ak) + αHk
+
+.
+(16)
+States, sampled actions, returns, and weights are stopped in
+the score-function update; entropy gradients flow through the
+policy, and the critic regresses to stopped Gλ
+k. At K = 0 the
+objective is empty; the two zero-horizon baselines instead
+use PPO [33] and are not horizon-only ablations.
+3.7. Training and Deployment
+Training in Isaac Sim 5.1 has four stages: (1) a PPO
+teacher [33] collects timestamped episodes with actuator
+tags, rewards, and terminal labels; (2) the routed codec is
+trained and frozen; (3) causal dynamics, the adapter, and
+reward/continuation heads are trained; (4) the world model
+is frozen and the actor/critic trains from coherent imag-
+ined rollouts. The expert-collected data are not used for
+actor behavior-cloning pretraining. Stage (3) minimizes
+LWM = Lgen + λrLreward + λcLcontinue, using squared re-
+ward error and binary continuation cross-entropy. A teacher
+snapshot is updated only during world-model fitting.
+Deployment retains RGB preprocessing, routed encoding,
+finite-history inference, actor output, and command handoff;
+the decoder, critic, generator, adapter, and prediction heads
+are removed. Complete-path latency quantiles are measured
+directly across preprocessing, encoding, history inference,
+actor evaluation, and I/O, including dispatch, transfers, and
+history recomputation. Resource accounting distinguishes
+stored weights from active operators.
+4. Experiments
+4.1. Experimental Setup
+We evaluate hover, fixed-reference tracking, gate traversal,
+and obstacle avoidance using 64×64 RGB observations and
+task-specific checkpoints. Fixed references define training
+rewards and evaluation errors but are excluded from the actor,
+which controls the UAV using RGB and command history.
+Tracking results do not establish generalization to arbitrary
+commanded trajectories. The comparison includes visual
+PPO [33], SAC [8], RSSM Dreamer [12], and a compact
+Transformer world model [13]. Observation and action inter-
+faces, simulator conditions, interaction counts, and test cases
+matter when interpreting these comparisons. Dense and
+6
+
+
+static encoder variants provide within-architecture routing
+controls.
+Metrics include hover and fixed-reference tracking
+RMSE, gate and avoidance success, prediction errors, and
+inference latency. Gate success requires all gates in order
+without collision or intervention. Other gate failures com-
+prise non-timeout failures, including collisions, missed gates,
+and safety interventions.
+4.2. Numerical Comparison
+Table 1 reports results from five models trained with dif-
+ferent random seeds per method, each evaluated on 100
+episodes per task; the 100 episodes belong to one indepen-
+dently trained model and are not pooled across seeds. Each
+model contributes one task-level aggregate; we report the
+mean and sample standard deviation of these five aggregates.
+The dispersion captures between-model variation together
+with finite-evaluation variability. This is a base-architecture
+comparison and excludes ACI; full ACI transfer is reported
+separately in Table 5. Table 2 summarizes online resources.
+Tiny Dreamer improves gate success by 4.2 percentage
+points and tracking RMSE by 0.022 m over the compact
+Transformer [13] in the reported base-architecture compar-
+ison. Routing reduces active compute by 32.1% and P95
+inference latency by 13.9% relative to Tiny Dreamer with all
+branches active.
+Routed Tiny Dreamer uses less compute and runs faster
+than the evaluated model-based baselines, while PPO [33]
+and SAC [8] retain lower deployment costs (Table 2). Rout-
+ing, history processing, and dispatch can add latency beyond
+what active GFLOPs predict. FP16 inference measurements
+on the Jetson Orin NX exclude the generator and critic.
+4.3. Ablation Study
+Figure 5 compares encoder branches and routing, while
+Table 4 compares temporal settings. The reference uses
+H = 8 and K = 15, matching Tables 1 and 2.
+Static Routing Control. The static encoder executes a
+fixed subset of Bact branches for every input and uses input-
+independent fusion weights. The dynamic variant selects the
+same number of branches based on the input. Figure 5 shows
+0.36 GFLOPs for dynamic routing versus 0.42 GFLOPs
+for static routing; their P95 latencies are 17.4 and 19.3 ms,
+respectively. Input-Dependent Routing. We compare dy-
+namic routing with shuffled routing, which reassigns routing
+decisions across observations while keeping network parame-
+ters unchanged. At equal active computation (0.36 GFLOPs),
+dynamic routing improves gate success from 85.8% to 89.0%
+and reduces tracking RMSE from 0.155 m to 0.139 m. These
+results support the benefit of input-dependent branch selec-
+tion.
+Lightweight-Encoder Comparison. Only the visual
+backbone changes; a projection restores the same latent
+86
+88
+90
+Gate success (%)  ↑
+Full
+Architecture ablations
+Routing strategy
+90.0
+89.2
+88.8
+85.8
+89.0
+88.0
+85.8
+0.135
+0.150
+0.165
+Tracking RMSE (m)  ↓
+0.136
+0.138
+0.152
+0.161
+0.139
+0.146
+0.155
+0.3
+0.4
+0.5
+Active compute (GFLOPs)  ↓
+0.53
+0.49
+0.30
+0.34
+0.36
+0.42
+0.36
+All
+-LR
+-Spec
+-Dir
+Dynamic
+(Ours)
+Static
+Shuffled
+15
+18
+21
+P95 latency (ms)  ↓
+20.2
+20.5
+15.5
+16.6
+17.4
+19.3
+18.6
+Figure 5. DRNet ablation and routing comparison. Each row
+uses an independent vertical scale and reports raw values. Higher
+gate success is better, whereas lower tracking RMSE, active com-
+pute, and P95 latency are better. The shaded column highlights
+dynamic routing (ours).
+width, and the world model and actor–critic are retrained
+from scratch with identical data, update counts, and inter-
+action budgets. All variants use 64 × 64 RGB, five paired
+seeds, and 100 matched episodes per task; FP16 full-path
+resources are profiled on the same Jetson Orin NX. Table 3
+compares the five visual encoders under this protocol.
+At K = 15, increasing H from 4 to 8 raises gate success
+from 85.4% to 89.0% and P95 latency from 14.9 to 17.4 ms;
+H = 16 reaches 90.2% at 24.8 ms. Both K = 0 actors
+use PPO [33], so comparison with imagined-policy learning
+changes the training objective as well as horizon.
+4.4. Real-Platform Setup and Transfer Protocol
+Real-flight validation uses a P450 quadrotor with a 16-GB
+Jetson Orin NX (Ubuntu 20.04.6; JetPack 5.1.4/L4T 35.6.0),
+a RealSense D435i RGB camera (640×480; 30 Hz con-
+figured and 29.96 Hz logged), and a Livox MID360 lidar.
+FAST-LIO provides state feedback to the low-level controller
+and trajectories for evaluation, while its estimates do not en-
+ter the RGB/history actor. Through ROS Noetic, Prometheus,
+and MAVROS, the frozen actor sends body-frame velocity
+and yaw-rate commands at 20 Hz to PX4, which stabilizes
+the UAV. Figure 6 presents qualitative flight sequences in
+Gazebo and on the real platform. Perturbation Protocol.
+7
+
+
+Table 1. Base control without ACI. Mean ± sample SD over five independently trained models, each tested on 100 episodes per task.
+Method
+Hover RMSE
+(m)↓
+Track RMSE
+(m)↓
+Gate success
+(%)↑
+Gate failures
+(other, %)↓
+Gate timeout
+(%)↓
+Avoidance
+success (%)↑
+PPO [33]
+0.085 ± 0.004
+0.259 ± 0.010
+87.0 ± 2.3
+5.2 ± 2.3
+7.8 ± 2.6
+82.8 ± 2.9
+SAC [8]
+0.076 ± 0.003
+0.228 ± 0.007
+82.4 ± 1.7
+9.4 ± 1.3
+8.2 ± 2.2
+79.8 ± 2.9
+Dreamer (RSSM) [12]
+0.060 ± 0.002
+0.180 ± 0.006
+81.4 ± 2.1
+11.0 ± 1.6
+7.6 ± 0.5
+78.8 ± 2.4
+Compact Transformer WM [13]
+0.055 ± 0.002
+0.161 ± 0.006
+84.8 ± 1.9
+9.2 ± 1.9
+6.0 ± 1.0
+81.8 ± 2.9
+Tiny Dreamer (w/o ACI)
+0.049 ± 0.002
+0.139 ± 0.005
+89.0 ± 1.6
+7.0 ± 1.6
+4.0 ± 0.7
+86.0 ± 2.2
+Table 2. Online resources. Online parameters count weights retained for deployment. FP16 inference runs on the P450’s Jetson Orin NX;
+latency measures inference, not camera-to-control response time.
+Method
+Online params
+(M)
+Active compute
+(GFLOPs)
+Median
+(ms)
+P95
+(ms)
+P99
+(ms)
+Peak memory
+(MB)
+PPO [33]
+0.391
+0.24
+7.6
+10.2
+12.4
+410
+SAC [8]
+0.523
+0.31
+9.1
+12.0
+14.7
+500
+Dreamer (RSSM) [12]
+1.511
+1.65
+33.6
+44.0
+53.8
+1280
+Compact Transformer WM [13]
+0.718
+0.94
+23.2
+31.5
+38.6
+860
+Tiny Dreamer (all branches)
+0.520
+0.53
+15.1
+20.2
+24.5
+540
+Tiny Dreamer (routed)
+0.520
+0.36
+12.9
+17.4
+21.2
+520
+Table 3. Lightweight-encoder comparison. Online resource columns follow Table 2; gate success and tracking RMSE are five-seed mean
+± sample SD. Named backbone widths are retained, so parameter budgets differ.
+Visual encoder
+Online
+params (M)
+Active
+GFLOPs
+P95
+(ms)
+P99
+(ms)
+Peak
+MB
+Gate
+(%)↑
+Track RMSE
+(m)↓
+MobileNetV3-Small[16]
+2.900
+0.44
+18.2
+22.4
+615
+87.0 ± 1.9
+0.149 ± 0.006
+ShuffleNetV2 0.5× [25]
+1.750
+0.29
+16.1
+20.0
+555
+85.8 ± 2.1
+0.156 ± 0.007
+DRNet Static
+0.520
+0.42
+19.3
+23.4
+525
+88.0 ± 1.8
+0.146 ± 0.006
+DRNet All-Branch
+0.520
+0.53
+20.2
+24.5
+540
+90.0 ± 1.7
+0.136 ± 0.005
+DRNet Dynamic
+0.520
+0.36
+17.4
+21.2
+520
+89.0 ± 1.6
+0.139 ± 0.005
+Table 4. Temporal comparison. H is observed context; K is
+imagination horizon; RMSE is tracking error. Zero-horizon variants
+are alternative baselines rather than horizon-only ablations.
+Variant
+H
+K
+Gate
+(%)↑
+RMSE
+(m)↓
+P95
+(ms)↓
+Single-frame actor
+1
+0
+67.8
+0.237
+9.6
+History, no imagination
+8
+0
+79.3
+0.182
+13.1
+Short context
+4
+15
+85.4
+0.158
+14.9
+Reference
+8
+15
+89.0
+0.139
+17.4
+Long context
+16
+15
+90.2
+0.135
+24.8
+Upstream of PX4, we perturb P450 velocity and yaw-rate
+commands with gain scaling (0.8× or 1.2×), first-order lag
+(0.10 or 0.20 s), or a 100 ms delay. B1 and B7 each fly 10 tri-
+als per setting with matched references and initial conditions.
+Settings are fixed per flight. We log applied commands and
+perturbations and retain PX4 stabilization and safety inter-
+vention. These command-path perturbations test closed-loop
+robustness but do not directly reproduce physical motor or
+Figure 6. Qualitative flight sequences. The first row shows two
+selected Gazebo flight stages; the second row shows two real-flight
+gate-traversal stages.
+thrust variations.
+4.5. Actuator-Shift Evaluation
+Prediction Evaluation. Data are partitioned by complete
+trajectories; multi-step predictions recursively append pre-
+8
+
+
+dicted latents to the history. The proposed source ranges
+are kT ∈[0.9, 1.1], τT /τ0 ∈[0.75, 1.25], and d ∈{0, 1};
+proposed stresses use gains 0.8/1.2, lag ratios 0.5/1.5, and de-
+lay 2. These simulator settings are separate from real-flight
+target errors. For prediction horizon k, endpoint latent MSE
+is defined as
+MSEk =
+1
+ND
+N
+X
+i=1
+ˆz(i)
+t+k −sg(fθ(o(i)
+t+k))
+
+2
+2 .
+(17)
+Here N is the sequence count and D is the latent dimen-
+sion. This metric measures error at horizon k, rather than
+averaging over horizons. Reward MAE measures absolute
+reward-prediction error; the continuation Brier score mea-
+sures squared probability error against the binary continu-
+ation target. At 20 steps, B7 reduces latent MSE to 0.169
+from B1’s 0.294 (B6: 0.181). B6 has the lowest one-step
+MSE (0.018 versus 0.019 for B7), while B7 has the lowest
+reward MAE (0.070) and continuation Brier score (0.052),
+versus 0.094 and 0.071 for B1.
+Control Evaluation. B0 uses nominal replay; B1 uses
+actuator-randomized replay without conditioning. B2/B3
+add action/latent noise; B4 uses rollout-fixed dropout. B5
+directly conditions on δ; B6 uses a fixed-mixture adapter;
+B7 adds curriculum scheduling. B5–B7 retain one domain
+per rollout. B1–B7 share data, interfaces, budgets, and test
+seeds; hyperparameters use validation shifts.
+Transfer Evaluation. Frozen Isaac Sim models are eval-
+uated zero-shot in Gazebo and on the P450 (Section 4.4).
+Table 5 reports tracking RMSE and signed gap Gm =
+EP450
+m
+−EGazebo
+m
+; the absolute gap reduction relative to
+nominal is ∆Gm = GB0 −Gm (m). Differences require
+matched tasks, frames, and evaluation windows; absolute
+flight errors are also reported.
+Table 5 reports zero-shot transfer for all variants on the
+nominal P450 platform. Scheduled ACI reaches 0.181 m
+flight RMSE and outperforms unconditioned randomiza-
+tion (0.218 m). Correct labels yield 0.190 m RMSE, ver-
+sus 0.221 m and 0.224 m for shuffled labels and random
+codes, supporting physically informative conditioning. For
+10 real flights per condition, we report sample SD, variance,
+and 95% Student’s t intervals for the mean. Figure 7 illus-
+trates real-flight tracking. Under the tested P450 command-
+path perturbations, scheduled ACI reduces mean tracking
+RMSE by 17.3–20.5% versus unconditioned randomization
+(Table 6). Each Gain or Lag row in that table aggregates the
+two settings of one perturbation for a single policy, so its 20
+flights equal 2×10 flights per setting and match the protocol
+above, whereas the nominal and delay rows use 10 flights
+each.
+4.6. Actuator-Conditioning Diagnostic
+We isolate label information and temporal consistency in
+scalar thrust-response simulations of Eq. 13, with normal-
+Figure 7. Real-flight trajectories and tracking frames. The
+top panels compare reference (red dashed) and real-flight (blue
+solid) trajectories for circular and figure-eight tracking. The bottom
+panels show representative frames from UAV experiments.
+ized thrust clipped to [0, 1], ∆ta = 0.02 s, and no process
+noise. Independent training and test sets each contain 100
+trajectories of 64 ticks; commands in [0.1, 0.9] are held for
+four ticks, while kT ∼U[0.8, 1.2], τT ∼U[0.05, 0.15] s,
+and d ∼U{0, 1, 2} remain fixed per trajectory. Across five
+seeds, all variants use the same 289-parameter tanh predic-
+tor trained for 1,200 Adam updates, and compare correct
+conditions with zero, shuffled, random-code, masked, and
+per-tick-resampled conditions. Correct labels reduce 20-
+step thrust RMSE from 0.0790 to 0.0302 relative to zero
+conditions; shuffled labels and per-tick resampling increase
+error, while delay masking improves one-step accuracy but
+worsens 20-step prediction.
+4.7. Component and Policy-Training Comparison
+Table 7 compares the ACI adapter, curriculum, and visual-
+policy training under a test configuration different from
+those of Tables 1 and 5. We evaluate fixed-reference track-
+ing and gate traversal in a separate Isaac Sim actuator-
+shift suite. Each episode fixes one of the four settings of
+kT ∈{0.8, 1.2} and τT /τ0 ∈{0.5, 1.5} at d = 2; each vari-
+ant sees 100 episodes per task (25 per setting) with matched
+initial states. Reported values are five-seed means with sam-
+ple SDs across seed-level aggregates. All three blocks share
+one full-configuration result (92.0% gate success), and the
+visual-policy comparison also changes the training objective.
+5. Conclusion and Outlook
+Tiny Dreamer combines routed RGB encoding, finite-context
+dynamics, and actuator-conditioned imagination for UAV
+9
+
+
+Table 5. Effect of actuator conditioning on zero-shot transfer. Gazebo and Flight report tracking RMSE; Gap is their difference (m). The
+95% CI is a Student’s t interval over the n flights of each condition.
+Condition
+Gazebo
+(m)
+Flight
+(m)
+Gap
+(m)
+n
+SD
+(m)
+Variance
+(m2)
+95% CI
+(m)
+B0 Nominal
+0.139
+0.264
+0.125
+10
+0.024
+0.000576
+[0.247, 0.281]
+B1 Unconditioned
+0.153
+0.218
+0.065
+10
+0.021
+0.000441
+[0.203, 0.233]
+B2 Action noise
+0.157
+0.229
+0.072
+10
+0.023
+0.000529
+[0.213, 0.245]
+B3 Latent noise
+0.159
+0.236
+0.077
+10
+0.025
+0.000625
+[0.218, 0.254]
+B4 Model dropout
+0.156
+0.224
+0.068
+10
+0.022
+0.000484
+[0.208, 0.240]
+B5 Direct code
+0.151
+0.205
+0.054
+10
+0.020
+0.000400
+[0.191, 0.219]
+B6 Correct labels
+0.150
+0.190
+0.040
+10
+0.018
+0.000324
+[0.177, 0.203]
+Shuffled labels
+0.155
+0.221
+0.066
+10
+0.022
+0.000484
+[0.205, 0.237]
+Random codes
+0.156
+0.224
+0.068
+10
+0.023
+0.000529
+[0.208, 0.240]
+B7 Scheduled ACI
+0.146
+0.181
+0.035
+10
+0.017
+0.000289
+[0.169, 0.193]
+Table 6. P450 command-path perturbations. Per-flight RMSE
+(m, mean ± sample SD). Per policy, Gain and Lag pool 20 flights
+each (10/setting), Nominal and Delay 10 each. Reduction vs. B1.
+Condition
+B1 ↓
+B7 ↓
+Reduction ↑
+Nominal
+0.218 ± 0.021
+0.181 ± 0.017
+17.0%
+Gain shift
+0.249 ± 0.026
+0.198 ± 0.020
+20.5%
+Lag shift
+0.263 ± 0.028
+0.211 ± 0.023
+19.8%
+Delay shift
+0.284 ± 0.030
+0.235 ± 0.026
+17.3%
+Table 7. Ablations of the ACI adapter, curriculum, and visual-
+policy training. †Shared reference across all three blocks.
+Variant
+Track
+RMSE (m)↓
+Gate
+success (%)↑
+(a) ACI adapter
+Unconditioned WM
+0.270 ± 0.009
+86.0 ± 2.7
+Direct domain code
+0.240 ± 0.007
+89.0 ± 2.2
+Full ACI adapter†
+0.220 ± 0.005
+92.0 ± 1.6
+(b) Curriculum
+Fixed mixture
+0.240 ± 0.008
+89.0 ± 2.2
+Warm-up schedule
+0.230 ± 0.007
+90.0 ± 2.2
+Decreasing schedule†
+0.220 ± 0.005
+92.0 ± 1.6
+(c) Visual policy
+Single-frame PPO [33]
+0.310 ± 0.015
+80.0 ± 3.2
+History PPO [33]
+0.280 ± 0.010
+85.0 ± 2.1
+Full imagined-policy training†
+0.220 ± 0.005
+92.0 ± 1.6
+control. DRNet reduces active compute by 32.1% and P95
+latency by 13.9% compared with all-branch execution. The
+deployed policy uses RGB and command history without
+online generation. Scheduled ACI lowers zero-shot P450
+tracking error relative to unconditioned randomization under
+nominal and tested command-path conditions.
+Limitations and Future Work. Robustness to phys-
+ical actuator changes remains untested. ACI covers per-
+sistent gain, lag, and delay, while broader dynamics and
+long-horizon prediction remain future challenges.
+LLM Usage Statement
+We used OpenAI ChatGPT to assist with English editing,
+grammatical polishing, and improving the clarity and read-
+ability of the manuscript. All AI-assisted suggestions were
+carefully reviewed and revised by the authors to ensure sci-
+entific accuracy and consistency with the intended mean-
+ing. The authors retain full responsibility for the research
+methodology, technical content, experimental results and
+their interpretation, figures, tables, references, and the final
+submitted manuscript.
+References
+[1] Joshua Ainslie, James Lee-Thorp, Michiel de Jong, Yury Zemlyanskiy,
+Federico Lebron, and Sumit Sanghai. GQA: Training generalized
+multi-query transformer models from multi-head checkpoints. In
+EMNLP, 2023.
+[2] Eloi Alonso, Adam Jelley, Vincent Micheli, Anssi Kanervisto, Amos
+Storkey, Tim Pearce, and François Fleuret. Diffusion for world mod-
+eling: Visual details matter in atari. In NeurIPS, 2024.
+[3] Yevgen Chebotar, Ankur Handa, Viktor Makoviychuk, Miles Macklin,
+Jan Issac, Nathan Ratliff, and Dieter Fox. Closing the sim-to-real
+loop: Adapting simulation randomization with real world experience.
+In ICRA, 2019.
+[4] Yinpeng Chen, Xiyang Dai, Mengchen Liu, Dongdong Chen, Lu
+Yuan, and Zicheng Liu. Dynamic convolution: Attention over convo-
+lution kernels. In CVPR, 2020.
+[5] Kurtland Chua, Roberto Calandra, Rowan McAllister, and Sergey
+Levine. Deep reinforcement learning in a handful of trials using
+probabilistic dynamics models. In NeurIPS, 2018.
+[6] Kevin Frans, Danijar Hafner, Sergey Levine, and Pieter Abbeel. One
+step diffusion via shortcut models. In ICLR, 2025.
+[7] David Ha and Jürgen Schmidhuber. World models. arXiv preprint,
+2018.
+[8] Tuomas Haarnoja, Aurick Zhou, Pieter Abbeel, and Sergey Levine.
+Soft actor-critic: Off-policy maximum entropy deep reinforcement
+learning with a stochastic actor. In ICML, 2018.
+10
+
+
+[9] Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Villegas, David
+Ha, Honglak Lee, and James Davidson. Learning latent dynamics for
+planning from pixels. In ICML, 2019.
+[10] Danijar Hafner, Timothy Lillicrap, Jimmy Ba, and Mohammad
+Norouzi. Dream to control: Learning behaviors by latent imagination.
+In ICLR, 2020.
+[11] Danijar Hafner, Timothy Lillicrap, Mohammad Norouzi, and Jimmy
+Ba. Mastering atari with discrete world models. In ICLR, 2021.
+[12] Danijar Hafner, Jurgis Pasukonis, Jimmy Ba, and Timothy Lillicrap.
+Mastering diverse control tasks through world models. Nature, 2025.
+[13] Danijar Hafner, Wilson Yan, and Timothy Lillicrap. Training agents
+inside of scalable world models. arXiv preprint, 2025.
+[14] Nicklas Hansen, Xiaolong Wang, and Hao Su. Temporal difference
+learning for model predictive control. In ICML, 2022.
+[15] Nick Hansen, Hao Su, and Xiaolong Wang. TD-MPC2: Scalable,
+robust world models for continuous control. In ICLR, 2024.
+[16] Andrew Howard, Mark Sandler, Grace Chu, Liang-Chieh Chen, Bo
+Chen, Mingxing Tan, Weijun Wang, Yukun Zhu, Ruoming Pang,
+Vijay Vasudevan, Quoc V. Le, and Hartwig Adam. Searching for
+MobileNetV3. In ICCV, 2019.
+[17] Andrew G. Howard, Menglong Zhu, Bo Chen, Dmitry Kalenichenko,
+Weijun Wang, Tobias Weyand, Marco Andreetto, and Hartwig Adam.
+MobileNets: Efficient convolutional neural networks for mobile vision
+applications. arXiv preprint, 2017.
+[18] Jie Hu, Li Shen, and Gang Sun. Squeeze-and-excitation networks. In
+CVPR, 2018.
+[19] Elia Kaufmann, Leonard Bauersfeld, Antonio Loquercio, Matthias
+Müller, Vladlen Koltun, and Davide Scaramuzza. Champion-level
+drone racing using deep reinforcement learning. Nature, 2023.
+[20] Kimin Lee, Younggyo Seo, Seunghyun Lee, Honglak Lee, and Jinwoo
+Shin. Context-aware dynamics model for generalization in model-
+based reinforcement learning. In ICML, 2020.
+[21] James Lee-Thorp, Joshua Ainslie, Ilya Eckstein, and Santiago On-
+tañón. FNet: Mixing tokens with fourier transforms. In NAACL-HLT,
+2022.
+[22] Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel,
+and Matt Le. Flow matching for generative modeling. In ICLR, 2023.
+[23] Xingchao Liu, Chengyue Gong, and Qiang Liu. Flow straight and
+fast: Learning to generate and transfer data with rectified flow. In
+ICLR, 2023.
+[24] Zian Liu, Andong Yang, Chunkai Yang, Ruidong An, Chao Gao, and
+Guyue Zhou. AirDreamer: Generalist drone navigation with world
+models. arXiv preprint, 2026.
+[25] Ningning Ma, Xiangyu Zhang, Hai-Tao Zheng, and Jian Sun. Shuf-
+fleNet V2: Practical guidelines for efficient cnn architecture design.
+In ECCV, 2018.
+[26] Vincent Micheli, Eloi Alonso, and François Fleuret. Transformers are
+sample-efficient world models. In ICLR, 2023.
+[27] Anusha Nagabandi, Ignasi Clavera, Simin Liu, Ronald S. Fearing,
+Pieter Abbeel, Sergey Levine, and Chelsea Finn. Learning to adapt
+in dynamic, real-world environments through meta-reinforcement
+learning. In ICLR, 2019.
+[28] Xue Bin Peng, Marcin Andrychowicz, Wojciech Zaremba, and Pieter
+Abbeel. Sim-to-real transfer of robotic control with dynamics ran-
+domization. In ICRA, 2018.
+[29] Ethan Perez, Florian Strub, Harm de Vries, Vincent Dumoulin, and
+Aaron Courville. FiLM: Visual reasoning with a general conditioning
+layer. In AAAI, 2018.
+[30] Kate Rakelly, Aurick Zhou, Deirdre Quillen, Chelsea Finn, and Sergey
+Levine. Efficient off-policy meta-reinforcement learning via proba-
+bilistic context variables. In ICML, 2019.
+[31] Angel Romero, Ashwin Shenai, Ismail Geles, Elie Aljalbout, and Da-
+vide Scaramuzza. Dream to fly: Model-based reinforcement learning
+for vision-based drone flight. In ICRA, 2026.
+[32] Mark Sandler, Andrew Howard, Menglong Zhu, Andrey Zhmoginov,
+and Liang-Chieh Chen. MobileNetV2: Inverted residuals and linear
+bottlenecks. In CVPR, 2018.
+[33] John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and
+Oleg Klimov.
+Proximal policy optimization algorithms.
+arXiv
+preprint, 2017.
+[34] Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis,
+Quoc Le, Geoffrey Hinton, and Jeff Dean. Outrageously large neural
+networks: The sparsely-gated mixture-of-experts layer. In ICLR,
+2017.
+[35] Yang Song and Prafulla Dhariwal. Improved techniques for training
+consistency models. In ICLR, 2024.
+[36] Mingxing Tan and Quoc V. Le. EfficientNet: Rethinking model
+scaling for convolutional neural networks. In ICML, 2019.
+[37] Josh Tobin, Rachel Fong, Alex Ray, Jonas Schneider, Wojciech
+Zaremba, and Pieter Abbeel. Domain randomization for transfer-
+ring deep neural networks from simulation to the real world. In IROS,
+2017.
+[38] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion
+Jones, Aidan N. Gomez, Łukasz Kaiser, and Illia Polosukhin. Atten-
+tion is all you need. In NIPS, 2017.
+[39] Aderik Verraest, Stavrow Bahnam, Robin Ferede, Guido de Croon,
+and Christophe De Wagter. SkyDreamer: Interpretable end-to-end
+vision-based drone racing with model-based reinforcement learning.
+arXiv preprint, 2025.
+[40] Xin Wang, Fisher Yu, Zi-Yi Dou, Trevor Darrell, and Joseph E. Gon-
+zalez. SkipNet: Learning dynamic routing in convolutional networks.
+In ECCV, 2018.
+[41] Brandon Yang, Gabriel Bender, Quoc V. Le, and Jiquan Ngiam. Cond-
+Conv: Conditionally parameterized convolutions for efficient infer-
+ence. In NeurIPS, 2019.
+[42] Denis Yarats, Ilya Kostrikov, and Rob Fergus. Image augmentation is
+all you need: Regularizing deep reinforcement learning from pixels.
+In ICLR, 2021.
+[43] Weirui Ye, Shaohuai Liu, Thanard Kurutach, Pieter Abbeel, and Yang
+Gao. Mastering atari games with limited data. In NeurIPS, 2021.
+[44] Weipu Zhang, Gang Wang, Jian Sun, Yetian Yuan, and Gao Huang.
+STORM: Efficient stochastic transformer based world models for
+reinforcement learning. In NeurIPS, 2023.
+[45] Xiangyu Zhang, Xinyu Zhou, Mengxiao Lin, and Jian Sun. Shuf-
+fleNet: An extremely efficient convolutional neural network for mo-
+bile devices. In CVPR, 2018.
+11

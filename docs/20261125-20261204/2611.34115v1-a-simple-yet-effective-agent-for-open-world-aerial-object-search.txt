@@ -1,0 +1,2456 @@
+M3AIL
+A Simple Yet Effective Agent for Open-World Aerial
+Object Search
+Jitai Hao1,∗Liangxing Yang1,∗Zhenyang Li2 Fan Liu3 Qiang Huang1,† Jun Yu1,†
+1Harbin Institute of Technology (hit.edu.cn)
+2Hong Kong Polytechnic University (polyu.edu.hk)
+3Southeast University (seu.edu.cn)
+∗Equal contribution.
+†Corresponding authors.
+Belief Maps (AeroBelief)
+Octree Memory (OctMem-Agent)
+World Model (SearchWorld)
+①Select
+Frozen VLM Agent
+③Check & Halt
+Observe Again
+Possible 
+Collision!
+SimpleUAV
+UAV-ON  SR
+41.6% (+17.8%)
+How Far Can a Minimal, Training-Free VLM Agent Go
+Figure 1 Stronger aerial search with a minimal agent. Representative prior systems (top) use semantic belief maps,
+explicit spatial memory, or learned world models. SimpleUAV (bottom) uses a frozen VLM in a local depth-guided
+closed loop, requiring neither persistent spatial maps nor task-specific training, yet improves success rate (SR) by 17.8%
+over the strongest prior result.
+Abstract
+Open-world aerial object search methods often rely on persistent spatial maps, learned world models,
+or task-specific policy training. To examine how far a minimal, training-free design can go, we
+introduce SimpleUAV, an agent built around a frozen, off-the-shelf vision-language model (VLM).
+SimpleUAV separates current-view target assessment from history-conditioned action selection,
+combining fresh candidate evidence with lightweight search context. Local geometry converts visual
+selections into bounded straight-line movements, depth-based checks halt blocked segments, and
+measured execution feedback guides subsequent decisions. This closed loop sustains search without
+persistent spatial maps or task-specific training. SimpleUAV achieves 41.61% Success Rate (SR) on
+UAV-ON and 11.98% on AerialDojo-200K, compared with 23.80% and 3.20% for the strongest prior
+baselines, respectively. With limited benchmark-specific adaptation, the same core agent transfers to
+aerial Vision-and-Language Navigation (VLN) on TravelUAV, improving Full SR by at least 19.66%
+across all three splits under L1 assistance. These results establish a strong baseline for evaluating
+when additional architectural complexity benefits aerial search.
+Code: https://github.com/beilu-zhuma/SimpleUAV
+Correspondence: huangqiang@hit.edu.cn, yujun@hit.edu.cn
+1
+arXiv:2611.34115v1  [cs.CV]  25 Nov 2026
+
+
+1
+Introduction
+Aerial object-goal navigation requires an unmanned aerial
+vehicle (UAV) to locate and approach a target described in
+natural language in an unfamiliar outdoor environment [10,
+19, 46]. This capability supports applications such as search
+and rescue [45] and infrastructure inspection [40]. Given
+neither the target location nor detailed route instructions
+[59], the UAV must decide where to search, which obser-
+vations warrant further inspection, and when the available
+evidence supports stopping [18].
+These decisions are tightly coupled in large, partially ob-
+served outdoor environments. The target may remain out-
+side the UAV’s field of view for much of an episode, requir-
+ing contextual cues to guide exploration [23, 47]. Even if
+a candidate appears, distance, occlusion, and visually sim-
+ilar distractors can make its identity uncertain [50]. Mov-
+ing closer or changing altitude may reveal discriminative at-
+tributes, but also changes the visible scene and exposes the
+UAV to new obstacles [8]. Thus, effective search requires
+semantic judgments, search context, and three-dimensional
+motion to remain coordinated as observations evolve.
+Recent aerial search systems address these challenges with
+specialized spatial representations and predictive models.
+Three representative directions are shown in Figure 1:
+• Semantic Maps and Beliefs. Task-oriented semantic, at-
+traction, uncertainty, or value maps turn local observa-
+tions into sustained search guidance [8, 19, 51]. Aer-
+oBelief further separates contextual cues from target-
+specific evidence through dual-layer semantic-spatial be-
+lief maps [47].
+• Explicit Spatial Memory.
+Semantic voxel-ray mem-
+ory [23], sliding local maps with sparse global history
+[15], and adaptive octree memory with instruction-guided
+queries [59] organize fragmented observations across
+changing viewpoints.
+• Learned World Models. SearchWorld combines explicit
+spatial memory with learned dynamics to reason about
+action consequences and improve its exploration policy
+through imagined rollouts [18].
+These approaches introduce persistent representations, ded-
+icated memory-processing modules, or task-specific model
+and policy training. At the same time, pretrained vision-
+language models (VLMs) offer broad semantic knowledge
+and open-vocabulary visual understanding [2, 36]. These
+capabilities provide a basis for interpreting target descrip-
+tions, identifying promising search regions, and assessing
+visible candidates without navigation-specific fine-tuning.
+They motivate a systematic evaluation of how effectively
+a frozen VLM can support aerial search when paired with
+lightweight search context and local geometric execution.
+This leads us to ask:
+How far can a minimal, training-free VLM-based
+agent go in open-world aerial search?
+We investigate this question with SimpleUAV, a closed-
+loop agent built around a frozen, off-the-shelf VLM. The
+VLM first assesses candidate targets from current multi-
+view observations alone, then selects actions using local-
+ized candidates, recent interactions, and a bounded text sum-
+mary. This separates current visual assessment from the
+context needed to maintain search continuity.
+Local ge-
+ometry converts visual selections into bounded straight-line
+movements, while depth-based obstacle checks halt blocked
+segments. Measured execution outcomes inform the next
+observation and decision cycle, connecting semantic reason-
+ing to actual motion without persistent spatial maps or task-
+specific policy training.
+Without task-specific fine-tuning, SimpleUAV improves
+success rate (SR) over the strongest compared baselines by
+17.81% on UAV-ON [46] and 8.78% on AerialDojo-200K
+[10]. On the aerial VLN benchmark TravelUAV [44], it im-
+proves Full SR by at least 19.66% across all three eval-
+uation splits under L1 assistance.
+Even with a compact
+4B VLM, SimpleUAV exceeds the strongest prior UAV-ON
+baseline by 14.13% in SR.
+Our main contributions are summarized below.
+• We show that a minimal, training-free agent built around
+a frozen VLM can substantially outperform specialized
+systems in open-world aerial search without persistent
+spatial maps or task-specific policy training.
+• We propose SimpleUAV, separating current-view target
+assessment from history-conditioned action selection and
+closing the loop through local geometric execution feed-
+back to sustain search, while requiring fresh visual and
+geometric evidence for approach and stopping.
+• We demonstrate generalization across environments and
+navigation tasks, transferring SimpleUAV from UAV-
+ON to AerialDojo-200K and TravelUAV with limited
+benchmark-specific adaptation and no additional training,
+achieving the highest SR among compared methods.
+2
+Related Work
+Aerial Object-Goal Navigation. Indoor ObjectNav has
+expanded from category-conditioned exploration [5, 37]
+to zero-shot open-vocabulary search [12], distinguishing
+2
+
+
+unseen-object search from navigation to visible candi-
+dates [9].
+Aerial benchmarks specify instance-level lan-
+guage or image goals [10, 19, 46]. Exploration uses fron-
+tiers [49] or viewpoint planning based on target visibility
+and search history (Star-Searcher [32]). AOA [46] prompts
+movement selection from onboard observations and recent
+poses. Aerial systems aggregate cross-view evidence using
+geometric memory (octrees, voxel grids, and sliding local
+maps) [15, 23, 59] or semantic maps that prioritize regions
+and retain target evidence [8, 19, 47, 51]. AeroBelief [47]
+separates contextual cues from target beliefs, while SkyA-
+gent [50] revises hypotheses under conflicting observations.
+Predictive methods estimate unseen semantics, action out-
+comes, or future aerial views [33, 54, 56], with SearchWorld
+[18] learning its exploration policy from imagined trajec-
+tories.
+SimpleUAV sustains search with a frozen VLM,
+local depth geometry, recent observations, execution feed-
+back, and a bounded text summary, without persistent spa-
+tial maps, learned world models, or policy training.
+VLM-based Vision-and-Language Navigation (VLN).
+VLN maps route instructions to sequential actions, from in-
+door viewpoint graphs (Room-to-Room [1]) to continuous
+control (VLN-CE [25]). Advances include richer instruc-
+tion supervision and longer observation histories [7, 11, 26],
+prompting with textual history, topological maps, or spe-
+cialized experts [6, 31, 58], and trained action prediction
+from pretrained multimodal representations [52, 57]. Aerial
+VLN supports simulated and real 3D flight [27, 29, 44]
+through spatial representations linking landmarks to mo-
+tion [13, 21, 48, 55], learned multimodal policies [3, 14, 53],
+or observation histories and predicted views or spatial maps
+[20, 30, 41, 42]. SkyVLN [28] couples language planning
+with nonlinear model predictive control. SimpleUAV ad-
+dresses open-world object search by assessing candidates
+solely from current views and selecting actions using re-
+cent search context. Approaching requires a visible, depth-
+localized candidate, while stopping further requires a con-
+firmed match within stopping range.
+Language-Guided Embodied Agents. Language-guided
+agents ground semantic decisions in executable actions
+and revise plans through feedback.
+SayCan [17] as-
+sesses skill feasibility through learned affordances, while
+LM-Nav [38] uses a pretrained policy to navigate between
+visually grounded landmarks.
+Reflexion [39] uses tex-
+tual feedback across attempts, while Inner Monologue [16]
+feeds execution outcomes and scene observations to the
+planner within tasks. Object-search agents update search
+state through language-model reasoning, refine localization
+through new viewpoints, or replan when observations con-
+tradict semantic-map predictions [4, 24, 35]. PSC-AVDN
+[34] shares spatial memory between separate aerial explo-
+ration and confirmation stages. SimpleUAV guides VLM
+search after incomplete or blocked movements using mea-
+sured displacement and segment termination status from
+bounded straight-line motion with local depth checks.
+3
+Method
+Aerial search requires the UAV to assess visible candidates,
+retain useful search context, and respond to obstacles during
+motion. To coordinate these requirements, the SimpleUAV
+agent couples a frozen VLM with local depth geometry
+in a recurrent Select-Fly Straight-Check and Halt loop, as
+shown in Figure 2.
+3.1
+Problem Formulation
+Given a language goal 𝑔describing a target object, the UAV
+starts at position 𝒙0 and must explore, approach the target,
+and stop within a decision budget. At decision step 𝑡, it
+receives its position 𝒙𝑡and four RGB-D views with camera
+poses, giving the observation 𝒪𝑡:
+𝒪𝑡=  𝒙𝑡, {(𝐼𝑣
+𝑡, 𝐷𝑣
+𝑡, 𝑻𝑣
+𝑤𝑐,𝑡)}𝑣∈𝒱
+
+.
+(1)
+Here, the position 𝒙𝑡lies in ℝ3, and 𝒱indexes the front,
+left, right, and downward cameras. For view 𝑣, 𝐼𝑣
+𝑡
+and 𝐷𝑣
+𝑡are the RGB and depth images, and 𝑻𝑣
+𝑤𝑐,𝑡is the
+homogeneous camera-to-world transform.
+The VLM receives RGB images and textual context, while
+the program uses depth and calibration to locate candidates
+and check motion. Success requires a collision-free episode
+ending with an accepted stop within the target’s evaluation
+radius. The ground-truth target position is used only for
+evaluation. The high-level action 𝑎𝑡has a type in:
+𝒜= {Exploreℎ, Explore𝑣, Approach, Stop}.
+(2)
+Each action specifies a view and image region. Vertical
+exploration additionally specifies ascent or descent, while
+Approach and Stop reference a candidate identifier in the
+current candidate catalog. Executing each movement action
+traces a single step-bounded straight-line segment via the
+controller’s low-level velocity commands.
+3.2
+Select
+At each decision step 𝑡, the UAV selects an intended region
+to inspect or approach, without maintaining persistent spa-
+tial maps. Rather than training a separate object detector or
+conflating target verification with search planning, we use
+two sequential queries to the same frozen VLM 𝐹𝜃: the
+first performs stateless candidate assessment from the cur-
+rent views, and the second selects an action using the local-
+3
+
+
+①Select
+Frozen VLM Agent
+③Check & Halt
+Observe Again
+Possible 
+Collision!
+Input
+①Select
+②Fly Straight
+③Check & Halt
+“Find the red car.”
+RGB
+Depth
+Front
+Left
+Right
+Down
+• Local Waypoint Formation
+Exploreₕ
+Exploreᵥ
+Approach
+• Straight-Line Flight
+xₜ
+wₜ
+Fly with Safe Step Limit
+• Collision Check
+Clear
+Halt segment
+Execution Feedback and Observe Again
+•  Candidate Assessment
+VLM
+Target Boxes Bₜ
+•  Candidate Localization
+Target + Depth
+Project
+ID   3D   dist.
+Catalog Cₜ
+•  Context-Conditioned Action Selection
+Cₜ
+History + Catalog
+VLM
+Action aₜ
+SimpleUAV
+Observation
+Figure 2 Architecture of SimpleUAV. Given a language goal and four RGB-D views (front, left, right, and downward), SimpleUAV
+executes three stages without persistent maps or task-specific training. (1) Select (Section 3.2): A frozen VLM detects candidate boxes
+(ℬ𝑡) from current RGB views. Depth and camera calibration provide 3D candidate locations to construct (𝒞𝑡), and a second VLM query
+selects an action (𝑎𝑡) using this catalog and lightweight interaction history. (2) Fly Straight (Section 3.3): The selected region or candidate
+determines a 3D waypoint (𝑤𝑡) for exploration (Exploreℎ, Explore𝑣) or Approach, and the UAV moves from 𝒙𝑡along a bounded straight-
+line segment. (3) Check & Halt (Section 3.4): Throughout motion, local depth checks test upcoming segments using a 3D safety capsule
+and halt the current segment when an obstacle is detected. Execution feedback guides the next observation and decision cycle.
+ized candidates and recent search history.
+Candidate Assessment. Let ℐ𝑡= {𝐼𝑣
+𝑡}𝑣∈𝒱denote the
+current RGB views. Under the target assessment prompt
+𝜋check, the VLM produces:
+ℬ𝑡= 𝐹𝜃(𝑔, ℐ𝑡; 𝜋check).
+(3)
+This query excludes historical images, search memory, and
+previous decisions to keep current candidate assessment
+separate from earlier search hypotheses. Each entry records
+the candidate’s view, bounding box, visible attributes, and
+match label. A possible candidate needs further inspection,
+while a confirmed candidate has visible attributes judged by
+the VLM to match 𝑔. The list may be empty. Candidate
+identifiers are assigned anew at each step, with no program-
+matic identity tracking across decisions.
+Candidate Localization. Image regions identify potential
+targets, but approach and stopping decisions also require ge-
+ometric estimates of their locations and distances. We there-
+fore localize each candidate in ℬ𝑡using onboard depth and
+camera calibration, using the resulting geometry locally.
+For candidate 𝑖in view 𝑣𝑖, we select a pixel 𝒖𝑡,𝑖corre-
+sponding to the 25th percentile of valid radial depth samples
+within its bounding box in 𝐷𝑣𝑖
+𝑡, and denote its depth by 𝑑𝑡,𝑖.
+Scaling the calibrated unit camera ray ˆ𝒓𝑣𝑖(𝒖𝑡,𝑖) by 𝑑𝑡,𝑖and
+applying the camera pose gives:
+ ˆ𝒑𝑤
+𝑡,𝑖
+1
+
+= 𝑻𝑣𝑖
+𝑤𝑐,𝑡
+
+𝑑𝑡,𝑖ˆ𝒓𝑣𝑖(𝒖𝑡,𝑖)
+1
+
+,
+ˆ𝑑𝑡,𝑖= ∥ˆ𝒑𝑤
+𝑡,𝑖−𝒙𝑡∥2.
+(4)
+Here, ˆ𝒑𝑤
+𝑡,𝑖is the estimated 3D surface point in world coor-
+dinates, and ˆ𝑑𝑡,𝑖is its distance from the UAV. Candidates
+without valid depth remain available to the action prompt as
+visual cues for exploration but are ineligible for Approach
+or Stop. The resulting catalog 𝒞𝑡records localization va-
+lidity and estimated distance for action selection.
+Context-Conditioned Action Selection. Selecting the
+next action requires both current candidates and a compact
+record of prior search progress. Thus, the agent constructs
+4
+
+
+the navigation context:
+𝒦𝑡= (𝒙𝑡, 𝒞𝑡, ℋ𝑡, 𝑚𝑡−1, 𝑓𝑡−1),
+(5)
+where 𝒞𝑡is the catalog of currently detected candidates; ℋ𝑡
+contains recent selected-view images and their executed ac-
+tions; and 𝑓𝑡−1 provides the latest execution outcome. The
+bounded text summary 𝑚𝑡−1 maintains search continuity
+by tracking inspected regions, unresolved hypotheses, and
+failed directions.
+Under the navigation prompt 𝜋nav, the VLM selects the
+high-level action 𝑎𝑡and updates the summary to 𝑚𝑡:
+(𝑎𝑡, 𝑚𝑡) = 𝐹𝜃(𝑔, ℐ𝑡, 𝒦𝑡; 𝜋nav).
+(6)
+For exploration actions (Exploreℎor Explore𝑣), the
+VLM designates an uninspected direction or image region.
+For Approach and Stop, the output must reference a
+currently visible candidate in 𝒞𝑡.
+Both possible and
+confirmed candidates are eligible for Approach, while
+Stop additionally requires a confirmed candidate within
+the policy’s stopping distance. A programmatic validator
+checks the returned decision against these constraints be-
+fore execution. When no candidate is available, the agent
+continues exploring.
+3.3
+Fly Straight
+Local Waypoint Formation. To translate visual selec-
+tions into executable motion while bounding travel per deci-
+sion, we convert each validated movement action into a 3D
+waypoint 𝒘𝑡:
+• For Exploreℎ, 𝒘𝑡lies one step away at the current alti-
+tude, along the horizontal projection of the calibrated ray
+through the selected region’s center.
+• For Explore𝑣, 𝒘𝑡lies directly above or below the UAV,
+enabling ascent or descent without horizontal translation.
+• For Approach, 𝒘𝑡lies along the ray from the UAV to-
+ward the estimated surface point ˆ𝒑𝑤
+𝑡,𝑖in Equation 4, with
+travel constrained by the step limit and standoff distance.
+An accepted Stop terminates the episode at the current po-
+sition, requiring a currently visible candidate confirmed by
+the VLM to match the goal and valid depth localization
+within the policy’s stopping distance.
+Straight-Line Flight. Each movement follows a bounded
+straight-line segment from 𝒙𝑡toward 𝒘𝑡, with initial head-
+ing alignment for motion containing a horizontal compo-
+nent. Before each short velocity command, the controller
+recomputes the direction to 𝒘𝑡from its measured position
+and checks the upcoming segment using local depth (Sec-
+tion 3.4), halting blocked motion independently of VLM in-
+ference. Execution continues until the waypoint is reached
+or a local check interrupts the segment. The measured end-
+point, displacement, and termination status inform the next
+search decision.
+3.4
+Check and Halt
+The path toward a selected waypoint may contain obstacles
+that require interrupting the motion. We therefore run local
+depth checks throughout execution, allowing the controller
+to halt without waiting for another VLM query.
+Collision Check. Before each low-level movement com-
+mand, the controller back-projects current depth measure-
+ments into 3D using camera calibration. A 3D capsule rep-
+resents the swept volume of the upcoming segment, with
+the planned segment as its axis and a radius equal to the
+UAV collision radius plus a safety margin. If an observed
+obstacle point lies inside the capsule, the controller immedi-
+ately blocks the command and halts the UAV at its current
+position. This halt ends the current segment without issuing
+the task-level Stop action, allowing search to continue at
+the next decision step.
+Execution Feedback and Closed-Loop State. Motion
+may end before the intended waypoint, so subsequent de-
+cisions must account for measured progress. We formalize
+action execution as:
+(𝒙end
+𝑡
+, 𝑓𝑡) = Exec(𝑎𝑡, 𝒪𝑡; 𝒟exec
+𝑡
+),
+(7)
+where 𝒟exec
+𝑡
+contains depth measurements acquired during
+motion. The feedback 𝑓𝑡records the measured endpoint
+𝒙end
+𝑡
+, net displacement ∥𝒙end
+𝑡
+−𝒙𝑡∥2, and termination sta-
+tus, such as completed, halted by obstacle, or command re-
+jected. These quantities allow subsequent planning to ac-
+count for partial execution when motion ends before the in-
+tended waypoint. The program logs this feedback in history
+and passes it directly to the next decision, enabling the VLM
+to assess actual progress, reorient, or select another visual
+region after blocked motion.
+4
+Experiments
+4.1
+Experimental Setup
+Datasets. We evaluate SimpleUAV on two aerial object-
+search benchmarks and one aerial VLN benchmark. UAV-
+ON [46] covers diverse outdoor environments for open-
+world search, with targets described by category, size, and
+appearance. We use AerialDojo-200K [10]’s semantic goal
+setting across 42 diverse scenes, with a 3 m success radius
+versus UAV-ON’s 20 m. TravelUAV [44] tests instruction-
+guided continuous aerial navigation under L1 assistance.
+5
+
+
+Table 1 Performance comparison on the UAV-ON benchmark across different target object sizes. ♦OctMem-Agent was fine-tuned
+on UAV-ON from pretrained OpenVLA [22] weights. ♣We reproduced these results. Bold and underlined indicate the best and second-best
+results, respectively.
+Small
+Medium
+Large
+Total
+Method
+Model / Backbone
+SR↑
+OSR↑
+SPL↑
+SR↑
+OSR↑
+SPL↑
+SR↑
+OSR↑
+SPL↑
+SR↑
+OSR↑
+SPL↑
+Random
+–
+4.14
+7.80
+2.80
+3.33
+8.10
+3.05
+2.48
+8.07
+1.62
+3.70
+8.00
+2.66
+CLIP-H
+CLIP ViT-B/16
+2.86
+8.43
+1.51
+10.95
+16.67
+7.17
+13.04
+19.25
+10.53
+6.20
+11.90
+4.15
+AOA-F
+GPT-4o mini
+4.45
+16.38
+1.61
+10.48
+17.62
+6.36
+14.29
+21.74
+10.66
+7.30
+17.50
+4.06
+AerialVLN
+–
+4.13
+19.87
+4.01
+4.76
+17.62
+4.90
+1.86
+19.25
+1.86
+3.90
+19.30
+3.72
+NaVid
+Vicuna-7B
+10.02
+29.55
+4.41
+11.43
+26.44
+5.95
+17.39
+30.73
+15.03
+11.50
+29.10
+6.44
+OpenFly
+OpenVLA-7B
+12.40
+26.23
+6.35
+10.00
+20.48
+4.19
+13.04
+31.65
+7.56
+12.00
+25.90
+6.09
+AerialDojo♣
+Qwen3-VL-8B
+6.47
+8.04
+6.47
+4.32
+6.79
+4.32
+8.26
+10.74
+8.26
+6.29
+8.21
+6.29
+APEX
+–
+–
+–
+–
+–
+–
+–
+–
+–
+–
+13.33
+20.00
+10.14
+OctMem-Agent♣
+LLaMA-2-7B♦
+18.89
+24.89
+16.68
+21.60
+25.93
+19.23
+23.97
+28.93
+22.72
+20.33
+25.78
+18.24
+AeroBelief
+Qwen3-VL-8B
+20.67
+39.11
+9.11
+25.31
+32.72
+12.03
+20.16
+26.05
+14.40
+21.61
+35.57
+10.62
+SearchWorld
+–
+21.62
+35.29
+7.23
+21.80
+34.64
+8.35
+35.02
+37.59
+10.76
+23.80
+35.52
+8.03
+Qwen3-VL-8B
+32.22
+45.78
+16.59
+48.15
+53.70
+35.08
+50.41
+53.72
+41.05
+38.74
+48.84
+24.71
+Qwen3.5-4B
+28.89
+51.56
+16.12
+54.94
+59.88
+38.31
+48.76
+54.55
+39.00
+37.93
+53.89
+24.80
+SimpleUAV (Ours)
+Qwen3.6-35B-A3B
+34.00
+52.44
+20.93
+54.32
+59.26
+43.81
+52.89
+61.16
+41.00
+41.61
+55.39
+29.30
+Evaluation Metrics. On UAV-ON and AerialDojo-200K,
+we report Success Rate (SR), Oracle Success Rate (OSR),
+and Success-weighted Path Length (SPL). On TravelUAV,
+we report SR for the Easy, Hard, and Full settings. We ad-
+ditionally report Collision Rate (CR) in the UAV-ON com-
+ponent ablations. SR, OSR, SPL, and CR are percentages.
+Appendix A provides metric definitions.
+Baselines. On UAV-ON, we compare with zero-shot base-
+lines [46], aerial VLN methods [14, 29, 52], and spe-
+cialized aerial search systems.
+These include OctMem-
+Agent [59] with adaptive octree memory, APEX [51] with
+semantic maps and a learned action policy, AeroBelief [47]
+with dual-layer semantic-spatial belief maps, and Search-
+World [18] with a learned world model and imagined
+rollouts.
+On AerialDojo-200K, we include benchmark-
+reported open- and closed-source VLM results and repro-
+duce AerialDojo’s reference framework [10] with Qwen3-
+VL-4B and Qwen3-VL-8B. We also run the 8B frame-
+work on UAV-ON and OctMem-Agent on AerialDojo-200K
+for cross-benchmark comparisons, with Qwen3-VL-8B en-
+abling same-backbone comparisons with SimpleUAV and
+AeroBelief on UAV-ON. On TravelUAV, we compare with
+NavFoM [53], TravelUAV [44], and AirForesight [30].
+Implementation Details. We run frozen VLMs with
+vLLM on NVIDIA RTX PRO 6000 GPUs without task-
+specific training (settings and model IDs in Appendix B).
+On AerialDojo-200K, SimpleUAV and all our reproduced
+baselines share MoGe2-estimated depth (Appendix D).
+4.2
+Main Results
+Performance Across Object-Search Benchmarks. As
+shown in Table 1, all three SimpleUAV variants exceed the
+strongest baseline SR across small, medium, and large tar-
+gets and overall on UAV-ON. The best variant in each size
+category improves SR by 12.38%, 29.63%, and 17.87%,
+respectively. Even the compact 4B variant achieves 37.93%
+overall SR, surpassing the strongest prior baseline by
+14.13%. On AerialDojo-200K, which covers more diverse
+environments and employs a stricter 3 m success radius than
+UAV-ON’s 20 m, our default configuration improves SR,
+OSR, and SPL over the best previously reported results by
+8.78%, 9.38%, and 4.18%, respectively (Table 2). These
+results confirm that strong aerial search is achievable with a
+small frozen VLM.
+SPL reaches 29.30% versus 18.24% on UAV-ON and 7.01%
+versus 2.83% on AerialDojo-200K. With only 40 decisions,
+SimpleUAV still achieves 32.88% SR and 26.95% SPL on
+UAV-ON (Section 4.4), exceeding every baseline score in
+Table 1 for both metrics. Together, these results demon-
+strate strong performance across target sizes and success cri-
+teria, combining higher search success and path efficiency
+with a clear advantage under a tight decision budget.
+Cross-Benchmark Agent Comparisons. Across UAV-
+ON and AerialDojo-200K, AerialDojo’s Qwen3-VL-8B
+reference framework achieves 6.29% and 0.75% SR, re-
+spectively.
+With the identical backbone, SimpleUAV
+reaches 38.74% and 9.65%, delivering SR gains of 32.45%
+6
+
+
+Table 2
+Performance comparison on the AerialDojo-200K
+Base benchmark under the 3 m success criterion. ♦OctMem-
+Agent was fine-tuned on UAV-ON from pretrained OpenVLA [22]
+weights. ♣We reproduced these results. Bold and underlined indi-
+cate the best and second-best results, respectively.
+Method
+Backbone
+SR↑
+OSR↑
+SPL↑
+AerialDojo
+Qwen3-VL-4B
+0.71
+1.50
+0.51
+InternVL3.5-8B
+0.16
+3.41
+0.11
+Ministral-3-8B
+0.17
+1.28
+0.09
+Phi-4-Multimodal
+0.13
+0.60
+0.09
+MiniCPM-V-4.6
+0.19
+1.35
+0.15
+GPT-5.6-Sol
+2.81
+3.06
+2.20
+Grok-4.5
+0.25
+0.49
+0.25
+Gemini-3.8-Flash
+2.40
+3.68
+2.37
+Claude-Opus-5
+3.20
+7.84
+2.83
+Qwen3-VL-8B
+0.75
+0.99
+0.73
+AerialDojo♣
+Qwen3-VL-4B
+0.67
+0.99
+0.65
+OctMem-Agent♣
+LLaMA-2-7B♦
+0.40
+1.25
+0.39
+Qwen3-VL-8B
+9.65
+13.88
+4.99
+SimpleUAV (Ours)
+Qwen3.6-35B-A3B
+11.98
+17.22
+7.01
+and 8.90%.
+OctMem-Agent, fine-tuned on UAV-ON,
+drops sharply from 20.33% SR on UAV-ON to 0.40% on
+AerialDojo-200K. These large same-backbone gains estab-
+lish that SimpleUAV’s advantage comes from its closed-
+loop agent design, which couples VLM reasoning with local
+waypoint execution and execution feedback. The advantage
+persists across different environments and the 20 m versus
+3 m success criteria, demonstrating strong cross-benchmark
+generalization of the same core agent without task-specific
+training or structural redesign.
+4.3
+Transfer to Aerial VLN
+Following standard benchmark evaluation protocols, we
+evaluate transfer from object-goal search to aerial VLN on
+TravelUAV under L1 assistance, without additional training
+or fine-tuning. Table 3 shows that SimpleUAV consistently
+exceeds AirForesight [30] in Full SR by 21.10%, 19.66%,
+and 21.18% on the Seen, Unseen Maps (UM), and Unseen
+Objects (UO) splits, respectively. It also achieves higher
+Easy and Hard SR across all splits, supporting transfer to
+instruction-guided aerial navigation.
+4.4
+Ablation Study
+Effect of VLM Backbones. Figure 3 compares backbone
+performance under 40- and 150-decision budgets.
+The
+gap between compact 4B models and larger backbones nar-
+rows at 150 decisions, where both 4B variants exceed the
+strongest prior system by over 11% in SR. Additional de-
+Table 3 Success rate (%) on TravelUAV under L1 assistance.
+Split
+Method
+Easy SR↑
+Hard SR↑
+Full SR↑
+NavFoM
+32.91
+23.58
+29.17
+TravelUAV
+32.40
+28.03
+30.47
+AirForesight
+38.83
+32.13
+35.83
+Seen
+SimpleUAV (Ours)
+60.52
+52.49
+56.93
+NavFoM
+6.77
+5.36
+6.30
+TravelUAV
+11.23
+8.06
+9.92
+AirForesight
+15.86
+10.58
+13.67
+Unseen Maps
+SimpleUAV (Ours)
+38.50
+26.01
+33.33
+NavFoM
+32.54
+28.03
+29.83
+TravelUAV
+42.11
+39.09
+40.10
+AirForesight
+48.80
+42.14
+44.36
+Unseen Objects
+SimpleUAV (Ours)
+75.73
+60.48
+65.54
+4
+8
+16
+27
+35
+Total parameters (B)
+20
+25
+30
+35
+40
+45
+SR (%)
+40 decisions
+150 decisions
+Qwen3-VL-4B
+Qwen3-VL-8B
+Qwen3.5-4B
+Qwen3.5-9B
+Qwen3.8-27B
+Qwen3.6-35B-A3B
+Figure 3 Final SR versus total backbone parameters on UAV-
+ON with 40/150 decisions. Marker shape identifies the backbone,
+and marker area is proportional to total parameters. Filled markers
+and connecting lines trace each budget’s Pareto frontier.
+cisions may give compact models more opportunity to re-
+cover from suboptimal actions. Parameter count alone does
+not determine performance, as Qwen3.5-9B outperforms
+the three-times-larger Qwen3.8-27B under 40 decisions. At
+150 decisions, the evaluated 8B and 9B dense models at-
+tain the same SR, while Qwen3.6-35B-A3B achieves the
+highest SR of 41.61% with 3B active parameters per token,
+motivating its use as our default backbone.
+Effect of Interaction History. Figure 4 depicts that under
+a 40-decision budget, the 0-round variant achieves 29.88%
+SR, only 3% below the best setting. Two rounds maximize
+OSR at 50.96%, compared with 47.61% at zero rounds,
+while four rounds maximize SR and SPL at 32.88% and
+26.95%. Extending history to eight rounds reduces all three
+metrics relative to four rounds, yielding 31.38% SR, 49.11%
+OSR, and 26.30% SPL. These results favor compact recent
+context for action selection. Longer histories may introduce
+outdated observations while increasing input length, so we
+7
+
+
+50
+55
+47.61
+50.96
+50.00
+49.11
+SR
+OSR
+SPL
+0
+2
+4
+8
+History rounds
+25
+30
+35
+29.88
+31.69
+32.88
+31.38
+25.79
+26.21
+26.95
+26.30
+Performance (%)
+Figure 4 Effect of interaction history length on UAV-ON us-
+ing Qwen3.6-35B-A3B under a 40-decision budget. The Y-axis
+break omits 37–46%.
+0
+20
+40
+60
+80
+100
+Episode share (%)
+SimpleUAV
+w/o Separate
+VLM queries
+w/o Motion
+safety check
+w/o Waypoint
+motion
+w/o All
+32.88
+30.70
+26.74
+17.28
+6.82
+10.23
+9.82
+61.12
+9.88
+51.16
+SR ↑
+CR ↓
+Figure 5 Component ablations on UAV-ON using Qwen3.6-
+35B-A3B under a 40-decision budget.
+Blank gaps denote
+episodes with neither success nor collision.
+retain four rounds by default.
+Effect of Separate VLM Queries. Merging target assess-
+ment and action selection into one call reduces SR from
+32.88% to 30.70% (w/o Separate VLM Queries, Figure 5).
+This 2.18% gap demonstrates the benefit of dedicated
+current-view verification: target judgments rely on fresh
+observations, while history-conditioned planning maintains
+search continuity.
+Effect of Motion Safety Checking. As displayed in Fig-
+ure 5, removing reactive depth checks during straight-line
+execution reduces SR from 32.88% to 26.74% and increases
+CR from 10.23% to 61.12% under a 40-decision budget.
+These results support checking geometry throughout execu-
+tion. The capsule test evaluates the upcoming swept volume
+before each command, allowing the controller to reject de-
+tected unsafe movements and return obstacle-induced termi-
+nation status to the next VLM decision.
+Effect of Waypoint Motion. Under the same 40-decision
+budget, replacing image-region-conditioned 3D waypoints
+with eight fixed action primitives while retaining bounding
+boxes and interaction history reduces SR from 32.88% to
+17.28% (Figure 5).
+Fixed translation and rotation incre-
+0
+10
+20
+30
+Duration (min)
+0.00
+0.05
+0.10
+0.15
+Density
+Successful
+Failed
+Simulation
+execution
+Model
+decision
+0
+2
+4
+6
+Time per episode (min)
+6.01
+1.53
+(a) Episode duration
+(b) Mean runtime
+Figure 6 Runtime profile. (a) Duration densities for successful
+and failed episodes. (b) Mean runtime components per episode
+over all outcomes. Simulation and execution time is total elapsed
+time minus recorded model inference and grounding time.
+ments restrict how movement direction and distance can
+adapt to selected regions and local geometry. This result
+supports grounding visual selections in 3D waypoints for
+exploration and target approach.
+A Minimal Fixed-Action Baseline. The w/o All baseline
+receives only current RGB observations and the target de-
+scription, directly selecting among eight fixed action primi-
+tives without depth, interaction history, or collision checks
+(Figure 5).
+It achieves 6.82% SR under the same 40-
+decision budget. The 26.06% SR gap quantifies the com-
+bined benefit of SimpleUAV’s geometric grounding, motion
+checks, and search context over this minimal baseline. To-
+gether with the preceding ablations, this comparison sup-
+ports integrating these components into the search loop.
+Efficiency Analysis. Figure 6(a) shows the episode-
+duration distributions for successful and failed searches.
+Model inference and grounding average 1.53 min per
+episode, accounting for 20.3% of total elapsed time. Sim-
+ulation and other execution overhead average 6.01 min per
+episode and account for the remaining 79.7% (Figure 6(b)).
+The runtime is therefore dominated by simulation and exe-
+cution, with model decision-making taking a smaller share.
+Why Does SimpleUAV Work? The experimental results
+support coordinating semantic decisions, bounded search
+context, and local geometric execution. With Qwen3-VL-
+8B, SimpleUAV exceeds AeroBelief on UAV-ON (38.74%
+versus 21.61% SR) and AerialDojo’s reference framework
+on both object-search benchmarks.
+These comparisons
+show that navigation design materially affects performance
+with a fixed backbone. In SimpleUAV, the VLM assesses
+current candidates and selects actions using recent context,
+while local geometry handles candidate localization, way-
+point formation, bounded motion, and capsule collision
+checks. Measured execution feedback connects successive
+decisions. The waypoint and safety ablations support the
+geometric execution components, while the history study
+8
+
+
+Target Description: Limousine — A long, cream-colored luxury vehicle with an
+extended body, multiple windows, classic styling, and prominent chrome trim.
+UAV trajectory
+Decision points
+Start
+Stop
+GT target
+Step 1 · Front
+No limousine in
+view. Follow the
+waterfront road.
+Step 8 · Right
+White car.
+Move closer.
+Step 17 · Down
+Long white vehicle.
+Check color and trim.
+Step 28 · Down
+Cream color and
+length match.
+Target confirmed.
+Figure 7 SimpleUAV searching for a limousine. The trajectory
+and selected views illustrate exploration, candidate inspection, and
+confirmation. The accompanying textual reports document the ob-
+served attributes, inspection criteria, and action choices through-
+out the episode.
+favors compact context. Strong results with multiple frozen
+backbones, including 4B models, further show that the de-
+sign is effective across the evaluated model choices.
+4.5
+Case Study
+Figure 7 illustrates a limousine-search episode starting
+62.88 m from the target. With no target initially visible,
+the agent follows the waterfront road (Step 1). A white
+vehicle appears in the right view at Step 8, prompting an
+approach for closer inspection. At Step 17, the downward
+view reveals its elongated body, motivating further exami-
+nation of color and trim. At Step 28, the current view sup-
+ports a confirmed match, and the UAV stops 5.18 m from
+the ground-truth target. This sequence illustrates how suc-
+cessive approaches provide new views for target assessment
+before stopping. Search context guides subsequent actions,
+while candidate identity is reassessed from current observa-
+tions at each decision.
+5
+Conclusions
+We introduce SimpleUAV, demonstrating that a minimal
+agent can outperform specialized aerial navigation sys-
+tems without task-specific training. SimpleUAV separates
+current-view target assessment from history-conditioned ac-
+tion selection and connects bounded waypoint motion, local
+depth checks, and measured execution feedback in a closed
+loop. It achieves the highest success rates among compared
+methods across two object-search benchmarks and aerial
+VLN, with limited benchmark-specific adaptation. These
+results support a practical design principle: combine seman-
+tic reasoning and compact search context with local geo-
+metric execution, without requiring persistent spatial maps
+or learned world models. Extending this design to broader
+embodied search and incorporating lightweight memory for
+global coverage are promising directions. SimpleUAV es-
+tablishes a strong empirical baseline for determining when
+additional memory, predictive modeling, or policy training
+delivers measurable benefits.
+LLM Usage Statement
+OpenAI ChatGPT and Codex assisted with literature inves-
+tigation, manuscript drafting, and experimental code. The
+authors are responsible for all claims and results.
+References
+[1] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark
+Johnson, Niko Sünderhauf, Ian Reid, Stephen Gould, and
+Anton van den Hengel. Vision-and-language navigation: In-
+terpreting visually-grounded navigation instructions in real
+environments. In CVPR, pages 3674–3683, 2018.
+[2] Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui
+Chen, Zesen Cheng, Lianghao Deng, Wei Ding, Chang Gao,
+Chunjiang Ge, et al.
+Qwen3-VL technical report.
+arXiv
+preprint arXiv:2511.21631, 2025.
+[3] Hengxing Cai, Jinhan Dong, Jingjun Tan, Jingcheng Deng,
+Sihang Li, Zhifeng Gao, Haidong Wang, Zicheng Su,
+Agachai Sumalee, and Renxin Zhong. FlightGPT: Towards
+generalizable and interpretable UAV vision-and-language
+navigation with vision-language models. In EMNLP, pages
+6659–6676, 2025.
+[4] Yihan Cao, Jiazhao Zhang, Zhinan Yu, Shuzhen Liu, Zheng
+Qin, Qin Zou, Bo Du, and Kai Xu.
+CogNav: Cognitive
+process modeling for object goal navigation with LLMs. In
+ICCV, pages 9550–9560, 2025.
+[5] Devendra Singh Chaplot, Dhiraj Prakashchand Gandhi, Ab-
+hinav Gupta, and Ruslan Salakhutdinov. Object goal naviga-
+tion using goal-oriented semantic exploration. In NeurIPS,
+pages 4247–4258, 2020.
+[6] Jiaqi Chen, Bingqian Lin, Ran Xu, Zhenhua Chai, Xiaodan
+Liang, and Kwan-Yee Wong. MapGPT: Map-guided prompt-
+ing with adaptive path planning for vision-and-language nav-
+igation. In ACL, pages 9796–9810, 2024.
+[7] Shizhe Chen, Pierre-Louis Guhur, Cordelia Schmid, and
+Ivan Laptev.
+History aware multimodal transformer for
+vision-and-language navigation. In NeurIPS, 2021.
+[8] Xuecheng Chen, Zongzhuo Liu, Jianfa Ma, Bang Du,
+Tiantian Zhang, Xueqian Wang, and Boyu Zhou. Airhunt:
+Bridging vlm semantics and continuous planning for effi-
+cient aerial object navigation. IEEE Robotics and Automa-
+tion Letters, 11(11):12495–12502, 2026.
+9
+
+
+[9] Ronghao Dang, Liuyi Wang, Zongtao He, Shuai Su, Jiagui
+Tang, Chengju Liu, and Qijun Chen. Search for or navigate
+to? dual adaptive thinking for object navigation. In ICCV,
+pages 8250–8259, 2023.
+[10] Tongtong Feng, Xin Wang, Haoran Hou, Ren Wang, Weiran
+Wang, Shaokai Zhu, Ziqi Jia, Hao Wang, Yu-Wei Zhan,
+Zongyuan Wu, Jinghao Cui, and Wenwu Zhu. AerialDojo-
+200K: A large-scale benchmark suite for open-world aerial
+object-goal search. arXiv preprint arXiv:2609.36066, 2026.
+[11] Daniel Fried, Ronghang Hu, Volkan Cirik, Anna Rohrbach,
+Jacob Andreas,
+Louis-Philippe Morency,
+Taylor Berg-
+Kirkpatrick, Kate Saenko, Dan Klein, and Trevor Darrell.
+Speaker-follower models for vision-and-language naviga-
+tion. In NeurIPS, 2018.
+[12] Samir Yitzhak Gadre, Mitchell Wortsman, Gabriel Ilharco,
+Ludwig Schmidt, and Shuran Song. CoWs on pasture: Base-
+lines and benchmarks for language-driven zero-shot object
+navigation. In CVPR, pages 23171–23181, 2023.
+[13] Yunpeng Gao, Zhigang Wang, Pengfei Han, Linglin Jing,
+Dong Wang, and Bin Zhao. Exploring spatial representation
+to enhance LLM reasoning in aerial vision-language naviga-
+tion. arXiv preprint arXiv:2410.08500, 2024.
+[14] Yunpeng Gao, Chenhui Li, Zhongrui You, Junli Liu, Li Zhen,
+Pengan CHEN, Qizhi Chen, Zhonghan Tang, Liansheng
+Wang, Yangpenghui, Yiwen Tang, Yuhang Tang, Shuai
+Liang, Songyi Zhu, Ziqin Xiong, Yifei Su, Xinyi Ye, Jianan
+Li, Yan Ding, Dong Wang, Zhigang Wang, Bin Zhao, and
+Xuelong Li. Openfly: A comprehensive platform for aerial
+vision-language navigation. In ICLR, 2026.
+[15] Xiaolei Hou, Zheng Pan, Hua Lan, Zhenghao Zou, Yinhong
+Chen, Chenxi Zhu, Yang Lyu, Jinwen Hu, and Chunhui Zhao.
+SLIDER: Sparse history-guided aerial robot target search us-
+ing sliding local maps. RA-L, 11(9):10617–10624, 2026.
+[16] Wenlong Huang, Fei Xia, Ted Xiao, Harris Chan, Jacky
+Liang, Pete Florence, Andy Zeng, Jonathan Tompson, Igor
+Mordatch, Yevgen Chebotar, Pierre Sermanet, Tomas Jack-
+son, Noah Brown, Linda Luu, Sergey Levine, Karol Haus-
+man, and brian ichter. Inner monologue: Embodied reason-
+ing through planning with language models. In CoRL, pages
+1769–1782, 2023.
+[17] brian ichter, Anthony Brohan, Yevgen Chebotar, Chelsea
+Finn, Karol Hausman, Alexander Herzog, Daniel Ho, Julian
+Ibarz, Alex Irpan, Eric Jang, Ryan Julian, Dmitry Kalash-
+nikov, Sergey Levine, Yao Lu, Carolina Parada, Kanishka
+Rao, Pierre Sermanet, Alexander T Toshev, Vincent Van-
+houcke, Fei Xia, Ted Xiao, Peng Xu, Mengyuan Yan, Noah
+Brown, Michael Ahn, Omar Cortes, Nicolas Sievers, Clay-
+ton Tan, Sichun Xu, Diego Reyes, Jarek Rettinghouse, Jor-
+nell Quiambao, Peter Pastor, Linda Luu, Kuang-Huei Lee,
+Yuheng Kuang, Sally Jesmonth, Nikhil J. Joshi, Kyle Jeffrey,
+Rosario Jauregui Ruano, Jasmine Hsu, Keerthana Gopalakr-
+ishnan, Byron David, Andy Zeng, and Chuyuan Kelly Fu.
+Do as i can, not as i say: Grounding language in robotic af-
+fordances. In CoRL, pages 287–318, 2023.
+[18] Yatai Ji, Zhengqiu Zhu, Yong Zhao, Yue Hu, Fanglong Yao,
+Chen Gao, Pengfei Zhu, and Quanjun Yin.
+Searchworld:
+Spatial value-grounded imagination for uav object search via
+world models, 2026.
+[19] Yatai Ji, Zhengqiu Zhu, Yong Zhao, Beidan Liu, Chen Gao,
+Yihao Zhao, Sihang Qiu, Yue Hu, and Quanjun Yin. Towards
+autonomous UAV visual object search in city space: Bench-
+mark and agentic methodology.
+In AAAI, pages 18342–
+18350, 2026.
+[20] Wen Jiang, Li Wang, Kangyao Huang, Wei Fan, Jinyuan
+Liu, Shaoyu Liu, Hongwei Duan, Bin Xu, and Xiangyang Ji.
+LongFly: Long-horizon UAV vision-and-language naviga-
+tion with spatiotemporal context integration. arXiv preprint
+arXiv:2512.22010, 2025.
+[21] Wen Jiang, Kangyao Huang, Li Wang, Wang Xu, Wei Fan,
+Jinyuan Liu, Shaoyu Liu, Hanfang Liang, Hongwei Duan,
+Bin Xu, Xiangyang Ji, and Huaping Liu. SpatialFly: Im-
+plicit 3D prior-guided visual reparameterization for contin-
+uous UAV vision-and-language navigation. arXiv preprint
+arXiv:2603.21046, 2026.
+[22] Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao,
+Ashwin Balakrishna, Suraj Nair, Rafael Rafailov, Ethan P
+Foster, Pannag R Sanketi, Quan Vuong, Thomas Kollar, Ben-
+jamin Burchfiel, Russ Tedrake, Dorsa Sadigh, Sergey Levine,
+Percy Liang, and Chelsea Finn. Openvla: An open-source
+vision-language-action model. In CoRL, pages 2679–2713,
+2025.
+[23] Seungchan Kim, Omar Alama, Dmytro Kurdydyk, John
+Keller, Nikhil Keetha, Wenshan Wang, Yonatan Bisk, and
+Sebastian Scherer. RAVEN: Resilient aerial navigation via
+open-set semantic memory and behavior adaptation.
+In
+ICRA, pages 3808–3815. IEEE, 2026.
+[24] Po-Chen Ko, Hung-Ting Su, CY Chen, Jia-Fong Yeh, Min
+Sun, and Winston H. Hsu. Context-aware replanning with
+pre-explored semantic map for object navigation. In CoRL,
+pages 4253–4267, 2025.
+[25] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Batra,
+and Stefan Lee. Beyond the nav-graph: Vision-and-language
+navigation in continuous environments. In ECCV, 2020.
+[26] Alexander Ku, Peter Anderson, Roma Patel, Eugene Ie, and
+Jason Baldridge. Room-across-room: Multilingual vision-
+and-language navigation with dense spatiotemporal ground-
+ing. In EMNLP, pages 4392–4412, 2020.
+[27] Jungdae Lee,
+Taiki Miyanishi,
+Shuhei Kurita,
+Koya
+Sakamoto, Daichi Azuma, Yutaka Matsuo, and Nakamasa
+Inoue. CityNav: A large-scale dataset for real-world aerial
+navigation. In ICCV, pages 5912–5922, 2025.
+[28] Tianshun Li, Tianyi Huai, Zhen Li, Yichun Gao, Haoang Li,
+and Xinhu Zheng.
+SkyVLN: Vision-and-language naviga-
+10
+
+
+tion and NMPC control for UAVs in urban environments. In
+IROS, pages 17199–17206, 2025.
+[29] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yan-
+ning Zhang, and Qi Wu. AerialVLN: Vision-and-language
+navigation for UAVs. In ICCV, pages 15384–15394. IEEE,
+2023.
+[30] Yutong Liu, Xiaojie Li, Mingzhu Xu, and Jianlong Wu. Air-
+Foresight: Current-to-future spatial map imagination with
+cross-space planning consistency for UAV-VLN.
+In ACM
+MM, 2026.
+[31] Yuxing Long, Xiaoqi Li, Wenzhe Cai, and Hao Dong. Dis-
+cuss before moving: Visual language navigation via multi-
+expert discussions. In ICRA, pages 17380–17387, 2024.
+[32] Yiming Luo, Zixuan Zhuang, Neng Pan, Chen Feng, Shaojie
+Shen, Fei Gao, Hui Cheng, and Boyu Zhou. Star-Searcher:
+A complete and efficient aerial system for autonomous target
+search in complex unknown environments. RA-L, 9(5):4329–
+4336, 2024.
+[33] Dujun Nie, Xianda Guo, Yiqun Duan, Ruijun Zhang, and
+Long Chen. WMNav: Integrating vision-language models
+into world models for object goal navigation. In IROS, pages
+2392–2399, 2025.
+[34] Yu Qi, Hongyu Li, Shaofei Huang, Tianrui Hui, Yaxiong
+Wang, Lechao Cheng, Zhun Zhong, Si Liu, and Meng Wang.
+Parse, search, and confirmation: Training-free aerial vision-
+and-dialog navigation with chain-of-thought reasoning and
+structured spatial memory. In CVPR, pages 23859–23868,
+2026.
+[35] Liang Qin, Min Wang, Peiwei Li, Wengang Zhou, and
+Houqiang Li. Active perception meets rule-guided RL: A
+two-phase approach for precise object navigation in complex
+environments. In ICCV, pages 7603–7612, 2025.
+[36] Qwen Team.
+Qwen3.6-35B-A3B: Agentic coding power,
+now open to all, 2026.
+[37] Santhosh Kumar Ramakrishnan, Devendra Singh Chap-
+lot, Ziad Al-Halah, Jitendra Malik, and Kristen Grauman.
+PONI: Potential functions for ObjectGoal navigation with
+interaction-free learning.
+In CVPR, pages 18890–18900,
+2022.
+[38] Dhruv Shah, Bła˙zej Osi´nski, brian ichter, and Sergey Levine.
+LM-Nav: Robotic navigation with large pre-trained models
+of language, vision, and action. In CoRL, pages 492–504,
+2023.
+[39] Noah Shinn, Federico Cassano, Ashwin Gopinath, Karthik
+Narasimhan, and Shunyu Yao. Reflexion: Language agents
+with verbal reinforcement learning. In NeurIPS, pages 8634–
+8652, 2023.
+[40] Kwai-Wa Tse, Rendong Pi, Wenyu Yang, Xiang Yu, and
+Chih-Yung Wen. Advancing UAV-based inspection system:
+The USSA-Net segmentation approach to crack quantifica-
+tion. TIM, 73:1–14, 2024. Art. no. 2522914.
+[41] Hanqing Wang, Wei Liang, Luc Van Gool, and Wenguan
+Wang. DREAMWALKER: Mental planning for continuous
+vision-language navigation. In ICCV, pages 10873–10883,
+2023.
+[42] Kunhui Wang, Xintong Zhang, Junyu Gao, and Chang-
+sheng Xu.
+ForeFly: A dual-horizon world action model
+for aerial vision-language navigation.
+arXiv preprint
+arXiv:2609.33581, 2026.
+[43] Ruicheng Wang, Sicheng Xu, Yue Dong, Yu Deng, Jianfeng
+Xiang, Zelong Lv, Guangzhong Sun, Xin Tong, and Jiaolong
+Yang. Moge-2: Accurate monocular geometry with metric
+scale and sharp details. In NeurIPS, 2025.
+[44] Xiangyu Wang, Donglin Yang, Ziqin Wang, Hohin Kwan,
+Jinyu Chen, Hongsheng Li, Yue Liao, Si Liu, et al. Towards
+realistic UAV vision-language navigation: Platform, bench-
+mark, and methodology. In ICLR, pages 7292–7310, 2025.
+[45] Jiehong Wu, Ya’nan Sun, Danyang Li, Jun-ling Shi, Xianwei
+Li, Lijun Gao, Lei Yu, Guangjie Han, and Jinsong Wu. An
+adaptive conversion speed Q-learning algorithm for search
+and rescue UAV path planning in unknown environments.
+TVT, 72(12):15391–15404, 2023.
+[46] Jianqiang Xiao, Yuexuan Sun, Yixin Shao, Boxi Gan,
+Rongqiang Liu, Yanjin Wu, Weili Guan, and Xiang Deng.
+UAV-ON: A benchmark for open-world object goal naviga-
+tion with aerial agents. In ACM MM, pages 13023–13029,
+2025.
+[47] Jianqiang Xiao, Xiang Deng, Yuexuan Sun, Yanjin Wu, Wen-
+biao Yan, and Liqiang Nie. Dual-layer semantic-spatial be-
+lief mapping for aerial object goal navigation. arXiv preprint
+arXiv:2609.08164, 2026.
+[48] Haotian Xu, Yue Hu, Chen Gao, Zhengqiu Zhu, Yong Zhao,
+and Quanjun Yin. GeoNav: Empowering MLLMs with dual-
+scale geospatial reasoning for language-goal aerial naviga-
+tion. PR, 177:113365, 2026.
+[49] Brian Yamauchi. A frontier-based approach for autonomous
+exploration. In CIRA, pages 146–151, 1997.
+[50] Kaibo Yang, Xingyu Wu, Enze Zhu, Yajie Chai, Xuyang Li,
+Jiahui Cui, Xiaoxuan Liu, Lei Wang, and Zhan Chen. SkyA-
+gent: Revisable target memory for continuous aerial search.
+arXiv preprint arXiv:2610.23293, 2026.
+[51] Daoxuan Zhang, Ping Chen, Xiaobo Xia, Xiu Su, Ruichen
+Zhen, Jianqiang Xiao, and Shuo Yang. APEX: A decoupled
+memory-based explorer for asynchronous aerial object goal
+navigation. In CVPR, pages 15232–15242, 2026.
+[52] Jiazhao Zhang, Kunyu Wang, Rongtao Xu, Gengze Zhou, Yi-
+cong Hong, Xiaomeng Fang, Qi Wu, Zhizheng Zhang, and
+He Wang. Navid: Video-based vlm plans the next step for
+vision-and-language navigation. Robotics: Science and Sys-
+tems, 2024.
+11
+
+
+[53] Jiazhao Zhang, Anqi Li, Yunpeng Qi, Minghan Li, Jiahang
+Liu, Shaoan Wang, Haoran Liu, Gengze Zhou, Yuze Wu,
+Xingxing Li, Yuxin Fan, Wenjun Li, Zhibo Chen, Fei Gao,
+Qi Wu, Zhizheng Zhang, and He Wang.
+Embodied navi-
+gation foundation model. arXiv preprint arXiv:2509.12129,
+2025.
+[54] Sixian Zhang, Xinyao Yu, Xinhang Song, Xiaohan Wang,
+and Shuqiang Jiang.
+Imagine before go: Self-supervised
+generative map for object goal navigation. In CVPR, pages
+16414–16425, 2024.
+[55] Weichen Zhang, Chen Gao, Shiquan Yu, Ruiying Peng, Bain-
+ing Zhao, Qian Zhang, Jinqiang Cui, Xinlei Chen, and Yong
+Li. CityNavAgent: Aerial vision-and-language navigation
+with hierarchical semantic planning and global memory. In
+ACL, pages 31292–31309, 2025.
+[56] Weichen Zhang, Peizhi Tang, Xin Zeng, Fanhang Man, Shi-
+quan Yu, Zichao Dai, Baining Zhao, Hongjin Chen, Yu
+Shang, Wei Wu, Chen Gao, Xinlei Chen, Xin Wang, Yong
+Li, and Wenwu Zhu. Aerial world model for long-horizon
+visual generation and navigation in 3D space. arXiv preprint
+arXiv:2512.21887, 2025.
+[57] Gengze Zhou, Yicong Hong, Zun Wang, Xin Eric Wang, and
+Qi Wu. NavGPT-2: Unleashing navigational reasoning ca-
+pability for large vision-language models. In ECCV, pages
+260–278. Springer, 2024.
+[58] Gengze Zhou, Yicong Hong, and Qi Wu. NavGPT: Explicit
+reasoning in vision-and-language navigation with large lan-
+guage models. In AAAI, pages 7641–7649, 2024.
+[59] Jiacong Zhou, Jiaxu Miao, Yourun Lin, Xianyun Wang, Jun
+Xiao, and Jun Yu. Memory-augmented scene understanding
+and exploration for open-world aerial object-goal navigation.
+In CVPR, pages 21616–21626, 2026.
+12
+
+
+Supplementary Material
+A
+Evaluation Metrics
+We define the metrics below while preserving each bench-
+mark’s rules for goal proximity, trajectory sampling, and
+collision handling. Let {𝒙𝑖,0, · · · , 𝒙𝑖,𝑇𝑖} denote the recorded
+UAV positions in episode 𝑖, and let 𝐸𝑖contain the measured
+endpoints of its high-level decisions. The binary indicators
+𝐶𝑖and 𝐻𝑖denote a collision and termination with an ac-
+cepted Stop, respectively. For any position 𝒑, the goal dis-
+tance is defined as:
+𝑑𝑖(𝒑) = min
+𝒈∈𝐺𝑖
+∥𝒑−𝒈∥2.
+(8)
+Here, 𝐺𝑖contains the annotated goal points on UAV-ON
+[46], the target anchor on AerialDojo-200K [10], or the an-
+notated object position on TravelUAV [44]. We use 1{·} for
+an indicator and 𝑁for the number of scored episodes. All
+distances are measured in meters.
+Success Rate (SR). For SimpleUAV, an episode succeeds
+if it terminates with an accepted Stop within the evaluation
+radius 𝜏and remains collision-free:
+𝑆𝑖= (1 −𝐶𝑖)𝐻𝑖1{𝑑𝑖(𝒙𝑖,𝑇𝑖) ≤𝜏},
+SR = 1
+𝑁
+𝑁
+Õ
+𝑖=1
+𝑆𝑖.
+(9)
+We use 𝜏= 20 m on UAV-ON and TravelUAV and 𝜏= 3 m
+for the primary AerialDojo-200K evaluation.
+Oracle Success Rate (OSR). OSR measures whether an
+episode satisfies the benchmark’s oracle proximity cri-
+terion, including cases without a successful stop.
+We
+compute OSR as:
+OSR = 1
+𝑁
+𝑁
+Õ
+𝑖=1
+𝑂𝑖,
+(10)
+with 𝑂𝑖defined separately for each benchmark.
+For UAV-ON, let 𝐵𝑖indicate exhaustion of the decision bud-
+get. A collision-free episode earns oracle credit if it ends
+successfully, reaches a decision endpoint strictly within
+20 m of the goal, or exhausts its budget at most 20 m
+from the goal.
+𝑂𝑖= (1 −𝐶𝑖) 1
+
+𝑆𝑖= 1 ∨∃𝒑∈𝐸𝑖: 𝑑𝑖(𝒑) < 20
+∨ 𝐵𝑖= 1 ∧𝑑𝑖(𝒙𝑖,𝑇𝑖) ≤20	
+.
+(11)
+The endpoint test excludes the starting position and interme-
+diate controller samples. A collision sets 𝑂𝑖= 0, even if an
+earlier endpoint satisfied the proximity criterion.
+For AerialDojo-200K, oracle success considers the starting
+position, decision endpoints, and final position. Defining
+𝐴𝑖= 𝐸𝑖∪{𝒙𝑖,0, 𝒙𝑖,𝑇𝑖}, we compute 𝑂𝑖as:
+𝑂𝑖= 1{∃𝒑∈𝐴𝑖with 𝑑𝑖(𝒑) ≤3}.
+(12)
+A qualifying sample retains oracle credit even if the episode
+subsequently fails or collides.
+Success Weighted by Path Length (SPL). SPL weights
+successful episodes by path efficiency. The executed path
+length 𝑃𝑖sums the displacements between consecutive
+recorded positions, including the intermediate positions
+sampled by the controller:
+𝑃𝑖=
+𝑇𝑖
+Õ
+𝑗=1
+∥𝒙𝑖,𝑗−𝒙𝑖,𝑗−1∥2,
+SPL = 1
+𝑁
+𝑁
+Õ
+𝑖=1
+𝑆𝑖
+𝐿𝑖
+max(𝐿𝑖, 𝑃𝑖).
+(13)
+The reference length 𝐿𝑖is the dataset-provided geodesic dis-
+tance on UAV-ON and the full reference trajectory length on
+AerialDojo-200K. UAV-ON additionally assigns zero SPL
+contribution to episodes with zero executed path length.
+Collision Rate (CR). For the UAV-ON component abla-
+tions, CR measures the fraction of all scored episodes con-
+taining a collision:
+CR = 1
+𝑁
+𝑁
+Õ
+𝑖=1
+𝐶𝑖.
+(14)
+The denominator includes all episode outcomes. We report
+SR, OSR, SPL, and CR as percentages.
+B
+Implementation Details
+We run VLM inference with vLLM on NVIDIA RTX PRO
+6000 GPUs, enabling multi-token prediction (MTP) where
+supported.
+Unless otherwise specified, the backbone is
+Qwen3.6-35B-A3B. All VLM weights remain frozen, with
+no task-specific training or fine-tuning. Table A1 lists the
+exact Hugging Face checkpoint IDs; all listed checkpoints
+use FP8 quantization.
+The agent receives four RGB views, i.e., front, left, right,
+and downward, and retains the four most recent interac-
+tion rounds alongside a bounded text summary. Following
+the benchmark episode limits, the default decision budgets
+are 150 on UAV-ON, 90 on AerialDojo-200K Base, and
+200 on TravelUAV.
+13
+
+
+Table A1 Hugging Face model IDs used in our experiments.
+All checkpoints use FP8 quantization.
+Backbone
+Hugging Face Checkpoint ID
+Qwen3.6-35B-A3B
+Qwen/Qwen3.6-35B-A3B-FP8
+Qwen3.8-27B
+Qwen/Qwen3.8-27B-FP8
+Qwen3.5-9B
+RedHatAI/Qwen3.5-9B-FP8-dynamic
+Qwen3.5-4B
+RedHatAI/Qwen3.5-4B-FP8-dynamic
+Qwen3-VL-8B-Instruct
+Qwen/Qwen3-VL-8B-Instruct-FP8
+Qwen3-VL-4B-Instruct
+Qwen/Qwen3-VL-4B-Instruct-FP8
+Table A2 Controller settings across benchmarks. The stopping
+threshold uses estimated candidate distance; the evaluation radius
+uses annotated goal distance.
+Parameter
+UAV-ON A200K Base TravelUAV
+Maximum Decisions
+150
+90
+200
+Maximum Movement-Segment Length
+6 m
+6 m
+6 m
+Target Approach Standoff
+2 m
+2 m
+2 m
+Controller Stopping Threshold 𝜏stop
+10 m
+3 m
+20 m
+Evaluation Success Radius 𝜏
+20 m
+3 m
+20 m
+Command Duration/Integration Step
+0.20 s
+0.20 s
+0.20 s
+Protected Capsule Radius 𝑟safe
+1.25 m
+0.50 m
+0.50 m
+Arrival Tolerance
+0.50 m
+0.50 m
+0.50 m
+Per-segment Motion Timeout
+30 s
+60 s
+30 s
+Text Summary Limit (Characters)
+1,200
+1,200
+1,200
+B.1
+Shared Interfaces and Controller Settings
+Candidate and Search Context. The assessment query
+returns at most four candidates, each represented by a tight
+bounding box in xyxy format with coordinates normalized
+to [0, 1000]. Candidate identifiers are assigned anew for
+each observation. On UAV-ON and AerialDojo-200K, each
+retained interaction round contains one selected-view im-
+age, the executed action, and its outcome. Table A2 sum-
+marizes the controller settings across benchmarks.
+Motion and Stopping. The controller stopping threshold
+𝜏stop applies to the estimated candidate distance, whereas
+the evaluation radius 𝜏applies to the distance from the UAV
+to the annotated goal (Appendix A). The CheckStop rou-
+tine accepts termination only for a confirmed, validly local-
+ized candidate whose estimated distance is at most 𝜏stop.
+During motion, the protected capsule radius 𝑟safe accounts
+for the UAV body radius and an additional clearance mar-
+gin. On UAV-ON, an ascent guard permits at most two up-
+ward exploration actions per horizontal anchor and resets
+after 3 m of horizontal displacement. Descending motion
+requires depth coverage. Explicitly selected ascent is per-
+mitted without upward depth coverage because the UAV has
+no upward-facing camera.
+Algorithm A1: SimpleUAV search and execution.
+Input: Goal 𝑔, decision budget 𝑇max, history length 𝐾hist
+Output: Termination status and measured trajectory 𝒫
+⊲Search loop
+1 𝒫←[𝒙0] using the measured start position;
+2 (ℋ1, 𝑚0, 𝑓0) ←(∅, ∅, ∅);
+3 for 𝑡∈{1, · · · , 𝑇max} do
+4
+if a collision is detected then
+5
+return (COLLISION, 𝒫);
+6
+𝒪𝑡←ObserveFourViews();
+7
+ℬ𝑡←AssessCandidates(𝑔, ℐ𝑡);
+8
+Ground ℬ𝑡with Eq. 4 to form 𝒞𝑡;
+9
+𝒦𝑡←(𝒙𝑡, 𝒞𝑡, ℋ𝑡, 𝑚𝑡−1, 𝑓𝑡−1);
+10
+𝒜valid
+𝑡
+←AllowedActions(𝒪𝑡, 𝒦𝑡);
+11
+(𝑎𝑡, 𝑚𝑡) ←SelectAction(𝑔, ℐ𝑡, 𝒦𝑡, 𝒜valid
+𝑡
+);
+12
+(𝒙end
+𝑡
+, 𝑓𝑡) ←Exec(𝑎𝑡, 𝒪𝑡, 𝒞𝑡);
+13
+Append measured samples through 𝒙end
+𝑡
+to 𝒫;
+14
+if 𝑓𝑡signals an accepted stop or collision then
+15
+return ( 𝑓𝑡.status, 𝒫);
+16
+Let 𝑣𝑡be the view selected by 𝑎𝑡;
+17
+ℋ𝑡+1 ←KeepLast(ℋ𝑡, (𝐼𝑣𝑡
+𝑡, 𝑎𝑡, 𝑓𝑡), 𝐾hist);
+18 return (DECISIONLIMIT, 𝒫);
+⊲Action execution
+19 Function Exec(𝑎𝑡, 𝒪𝑡, 𝒞𝑡):
+20
+if 𝑎𝑡is Stop then
+21
+𝒙end
+𝑡
+←MeasurePosition();
+22
+return (𝒙end
+𝑡
+, CheckStop(𝑎𝑡, 𝒞𝑡));
+23
+𝒘𝑡←BuildWaypoint(𝑎𝑡, 𝒪𝑡, 𝒞𝑡);
+24
+while within motion limits and 𝒘𝑡is unreached do
+25
+Read pose and add fresh depth to 𝒟exec
+𝑡
+;
+26
+Form the next short segment toward 𝒘𝑡;
+27
+break if the depth check blocks the segment;
+28
+Execute the command and log positions;
+29
+break on collision;
+30
+Measure 𝒙end
+𝑡
+and record execution feedback 𝑓𝑡;
+31
+return (𝒙end
+𝑡
+, 𝑓𝑡);
+When motion stalls, the controller uses current depth and
+execution history to identify short recovery movements. On
+UAV-ON, if missing depth coverage or a nearby obstacle in-
+terrupts a descending Approach, the controller may retry
+horizontally from the measured endpoint using the remain-
+ing travel budget.
+Algorithm A1 summarizes the search
+loop and action execution.
+B.2
+Cross-Benchmark Adaptation
+AerialDojo-200K. On the SemanticOGS ID Base split,
+SimpleUAV reuses the UAV-ON prompts and decision loop.
+We construct the task instruction from the released tar-
+get name, category, landmark, description, and direction.
+14
+
+
+Table A3 Components of aerial object-search agents. A cross (×) denotes an absent component in the reported method. SearchWorld
+also refines its cloned policy using spatial values from imagined rollouts.
+Method
+Explicit persistent spatial representation
+Learned world model
+Demonstration training
+RL training
+APEX [51]
+3D spatio-semantic maps
+×
+×
+PPO
+OctMem-Agent [59]
+Adaptive octree memory
+×
+OpenVLA fine-tuning
+×
+AeroBelief [47]
+Semantic belief and coverage maps
+×
+×
+×
+SearchWorld [18]
+BEV exploration and obstacle maps
+Recurrent state-space model
+Behavior cloning
+×
+SimpleUAV (Ours)
+×
+×
+×
+×
+MoGe2 supplies depth for candidate localization and mo-
+tion checks; Appendix D describes its configuration and the
+simulator diagnostics motivating this choice.
+For pixel 𝒖= (𝑢𝑥, 𝑢𝑦), we convert predicted optical-axis
+depth 𝑧𝑣
+𝑡(𝒖) to radial distance using the focal length 𝑓cam
+and principal point (𝑐𝑥, 𝑐𝑦):
+𝐷𝑣
+𝑡(𝒖) = 𝑧𝑣
+𝑡(𝒖)
+s
+1 +
+(𝑢𝑥−𝑐𝑥)2 + (𝑢𝑦−𝑐𝑦)2
+𝑓2cam
+.
+(15)
+TravelUAV. Both VLM queries receive the full public in-
+struction.
+Candidate assessment checks whether a phys-
+ical object is visible and whether its class and attributes
+match the instruction. An accepted Stop requires a con-
+firmed, depth-localized target within the estimated 20 m
+stopping threshold, which the controller rechecks before ter-
+mination. The NavFoM, TravelUAV, and AirForesight re-
+sults in Table 3 are taken directly from published evalua-
+tions under L1 assistance.
+Output Validation. Programmatically constructed JSON
+schemas check action types, candidate identifiers, bound-
+ing boxes, and benchmark-specific constraints. If valida-
+tion fails, the implementation requests a corrected JSON re-
+sponse using the current observation and validation error.
+B.3
+Baseline Reproduction and Comparison
+AerialDojo Framework on UAV-ON. We evaluate Aeri-
+alDojo’s reference framework [10] on UAV-ON using
+Qwen3-VL-8B served through vLLM with an FP8 check-
+point, replacing the official example’s Transformers/BF16
+inference configuration.
+This setup supports four con-
+current,
+independent UAV-ON simulator instances to
+increase evaluation throughput.
+OctMem-Agent on AerialDojo-200K. We reuse the UAV-
+ON-trained OctMem-Agent checkpoint [59] without addi-
+tional training. We retain its action categories but execute
+all forward, leftward, rightward, upward, and downward
+translations as 1 m steps. This mapping replaces the orig-
+inal 3 m, 6 m, and 9 m translations, including both longer
+forward actions. The smaller increments are intended to
+support finer positioning in AerialDojo-200K’s compact en-
+vironments and reduce the risk of overshooting the 3 m
+success region. Left and right turns change yaw by 15◦,
+and Stop remains available. OctMem-Agent uses the same
+MoGe2 depth source as SimpleUAV (Appendix D).
+Components of Prior Search Agents. Table A3 com-
+pares the spatial representations and training requirements
+of four prior aerial search agents. All accumulate spatial in-
+formation across decisions: AeroBelief supplies belief and
+coverage maps to a prompted VLM planner; APEX and
+OctMem-Agent condition task-trained policies on spatial
+representations; and SearchWorld uses spatial memory to
+ground imagined rollouts.
+SimpleUAV instead maintains search context through re-
+cent selected views, execution outcomes, and a bounded
+text summary. Its frozen VLM selects actions using this
+context, while current depth supports candidate localization
+and motion checks over short segments. Without persistent
+spatial maps or task-specific training, SimpleUAV achieves
+41.61% SR on UAV-ON, compared with 23.80% for Search-
+World, the strongest of these four agents by SR (Table 1).
+C
+Early Stopping in the AerialDojo
+Reference Framework
+We examine when AerialDojo’s reference framework issues
+Stop in the original AerialDojo-200K environment using
+MoGe2-estimated depth, with Qwen3-VL-4B and Qwen3-
+VL-8B as backbones. Table A4 reports cumulative stopping
+frequencies across all evaluated episodes, including those
+that terminate without movement.
+With Qwen3-VL-4B, 7.11% of episodes stop without mov-
+ing and 58.19% stop within five executed steps. The cor-
+responding proportions for Qwen3-VL-8B are 1.27% and
+47.45%. These frequent early terminations curtail explo-
+ration and limit opportunities to collect additional evidence
+for target verification.
+D
+Depth Setup and Simulator Diagnostics
+Shared Depth Input for Our Evaluations.
+On AerialDojo-200K, SimpleUAV and all baselines
+15
+
+
+Table A4 Early stopping in the AerialDojo reference frame-
+work.
+Each backbone is evaluated in the original AerialDojo-
+200K environment with MoGe-estimated depth.
+Stop Timing
+Qwen3-VL-4B
+Qwen3-VL-8B
+Without Movement
+7.11% (359)
+1.27% (64)
+Within 3 Steps
+45.31% (2,287)
+32.26% (1,628)
+Within 5 Steps
+58.19% (2,937)
+47.45% (2,395)
+Table A5
+Simulator depth versus known geometry in
+AerialDojo-200K. A calibration surface is 2.50 m in front of the
+camera. All values are in meters. The 65.54 m value reaches the
+transport saturation limit.
+Scene
+Known
+Perspective
+Planar
+N_Island_0
+2.50
+3.41
+3.42
+N_Forest_0
+2.50
+65.54
+57.84
+reproduced by us use RGB-based depth predictions from
+MoGe2-Large-Normal [43].
+We adopt this depth source
+because simulator-provided depth in the packaged envi-
+ronments used for our experiments was inconsistent with
+known scene geometry. This shared configuration applies
+only to our reproduced results; benchmark-reported results
+in Table 2 retain their original settings. Navigation metrics
+follow the benchmark-specific protocols in Appendix A.
+Controlled Geometric Validation. We assessed simula-
+tor depth in a separate diagnostic setup by placing a virtual
+planar surface at a known distance in front of the camera.
+The surface was used only for calibration. We recorded
+the actual camera and object poses and independently veri-
+fied the surface distance using nine physical distance-sensor
+rays. A sample was accepted only when all nine measure-
+ments agreed with the expected geometry within 1 cm.
+Table A5 presents representative measurements with the sur-
+face 2.5 m from the camera. Each value is the median over
+the central 6×6 pixels of the raw depth response, before nav-
+igation or collision-check processing. Both depth channels
+deviate from the known distance, with particularly large er-
+rors in Forest. In a broader scan, 41 of the 42 scene pack-
+ages completed geometric calibration, and all 41 failed at
+least one depth check. The remaining scene did not com-
+plete calibration and was excluded from this count.
+Environment Version and Diagnostic Settings. These
+observations apply to AerialDojo-200K dataset revision
+876e94f0 with ProjectAirSim Python client 1.1.0. The
+controlled checks used a diagnostic configuration with re-
+duced Frame scale and disabled streaming. Supplementary
+checks retaining the official camera extrinsics and capture
+settings also reproduced incorrect depth values.
+MoGe2 Inference Settings. We process each 640 × 640
+RGB view independently at resolution level 9. Camera in-
+trinsics convert predicted optical-axis depth to radial metric
+distance using Equation 15. In the deployed SimpleUAV
+pipeline, mask-rejected, non-finite, and non-positive depth
+values are replaced with 60 m after radial conversion.
+E
+More Case Studies
+We present successful and failed episodes across the three
+benchmarks to illustrate exploration, candidate verification,
+and recovery after blocked motion. Search context guides
+subsequent actions, while candidate assessment uses the
+current views at each decision. Reported target distances
+are measured against the benchmark annotations.
+E.1
+UAV-ON
+Kiosk Search. In Figure A1a, the UAV first scans the
+plaza (Step 2) and approaches a red rectangular structure
+(Step 9). A closer view reveals a telephone booth (Step 13),
+prompting it to resume searching to the left. At Step 18, the
+visible open counter and metal sides support identification
+of the kiosk, and the UAV stops. This episode illustrates
+how closer inspection can reject an initially plausible candi-
+date and redirect exploration.
+Slide Search. In Figure A1b, a possible play area in
+the right view guides exploration (Step 1).
+The UAV
+changes altitude to inspect a possible slide below (Step
+10), then ascends after its approach is blocked (Step
+15).
+The resulting downward view reveals the curved
+metal surface and wooden sides (Step 20), supporting
+confirmation and stopping.
+Person Search. In Figure A1c, the goal describes a bald
+person wearing a dark blue jacket, black pants, and black
+shoes. Two distant figures provide an initial cue, although
+their clothing is unclear (Step 4). The UAV approaches the
+figures in the right view (Step 8). A light head and dark top
+become distinguishable from above (Step 17), motivating
+closer inspection. At Step 23, the visible bald head and
+matching clothing support target confirmation and stopping.
+Pig
+Search. Figure
+A1d
+illustrates
+an
+unsuccessful
+episode. The UAV initially explores the open beach (Step
+1), then approaches a pinkish, animal-like object in the
+downward view (Step 61) and a four-legged statue in the
+front view (Step 91). Neither inspection yields a confirmed
+match. The agent remains in search mode when its 150-
+decision budget expires.
+Remarks. These examples illustrate how new viewpoints
+help resolve uncertain candidates and how execution feed-
+16
+
+
+Target Description: Kiosk — Corrugated metal stand with an open counter, news and
+drinks signage, and wooden crates.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+61.86 m
+8.78 m
+Step 2 · Left
+No kiosk in view.
+Search the plaza.
+Step 9 · Front
+Red rectangular
+structure. Approach
+to verify.
+Step 13 · Left
+Telephone booth.
+Search to the left.
+Step 18 · Front
+Open counter and
+metal sides match.
+Stop.
+Up (m)
+(a) Kiosk search. Closer inspection identifies an initial candidate
+as a telephone booth. The UAV resumes searching and confirms the
+kiosk from its open counter and metal sides.
+Target Description: Slide — Inclined metal slide with wooden sides, ladder steps, and
+a curved exit.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+61.00 m
+8.89 m
+Step 1 · Right
+Possible play area on
+the right. Move
+toward it.
+Step 10 · Down
+Slide below. Change
+altitude for a closer
+look.
+Step 15 · Front
+Approach blocked.
+Ascend for a clearer
+view.
+Step 20 · Down
+Curved metal and
+wooden sides match.
+Stop.
+Up (m)
+(b) Slide search. After a blocked approach, the UAV ascends. The
+new downward view reveals the curved metal surface and wooden
+sides, supporting slide verification.
+Target Description: Human — Bald person in a dark blue jacket, black pants, and
+black shoes.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+50.37 m
+4.67 m
+Step 4 · Front
+Two distant figures.
+Clothing still
+unclear.
+Step 8 · Right
+Figures on the right.
+Approach to check.
+Step 17 · Down
+Light head, dark top.
+Move closer.
+Step 23 · Down
+Clothing and bald
+head match. Stop.
+Up (m)
+(c)
+Person search. Distant figures guide the approach. Closer
+downward views reveal the bald head and matching clothing needed
+for target confirmation.
+Target Description: Pig — Pale pink pig with a rounded body, short legs, snout, and
+tail.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+49.18 m
+133.10 m
+Step 1 · Front
+No pig in view.
+Search the open
+beach.
+Step 61 · Down
+Pinkish animal
+below. Move closer
+to check.
+Step 91 · Front
+Four-legged statue.
+Try approaching to
+verify.
+Step 150 · Front
+No pig in view.
+Continue along the
+beach.
+Up (m)
+(d) Pig search. The UAV inspects a pinkish, animal-like object
+and a four-legged statue while exploring the beach, but exhausts its
+decision budget without confirming the target.
+Figure A1
+Case studies on UAV-ON. Each panel shows the executed trajectory, selected observations and decisions, and
+annotated target location.
+back supports recovery after blocked motion. The failed
+beach search also shows that sustained exploration and re-
+peated inspection do not guarantee target discovery within
+the available budget.
+E.2
+AerialDojo-200K
+Wooden Chair Search. In Figure A2a, the UAV detects
+a possible chair in the front view, but its initial approach is
+blocked (Step 1). A chair-like shape in the left view prompts
+a leftward movement (Step 5). Subsequent downward views
+reveal the shield-shaped back (Step 17), followed by the
+broken frame and missing seat (Step 18). These attributes
+match the described damaged chair, and the UAV stops 1.46
+m from the target.
+Wooden Door Search. In Figure A2b, a downward view
+reveals a wooden panel lying flat on broken tiles (Step 3).
+Its appearance and position on the tiles match details in the
+target description, giving the UAV a candidate for closer in-
+spection. After its first approach is blocked, the UAV reposi-
+tions to approach the same candidate from the front (Step 8).
+This route lets the UAV get closer to the panel and confirm
+it as the door. It stops 1.88 m from the target (Step 10).
+Wooden Table Search. In Figure A2c, no table is visible
+in the front view at Step 2. A possible table later appears
+17
+
+
+Target Description: Wooden Chair — Damaged chair with a shield-shaped back, thin
+frame, and missing seat.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+6.26 m
+1.46 m
+Step 1 · Front
+Possible chair in
+rubble. Approach
+blocked.
+Step 5 · Left
+Chair shape on the
+left. Try moving
+left.
+Step 17 · Down
+Shield-shaped back
+below. Move closer.
+Step 18 · Down
+Broken frame and
+missing seat match.
+Stop.
+Up (m)
+(a)
+Wooden chair search. After a blocked approach, the UAV
+moves left and inspects the chair from above. Its shield-shaped back,
+broken frame, and missing seat support confirmation and a stop 1.46
+m from the target.
+Target Description: Wooden Door — Gray-brown door with two inset panels, lying on
+broken tiles.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+6.52 m
+1.88 m
+Step 1 · Front
+Dark wooden panel.
+Approach to check.
+Step 3 · Down
+Flat panel below.
+Approach blocked.
+Step 8 · Front
+Panel ahead. Try
+approaching from
+the front.
+Step 10 · Front
+Wooden panel looks
+right. Stop.
+Up (m)
+(b) Wooden door search. A downward view reveals the door lying
+on broken tiles. Following a blocked approach, the UAV repositions,
+approaches from the front, and stops 1.88 m from the target.
+Target Description: Wooden Table — Dark rectangular plank top with orange
+weathering and straight square legs.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+6.16 m
+2.42 m
+Step 2 · Front
+No table in sight.
+Try moving
+forward.
+Step 5 · Right
+Possible table on the
+right. Approach.
+Step 9 · Down
+Weathered tabletop
+below. Move closer.
+Step 11 · Down
+Dark tabletop and
+straight legs. Stop.
+Up (m)
+(c)
+Wooden table search.
+A candidate in the right view
+prompts an approach.
+Downward views reveal the dark, weath-
+ered top and straight legs, supporting confirmation and a stop
+2.42 m from the target.
+Target Description: Brass Candlestick — Ornate brass base and curved arms
+supporting dark candle cups.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+6.70 m
+3.87 m
+Step 3 · Right
+Possible candlestick
+in shadow. Try
+approaching.
+Step 4 · Front
+Candlestick on the
+mantel. Approach
+blocked.
+Step 6 · Front
+Up (m)
+Depth suggests
+close range. Stop.
+(d) Brass candlestick search. The UAV correctly identifies the
+candlestick on the mantel, but an erroneous depth estimate causes a
+premature stop 3.87 m from the target.
+Figure A2
+Case studies on AerialDojo-200K. Each panel shows the executed trajectory, selected observations and decisions, and
+annotated target location.
+on the right, prompting an approach (Step 5). Closer down-
+ward views reveal the weathered tabletop (Step 9), followed
+by its dark surface and straight legs (Step 11). These at-
+tributes support confirmation, and the UAV stops 2.42 m
+from the target.
+Brass Candlestick Search. Figure A2d illustrates a fail-
+ure despite correct target identification. The UAV recog-
+nizes the brass candlestick on the mantel, but its direct ap-
+proach is blocked (Step 4). An erroneous depth estimate
+places the candidate within the controller’s stopping thresh-
+old, leading to a stop at Step 6. The actual distance to the
+annotated target is 3.87 m, outside the 3 m success radius.
+Remarks. The successful episodes illustrate how view-
+point changes and revised approaches support target veri-
+fication and proximity. The candlestick failure highlights
+the separate role of geometric accuracy: correct semantic
+identification can still lead to an unsuccessful stop when the
+estimated distance is inaccurate.
+18
+
+
+Target Description: Purple Motorcycle — Purple motorcycle on a bridge with yellow
+lane markings.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+78.54 m
+3.24 m
+Step 1 · Front
+Low starting view.
+Ascend to search.
+Step 20 · Front
+Motorcycle on
+bridge. Move closer
+to check.
+Step 21 · Down
+Purple motorcycle
+below. Approach.
+Step 23 · Down
+Purple motorcycle
+directly below. Stop.
+Up (m)
+(a) Purple motorcycle search. The bridge and yellow lane mark-
+ings guide exploration. Downward views support motorcycle con-
+firmation as the UAV reduces its target distance from 78.54 m
+to 3.24 m.
+Target Description: Man in a Dark Cap — White long-sleeve shirt, gray shorts, and
+dark cap near a red tent.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+65.46 m
+11.79 m
+Step 1 · Front
+Low starting view.
+Ascend to search.
+Step 13 · Front
+Red tent and brick
+building. Follow
+road.
+Step 15 · Front
+White sleeves, gray
+shorts, dark cap.
+Stop.
+Up (m)
+(b) Search for a man in a dark cap. A red tent guides the UAV
+along the road. White sleeves, gray shorts, and a dark cap support
+identification and a stop 11.79 m from the target.
+Target Description: Blue Bicycle — Blue road bike on pavement near buildings with
+orange awnings.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+354.44 m
+4.37 m
+Step 1 · Front
+Ascend to start the
+search.
+Step 98 · Left
+Buildings to the left.
+Search nearby.
+Step 101 · Down
+Blue bike below.
+Descend to check.
+Step 103 · Down
+Blue bicycle clearly
+visible. Stop.
+Up (m)
+(c) Blue bicycle search. Starting 354.44 m away, the UAV searches
+near buildings to its left and verifies the bicycle from a closer down-
+ward view, stopping 4.37 m from the target.
+Target Description: Red Fire Hydrant — On grass beside a paved road near a canal
+and bridge.
+UAV trajectory
+Decision points
+Start
+End
+GT target
+140.17 m
+74.87 m
+Step 1 · Front
+Low starting view.
+Ascend to search.
+Step 15 · Front
+Red object by the
+road. Move closer.
+Step 24 · Front
+Track the candidate
+ahead. Approach.
+Step 27 · Down
+Mistake the red
+structure for the
+hydrant. Stop.
+Up (m)
+(d) Red fire hydrant search. A red roadside object prompts an
+approach, but the UAV stops without clear evidence of the hydrant’s
+characteristic body or valves, 74.87 m from the annotated target.
+Figure A3
+Case studies on TravelUAV. Each panel shows the executed trajectory, selected observations and decisions, and
+annotated target location.
+E.3
+TravelUAV
+Purple Motorcycle Search. In Figure A3a, the bridge and
+yellow lane markings focus the search on the road segment
+specified by the instruction (Step 20). Downward views re-
+veal the candidate’s purple color and motorcycle shape as
+the UAV approaches (Steps 21–23). Starting 78.54 m from
+the target, it stops at a distance of 3.24 m.
+Search for a Man in a Dark Cap. In Figure A3b, a red
+tent provides a landmark that guides the UAV along the road
+(Step 13). The front view then reveals a man wearing a
+white long-sleeved shirt, gray shorts, and a dark cap (Step
+15). These attributes match the instruction, supporting iden-
+tification and a stop 11.79 m from the target.
+Blue Bicycle Search. In Figure A3c, the UAV starts
+354.44 m from the target and explores a wide area. Build-
+ings in the left view prompt it to turn and search nearby
+(Step 98). After spotting a blue bicycle below, it descends
+for closer inspection (Step 101).
+The downward view
+confirms the bicycle’s color and shape, and the UAV stops
+4.37 m from the target (Step 103).
+Red Fire Hydrant Search. Figure A3d illustrates a false
+target confirmation. The UAV approaches a red object on
+grass beside a paved road (Steps 15–24), whose color and
+location make it a plausible candidate. However, the closer
+downward view shows a box-shaped object without clear ev-
+idence of the upright body or valve outlets characteristic of
+a hydrant (Step 27). The agent nevertheless stops, 74.87 m
+19
+
+
+from the annotated target.
+Remarks. These episodes illustrate how landmarks nar-
+row exploration and closer views reveal attributes needed
+for identification. The hydrant failure shows that matching
+color and scene context can still mislead the VLM when the
+target’s characteristic shape remains unverified.
+20

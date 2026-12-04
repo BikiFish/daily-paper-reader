@@ -1,0 +1,1290 @@
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Wonjeong Ryu1,*, Cholmin Kang1,*, Junyong Kang1 and Hyunjung Shim1,†
+1KAIST AI
+*Equal Contribution, †Corresponding Author
+High altitude
+(Wide view)
+Descend to focus
+Low altitude
+(Zoomed view)
+(1) Wide view
+111
+Front camera
+Down camera
+(3) Zoomed view
+(2) Descend
+Figure 1: Alt-UAV adjusts its altitude to search above surrounding structures and obtain close-range observations for target
+verification.
+Language-guided UAV target search requires locating potential targets and verifying that they match the
+instruction. High-altitude observations provide broad coverage at the expense of object scale, and low-altitude
+observations offer more detail but are more vulnerable to occlusion. We propose Alt-UAV, a training-free
+single-UAV agent that plans observation altitudes and viewpoints for search and verification. For search, it uses
+an online 3D global map to select an altitude that meets a same-altitude relative coverage requirement without
+unnecessary ascent. When a distant detection is selected as a candidate, Alt-UAV initiates inspection and jointly
+plans altitude and horizontal position under distance, viewing-angle, and map-based visibility constraints.
+The UAV then lands only after a vision-language model confirms the candidate in a close-range image. On
+TravelUAV, Alt-UAV outperforms the training-free baseline in success rate across both seen and unseen settings.
+Controlled comparisons further show the benefit of search-altitude planning when candidate inspection and
+close-range confirmation are retained.
+1. Introduction
+In language-guided target search, a UAV must explore its surroundings and judge whether an object it finds
+matches the description in the instruction. Unlike recognition on a given image, this task requires the UAV to
+choose where to observe from, which determines whether the target is visible and recognizable. We call an
+observation decisive evidence when it allows the appearance and relevant spatial relations of a candidate to be
+checked against the instruction. Since acquiring such evidence depends on visibility, apparent object scale, and
+viewpoint, the core problem in UAV target search is to choose observations that satisfy these conditions for
+target verification.
+A UAV controls its observations through horizontal motion and altitude. Many UAV search methods select
+the next region or viewpoint from semantic 3D maps (Ji et al., 2026; Chen et al., 2026) and keep altitude fixed
+arXiv:2611.39376v1  [cs.RO]  29 Nov 2026
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+0%
+10%
+20%
+3.5%
+4.3%
+8.1%
+15.7%
+5 m
+10 m
+20 m
+50 m
+VGGT distance error
+0%
+25%
+50%
+75%
+100%
+90%
+79%
+49%
+21%
+5 m
+10 m
+20 m
+50 m
+SAM 3 recall
+5 m
+10 m
+20 m
+50 m
+found
+missed
+Altitude
+(a)
+50%
+60%
+70%
+80%
+90%
+100%
+80%
+20 m
+86%
+15 m
+86%
+10 m
+78%
+5 m
+69%
+0 m
+SAM 3 found
+distance to target
+0%
+25%
+50%
+75%
+100%
+Altitude
+90%
+70%
+5 m
+79%
+56%
+10 m
+front view
+down view
+SAM 3 recall
+far
+near
+arrival
+found
+missed
+(b)
+Figure 2: (a) Analysis of recognition performance as a function of altitude. The left graph shows SAM 3 (Carion et al.,
+2026) performance at different altitudes when prompted with the target. The right graph shows VGGT-based (Wang et al.,
+2025a) 3D lifting errors for pixels corresponding to the target. In both graphs, the x-axis is the altitude above the target.
+And y-axis is the recall in the left graph and the relative distance error in the right graph. This analysis uses the same
+samples described in Section 4.3. (b) Analysis of recognition performance when flying to the target. The left graph shows
+the fraction of targets that SAM 3 (Carion et al., 2026) detects at each distance to the target, among the targets detected
+at least once on the way. The right graph shows SAM 3 recall for the front view and the down view taken at the same
+altitude. The x-axis is the horizontal distance to the target in the left graph and the altitude in the right graph. And y-axis
+is the detected fraction in the left graph and the recall in the right graph. This analysis uses the same samples described in
+Section 4.3.
+or set it only as part of that selection. However, altitude directly affects three requirements of target observation.
+First, it determines whether the view clears surrounding structures (visibility). Second, it sets a minimum
+distance to the ground, which limits how large objects can appear (scale). Third, at a given horizontal distance,
+it sets the depression angle, which determines whether a target is seen from the side or from above (viewpoint).
+Choosing an altitude involves a trade-off. Climbing clears structures but reduces apparent object scale,
+and descending increases scale at the risk of occlusion. Prior work on UAV target search and environmental
+monitoring addresses this trade-off with precomputed models that relate altitude to recognition accuracy for
+fixed target classes (Meera et al., 2019; Stache et al., 2023). In language-guided search, we do not have such
+calibrated models for every free-form description, so Alt-UAV plans observation altitudes online from 3D map
+geometry instead. To avoid choosing a single altitude in this setting, AeroDuo places one UAV at a high altitude
+and another at a low altitude for detailed search (Wu et al., 2025). Because using multiple UAVs imposes
+additional cost, communication, and operational constraints (Federal Aviation Administration), a single UAV
+performing both roles must alternate between climbing to survey and descending to inspect, which requires
+deciding both when to change altitude and how high to fly.
+This decision is challenging because each altitude-dependent property causes a distinct perception failure,
+and changing altitude to avoid one failure leads to the next in a cycle. Visibility. At low altitude, tall structures
+such as buildings and trees can block the target. Scale. Climbing higher than needed to clear these structures
+makes objects appear small, which degrades both detection (Carion et al., 2026) and 3D localization (Wang
+et al., 2025a) (Figure 2a). At long range, the agent can miss targets or accept a distant false positive as
+confirmation and terminate the search at the wrong object. Viewpoint. Approaching a candidate at the search
+altitude places the UAV directly overhead, where the target leaves the view of the front camera and is often
+missed in the downward view (Figure 2b). Descending to obtain a side view brings occlusion back. Recent
+language-guided aerial agents use VLM judgments to adjust altitude (Tong et al., 2026; Song et al., 2026) or
+score exploratory views by coverage gain (Chen et al., 2026; Song et al., 2026). VLM-based altitude decisions
+are vulnerable to spatial reasoning errors (Yang et al., 2025), thus an ascent can still leave the scene occluded
+or shrink objects without a useful gain in coverage. Coverage gain favors newly revealed regions, but a view
+that exposes more space can still lack the detail and viewing-angle needed to confirm target identity. This
+2
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+motivates us to compare candidate altitudes and plan inspection poses on a 3D map before moving, and to use
+the VLM to judge target identity from the acquired images.
+We propose a training-free single-UAV agent called Alt-UAV that plans search altitude and candidate in-
+spection on an online 3D map. (1) Search altitude. Alt-UAV compares predicted surface coverage with a
+ground-only reference at the same altitude. It selects an altitude that meets this coverage requirement without
+unnecessary ascent. The coverage requirement guides search based on exposed surfaces on the map. The
+decline in recognition performance at higher altitudes motivates the limit on ascent (Figure 2a). This geometric
+policy does not require a target-specific recognition model. (2) Candidate inspection. Alt-UAV jointly selects
+altitude and horizontal position to plan an observation pose around each candidate. It enforces distance and
+viewing-angle bounds together with a map-based line-of-sight constraint. The agent selects a feasible pose by
+motion cost and replans as new observations update the map and candidate position. (3) Target confirmation.
+Positive or uncertain judgments from a distance initiate inspection rather than landing. The VLM checks
+whether the candidate matches the instruction in the new close-range image and the UAV lands only after a
+positive judgment.
+Our contributions are summarized as follows:
+• We analyze how altitude links visibility, apparent object scale, and viewpoint in language-guided single-
+UAV target search.
+• We propose a search-altitude planning that couples a same altitude relative coverage requirement with
+altitude selection to avoid unnecessary ascent.
+• Our training-free agent plans candidate inspection under distance, viewing-angle, and map-based visibility
+constraints and requires VLM confirmation from the resulting close-range image before landing.
+2. Related Work
+2.1. Language-Guided UAV Navigation
+Surveys on UAVs cover control (Mahony et al., 2012), motion planning (Goerzen et al., 2010), computer
+vision (Kanellakis and Nikolakopoulos, 2017), and the future of small drones (Kumar and Michael, 2012;
+Floreano and Wood, 2015). Learned control now matches human racing champions (Kaufmann et al., 2023),
+and camera-equipped UAVs have long supported search and rescue (Doherty and Rudol, 2007; Goodrich et al.,
+2008; Lin and Goodrich, 2009; Waharte and Trigoni, 2010). More recently, natural language has guided UAVs
+in route following (Blukis et al., 2018; Liu et al., 2023b), assisted object search (Wang et al., 2025b), and dialog
+navigation (Fan et al., 2023). When the goal is an object described by nearby landmarks (Lee et al., 2025)
+or by its appearance (Xiao et al., 2025), the agent must decide where to explore and whether a candidate is
+the target. Learned policies make both decisions from training data. Such policies generalize across tasks and
+embodiments (Zhang et al., 2026), handle long flights (Jiang et al., 2025; Tang et al., 2026b), adapt visual
+detail by search stage (Tang et al., 2026a), and decide when to land (Xu et al., 2026a). Post-training on failed
+tasks (Wang et al., 2026) or collision-avoidance preferences (Xu et al., 2026b) further improves their success
+rate at the cost of additional training.
+Training-free agents avoid this cost by querying pretrained LLMs and VLMs (Achiam, 2023; Team et al.,
+2023; Liu et al., 2023a; Chen et al., 2024; Hurst et al., 2024; OpenAI, 2026; Anthropic, 2026) and turning their
+answers into motion. For example, an LLM reasons over a top-down map of landmarks (Gao et al., 2025), or a
+VLM points to where to fly in the image (Hu et al., 2025; Xu et al., 2026c; Ding et al., 2026). PRPSearcher and
+SoraNav also remember explored space to guide the search (Ji et al., 2026; Song et al., 2026). Recognizing the
+target, however, depends on the view. On TravelUAV (Wang et al., 2025b) a UAV flying at high altitude can
+pass over the target without detecting it (Ding et al., 2026). Alt-UAV plans its altitude and viewpoint on a 3D
+map, and the VLM selects candidates to inspect and judges them from the resulting views.
+2.2. Altitude-Aware Observation Planning
+A higher altitude provides a wider and less occluded view but makes objects appear smaller. Path planners
+handle this trade-off with altitude-dependent models of sensing accuracy (Meera et al., 2019; Stache et al.,
+3
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+yes / unclear
+no
+yes
+no
+no
+confirm
+confirm
+Input
+"The blue car ...
+next to a fence ..."
+pose
+front view
+down view
+Pretrained models
+Depth model
+3D global map
+Detector
+"blue car"
+VLM
+yes / no / unclear
+(3) Target confirmation
+Distant
+Is the boxed object the target
+that the instruction describes?
+Close-range
+Is this object the target?
+Answer yes or no only.
+(1) Search altitude
+hmin
+H ⋆
+t
+visible
+blocked
+(2) Candidate inspection
+dc
+H ⋆
+t
+move
+scale
+viewpoint
+visibility
+Landing
+dc
+Figure 3: Overview of Alt-UAV. Before each move, Alt-UAV casts rays on the online 3D global map to predict the views from
+candidate poses (hollow UAVs), and then moves from its current pose (solid UAV) toward a pose whose predicted view
+satisfies the current stage. (1) For the search altitude, the UAV climbs from ℎmin to 𝐻⋆
+𝑡, the lowest altitude at which the
+predicted coverage relative to a ground-only reference meets the threshold, so it avoids excess ascent and the resulting loss
+of object scale. (2) For candidate inspection, because an approach at the search altitude would leave the candidate blocked
+by the roof, the UAV selects a 3D pose from which the candidate lies within 𝑑𝑐(scale), inside the vertical field of view of
+the front camera (viewpoint), and unoccluded on the map (visibility). (3) For target confirmation, the VLM judges the
+candidate at each stage transition, where a distant yes or unclear initiates inspection, a close-range yes (within 𝑑𝑐) permits
+landing, and a close-range no rejects the candidate and returns the UAV to search.
+2023; Carpin et al., 2013), and AeroDuo splits search and close inspection between a high and a low UAV (Wu
+et al., 2025). However, a single UAV must perform both roles, and the higher it searches, the smaller the target
+appears. In FlySearch, VLM agents indeed succeed less often when they start higher (Pardyl et al., 2025).
+Recent agents therefore adjust altitude to the target size (Xiao et al., 2026) or, like ViSA, in 10m steps (Tong
+et al., 2026). ViSA notes that altitude changes alone leave facades partly hidden without sideways moves or
+camera tilt (Tong et al., 2026), which motivates planning altitude and viewpoint simultaneously.
+Choosing an altitude and viewpoint means deciding where to observe from, which is a core question of
+active perception (Bajcsy, 1988; Bajcsy et al., 2018). Next-best-view planning addresses this question by
+predicting what each candidate view reveals in a partial scene model (Connolly, 1985; Maver and Bajcsy, 1993;
+Scott et al., 2003; Bircher et al., 2016; Strand et al., 2025). Object-search agents face the same question in
+both exploration and verification. To explore, they rank frontiers (Yamauchi, 1997) using language-grounded
+values (Yokoyama et al., 2024) or Voronoi graphs (Wu et al., 2024), or select aerial viewpoints that surround
+frontiers and candidates (Gao et al., 2026) or see promising frontiers (Chen et al., 2026). To verify candidates,
+they move closer (Lei et al., 2024), combine multiple views (Yin et al., 2024), or check the surrounding
+region against dialog cues (Qi et al., 2026). OA-IPP (Meera et al., 2019) combines target-belief maps with an
+altitude-dependent detector model and AeroBelief (Xiao et al., 2026) adjusts altitude by target size. (Gao et al.,
+2026) generate viewpoints around frontiers and potential targets and use a learned policy to select action
+nodes. In contrast, Alt-UAV selects an inspection pose by motion-action cost only after distance, viewing-angle,
+and map-based line-of-sight constraints are met. (Strand et al., 2025) optimize camera pose under visibility
+and geometry objectives where visibility weights favor less observed surfaces. Alt-UAV uses a ground-only
+reference at each candidate altitude to define a relative surface coverage requirement for search. It selects
+an altitude that meets this requirement without unnecessary ascent. Once a candidate is selected, inspection
+plans a close-range pose under distance, viewing-angle, and map-based visibility constraints, and the VLM
+checks the resulting image against the instruction before landing.
+4
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+3. Method
+Overview. Without task-specific training, Alt-UAV takes instructions, front/down camera views, and pose x𝑡to
+output motion or landing actions. Instead of learned policies or direct VLM action queries, it casts rays on an
+online 3D map to evaluate surface coverage during search and line of sight to candidates during inspection,
+while the VLM judges target identity from the acquired camera images.
+Algorithm 1 Alt-UAV
+1: Inputs: instruction ℐ, depth model (Wang et al., 2025a),
+detector (Carion et al., 2026), VLM (Bai et al., 2025)
+2: for each step 𝑡do
+3:
+Update the 3D global map ℳ𝑡
+(depth model)
+4:
+Detect objects that match the target
+(detector)
+5:
+if target confirmed at close range then (Section 3.3)
+6:
+return LAND
+7:
+else if a candidate is selected then
+(Section 3.3)
+8:
+Plan a move to an inspection pose
+(Section 3.2)
+9:
+else
+10:
+𝐻⋆
+𝑡←search altitude on ℳ𝑡
+(Eq. (3.2))
+11:
+Plan a move at altitude 𝐻⋆
+𝑡
+(Section 3.1)
+12:
+end if
+13:
+Execute the move as a motion action
+14: end for
+Alt-UAV operates in three stages as described in
+Figure 3 and Algorithm 1. First, it selects a search
+altitude that meets a relative coverage requirement
+without unnecessary ascent (Section 3.1). Second,
+it inspects candidates under distance, angle, and
+visibility constraints (Section 3.2). Third, it verifies
+whether the candidate matches the instruction in a
+close-range image before landing (Section 3.3). All
+three stages share three pretrained modules oper-
+ating solely on the two camera views and pose x𝑡.
+Map module: maintains a metric voxel occupancy
+map ℳ𝑡(Tian et al., 2023) for planning by accumu-
+lating predicted depths (Wang et al., 2025a) trans-
+formed via x𝑡. Detection module: uses SAM 3 (Car-
+ion et al., 2026) to segment target-named objects,
+projecting each object 𝑖’s mask center along its ray
+to the first occupied voxel to obtain 3D position 𝑃𝑖
+and UAV distance 𝑑𝑖. Detections are classified as
+close-range if 𝑑𝑖≤𝑑𝑐and distant otherwise, with the confirmation threshold 𝑑𝑐set below the task success
+radius 𝑟succ. Judgment module: queries the VLM (Qwen3-VL-Instruct (Bai et al., 2025)) to extract the target
+name for detection, judge whether boxed object 𝑖matches the instruction (𝑗𝑖∈{yes, no, unclear}), or point
+to the target when detection fails. Given the VLM’s limited spatial reasoning (Yang et al., 2025), it outputs
+neither altitudes nor actions. The action space comprises motion actions (𝑑fwd
+𝑡
+, 𝑑dn
+𝑡, ∆𝜓𝑡) and LAND. The
+UAV executes LAND only upon target confirmation (Section 3.3). Otherwise, the UAV moves toward planned
+inspection poses or search altitudes, exploring horizontally via frontier-based exploration (Yamauchi, 1997)
+along the instructed direction during the search.
+3.1. Search Altitude
+We compare the horizontal extent of visible mapped surfaces against a ground-only reference at the same
+altitude, and select an altitude that meets the coverage requirement without unnecessary ascent.
+Let ℋbe a set of altitude levels between ℎmin and ℎmax, measured relative to the surface beneath the UAV
+by triangulation from the down images. For each level ℎ∈ℋand front or down view 𝑣∈{F, D}, we cast
+rays from a camera at altitude ℎonto a map ℳ. The resulting coverage 𝐶𝑣(ℎ; ℳ) counts the horizontal grid
+cells hit within range 𝑟max and measures the extent of the visible surfaces such as the ground and the tops of
+structures. Since the camera footprint expands with altitude even on flat ground, we compare the coverage
+predicted on the current map ℳ𝑡with the coverage on a ground-only reference map ℳ∅at the same altitude:
+𝜌𝑣(ℎ) = 𝐶𝑣(ℎ; ℳ𝑡)
+𝐶𝑣(ℎ; ℳ∅),
+(3.1)
+where the reference coverage is assumed positive. Because the two maps have different visible cells, this ratio
+compares coverage extents rather than cell-wise overlap. In the current map ℳ𝑡, the numerator 𝐶𝑣(ℎ; ℳ𝑡)
+measures the horizontal spread of all visible surfaces, such as the ground and rooftops, whereas the denomina-
+tor 𝐶𝑣(ℎ; ℳ∅) gives the reference footprint for the same camera view at altitude ℎ. This ground-only reference
+accounts for how the camera footprint changes with altitude rather than assuming that targets lie on the
+ground. The numerator counts a rooftop hit as coverage even though the ground beneath that roof remains
+hidden. Before a candidate is found, this relative surface coverage guides the search altitude. Because this rule
+relies solely on mapped 3D geometry rather than predicted detection accuracy, it requires no target-specific
+recognition profile. Once a candidate is selected, the UAV shifts from this scene-level search criterion to close-
+5
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+range viewpoint planning under distance, viewing-angle, and map-based line-of-sight constraints (Section 3.2).
+We select the search altitude at which the coverage ratio in both views meets the threshold 1 −𝜖:
+𝐻⋆
+𝑡= min
+{︃
+ℎ∈ℋ⃒⃒⃒⃒⃒
+𝜌𝑣(ℎ) ≥1 −𝜖,
+∀𝑣∈{F, D}
+}︃
+.
+(3.2)
+We apply this threshold to both views because the detector runs on both images. A smaller 𝜖demands greater
+surface coverage relative to the flat-ground reference, and taking the minimum altitude in Eq. (3.2) satisfies
+this requirement without climbing higher than needed and shrinking object scale.
+Recomputing 𝐻⋆
+𝑡on the updated map at every step, the UAV changes its altitude one level at a time, climbing
+whenever below 𝐻⋆
+𝑡but descending only when more than one level above it, to avoid oscillation. If no level in
+ℋsatisfies Eq. (3.2), the UAV relocates to a position from which it can safely climb when the space ahead is
+blocked. Otherwise, it descends one level if the lower path is clear, or holds altitude.
+3.2. Candidate Inspection
+Inspection begins upon selecting a candidate, a distant detection judged as either yes or unclear, or a VLM-
+pointed pixel mapped like a mask center when detection fails. This inclusive selection accommodates small
+distant objects and missed detections. Since candidates are unconfirmed, the UAV inspects them one at a time
+at position 𝑃to obtain decisive evidence before landing.
+A direct approach to 𝑃does not guarantee a suitable view for verification. Overhead views may lose or
+miss 𝑃across front or down cameras (Figure 2b), and nearby structures cause occlusion. Once inspection
+begins, the UAV jointly selects altitude and horizontal position around 𝑃under distance, viewing-angle, and
+map-based visibility constraints.
+For a pose x (position and heading), let 𝑑(x) and 𝜃(x) be the length and downward angle of the line of
+sight from the front camera at x to 𝑃. We cast this line of sight onto ℳ𝑡as in search and set 𝑉𝑡(x) = 1 if it
+passes through no intervening occupied voxel before reaching the candidate voxel, and 𝑉𝑡(x) = 0 otherwise.
+The inspection poses are those that satisfy the three geometric constraints:
+𝒬𝑡(𝑃) =
+⎧
+⎨
+⎩x⃒⃒⃒⃒⃒⃒
+𝑑(x) ≤𝑑𝑐
+(scale)
+𝜃(x) < 𝜙/2
+(viewpoint)
+𝑉𝑡(x) = 1
+(visibility)
+⎫
+⎬
+⎭,
+(3.3)
+where 𝜙is the vertical field of view of the front camera. The distance bound brings the UAV within a fixed
+range 𝑑𝑐across all targets so that the VLM judges the candidate from a close-range image. The angle bound
+keeps the candidate within this field of view, while the visibility test excludes map-predicted occlusions.
+Together, the distance and angle bounds keep the pose within 𝑑𝑐sin(𝜙/2) above 𝑃and push higher poses
+farther back, setting altitude relative to the candidate rather than surrounding structures. From 𝒬𝑡(𝑃), the
+UAV selects the goal pose requiring the fewest motion actions:
+x⋆
+𝑡= arg min
+x∈𝒬𝑡(𝑃)
+𝑐𝑡(x),
+(3.4)
+where 𝑐𝑡(x) counts the motion actions needed to reach x without collision on ℳ𝑡. While the constraints in
+𝒬𝑡(𝑃) define feasible close-range poses on the current map, the UAV selects the one with the smallest 𝑐𝑡(x),
+and the VLM then checks the resulting close-range image against the instruction (Section 3.3).
+As the UAV approaches the candidate, new observations update both the estimated position 𝑃and the map
+ℳ𝑡. After every motion action, we replan the inspection pose on the updated map (Bircher et al., 2016) and
+choose actions that keep the candidate in the front camera view.
+3.3. Target Confirmation
+The last stage decides whether to land. Landing requires stronger evidence than starting an inspection because
+it ends the episode and cannot be undone, and judging a target from a distance is prone to error (Pardyl et al.,
+2025). A distant positive or uncertain judgment initiates inspection rather than landing. As the UAV moves
+6
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Table 1: Quantitative comparison on the Test Seen split across Full, Easy, and Hard evaluation sets. † indicates methods
+based on AeroVLA, which introduces fuzzy direction guidance to provide the relative direction to the target at each
+navigation step. We evaluate PRPSearcher with collisions ignored, following its released implementation (Ji et al., 2026).
+The best results are in bold, and the second-best results are underlined.
+Method
+Full
+Easy
+Hard
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+NavFoM (Zhang et al., 2026)
+93.05
+29.17
+49.24
+25.03
+58.98
+32.91
+53.16
+27.87
+143.83
+23.58
+43.40
+20.80
+NeuroKalman (Tang et al., 2026b)
+71.56
+25.86
+58.73
+22.43
+42.70
+30.52
+62.70
+25.86
+105.07
+20.11
+53.90
+18.21
+AeroVLA† (Xu et al., 2026a)
+65.88
+47.96
+57.69
+38.54
+43.76
+49.30
+61.30
+37.14
+93.16
+46.30
+53.23
+40.26
+FreqNav† (Tang et al., 2026a)
+64.16
+51.55
+60.79
+41.67
+45.64
+49.81
+60.54
+38.04
+86.99
+53.70
+61.10
+46.14
+RefineFly† (Wang et al., 2026)
+54.96
+56.33
+65.40
+45.98
+37.60
+56.28
+67.39
+42.91
+76.36
+56.38
+62.94
+49.75
+AeroDPO† (Xu et al., 2026b)
+53.30
+60.93
+67.49
+48.47
+36.03
+63.73
+70.75
+47.13
+74.60
+57.48
+63.47
+50.11
+PRPSearcher (Ji et al., 2026)
+62.21
+36.67
+63.19
+29.20
+54.85
+41.12
+71.65
+31.27
+71.13
+31.18
+52.76
+26.65
+Alt-UAV (Ours)
+44.15
+55.29
+69.68
+44.75
+35.95
+55.30
+71.52
+42.75
+54.25
+55.28
+67.40
+47.21
+Alt-UAV† (Ours)
+34.92
+65.23
+76.09
+51.86
+23.94
+67.94
+80.08
+51.40
+48.45
+61.89
+71.18
+52.43
+toward the planned close-range pose (Section 3.2), it evaluates the candidate at every step and defers the final
+decision until a close-range view is acquired.
+At every step, a new detection 𝑖placed near 𝑃on the map is taken as the candidate and updates 𝑃. Once
+the candidate is at close range, the VLM judges it again with only yes or no, and the decision on this detection 𝑖
+at each step is
+⎧
+⎪
+⎨
+⎪
+⎩
+LAND
+if 𝑑𝑖≤𝑑𝑐and 𝑗𝑖= yes,
+reject
+if 𝑑𝑖≤𝑑𝑐and 𝑗𝑖= no,
+defer
+otherwise.
+(3.5)
+Only a close-range observation thus ends the inspection with a decision, and the same yes that merely starts
+an inspection from afar permits a landing at close range. In this way, Alt-UAV uses uncertain distant cues to
+guide inspection and requires a positive close-range judgment before landing. To avoid repeated inspections
+within the action budget, the UAV ignores any candidate rejected at close range for the rest of the episode
+and returns to the search altitude (Section 3.1) to resume searching. If a detected candidate disappears for
+several consecutive steps, the UAV resumes the search without a decision. A candidate location pointed to by
+the VLM is approached like any other candidate. It becomes a detected candidate once an object is detected
+there and is rejected if none appears even at close range. A detection that is already within 𝑑𝑐when first seen
+in the search stage needs no approach and is decided by Eq. (3.5) at once.
+4. Experiments
+4.1. Experimental Setup
+Dataset. We evaluate Alt-UAV on TravelUAV Wang et al. (2025b), a target-oriented VLN benchmark in AirSim
+with 12k instruction-trajectory pairs from 22 outdoor urban, rural, and natural environments. Each instruction
+describes the target, its relative direction, and its surroundings. The agent must visually search for the target
+and stop on its own within 200 actions. Whereas AerialVLN Liu et al. (2023b) uses predefined motion primitives
+and CityNav Lee et al. (2025) focuses on geographic grounding, TravelUAV simulates physical 3D flight for
+visual target search, which allows us to evaluate both altitude changes and stopping at the target. We report
+results on the Seen, Unseen Object, and Unseen Map splits.
+Evaluation Metrics. Following the benchmark protocol, we adopt Success Rate (SR), Oracle Success Rate (OSR),
+Navigation Error (NE), and Success weighted by Path Length (SPL) Anderson et al. (2018). All distances are
+computed in 3D space to account for both horizontal displacement and altitude, and the success threshold is
+set to 20m (Wang et al., 2025b).
+4.2. Main Results
+Tables 1 to 3 compare Alt-UAV with learning-based navigation policies and the training-free agent PRPSearcher
+across the Seen, Unseen Object, and Unseen Map splits. To control for pretrained model capacity, we evaluate
+7
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Table 2: Quantitative comparison on the Test Unseen Object split across Full, Easy, and Hard evaluation sets. The
+experimental setup and notations follow Table 1.
+Method
+Full
+Easy
+Hard
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+NavFoM (Zhang et al., 2026)
+108.04
+29.83
+47.99
+27.20
+70.51
+32.54
+50.72
+29.54
+133.01
+28.03
+46.18
+25.64
+NeuroKalman (Tang et al., 2026b)
+71.01
+32.48
+60.82
+28.50
+44.50
+42.50
+66.50
+37.37
+84.50
+27.50
+58.00
+24.50
+AeroVLA† (Xu et al., 2026a)
+61.45
+56.60
+64.86
+46.61
+45.72
+56.94
+64.11
+43.76
+69.27
+56.43
+65.24
+48.03
+FreqNav† (Tang et al., 2026a)
+58.39
+57.23
+70.75
+47.00
+36.96
+56.94
+72.73
+45.02
+69.06
+57.38
+69.76
+47.99
+RefineFly† (Wang et al., 2026)
+53.42
+59.72
+68.31
+51.34
+35.49
+63.80
+72.09
+50.97
+62.34
+57.70
+66.43
+51.52
+AeroDPO† (Xu et al., 2026b)
+47.31
+67.41
+71.55
+57.54
+33.31
+67.47
+72.73
+54.27
+54.27
+67.38
+70.95
+59.16
+PRPSearcher (Ji et al., 2026)
+59.43
+34.50
+56.12
+29.39
+53.48
+44.50
+73.21
+35.37
+62.39
+29.52
+47.62
+26.42
+Alt-UAV (Ours)
+37.36
+67.57
+79.17
+58.46
+29.60
+70.33
+82.78
+57.40
+41.22
+66.19
+77.38
+58.99
+Alt-UAV† (Ours)
+35.60
+70.75
+78.86
+60.15
+21.41
+75.60
+83.73
+60.86
+42.65
+68.33
+76.43
+59.80
+Table 3: Quantitative comparison on the Test Unseen Map split across Full, Easy, and Hard evaluation sets. The experimental
+setup and notations follow Table 1.
+Method
+Full
+Easy
+Hard
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+NavFoM (Zhang et al., 2026)
+125.10
+6.30
+18.95
+5.68
+102.41
+6.77
+20.07
+6.04
+170.58
+5.36
+15.71
+4.97
+NeuroKalman (Tang et al., 2026b) 100.32
+8.34
+34.15
+7.12
+69.50
+9.15
+38.50
+7.50
+140.00
+7.20
+28.00
+6.50
+AeroVLA† (Xu et al., 2026a)
+67.42
+37.58
+52.92
+28.22
+44.99
+41.89
+58.47
+29.72
+99.11
+31.49
+45.09
+26.11
+FreqNav† (Tang et al., 2026a)
+72.91
+39.04
+55.11
+30.50
+53.90
+40.29
+58.82
+29.88
+99.77
+37.28
+49.87
+31.38
+RefineFly† (Wang et al., 2026)
+58.88
+42.97
+60.09
+31.83
+44.02
+46.88
+63.04
+32.44
+79.88
+37.45
+55.92
+30.98
+AeroDPO† (Xu et al., 2026b)
+66.96
+49.16
+57.72
+39.06
+48.70
+52.23
+61.32
+39.48
+92.76
+44.84
+52.64
+38.46
+PRPSearcher (Ji et al., 2026)
+67.54
+36.74
+71.09
+29.74
+57.82
+39.57
+75.76
+30.77
+81.11
+32.75
+64.48
+28.28
+Alt-UAV (Ours)
+52.31
+45.09
+63.78
+34.00
+42.86
+47.95
+67.20
+35.35
+65.67
+41.06
+58.94
+32.08
+Alt-UAV† (Ours)
+45.45
+57.83
+70.67
+42.33
+30.53
+62.75
+76.65
+44.64
+66.53
+50.88
+62.22
+39.06
+PRPSearcher (Ji et al., 2026) with the same pretrained models as Alt-UAV. We also report comparisons against
+SoraNav (Song et al., 2026), adapted to TravelUAV within our pretrained models, in the supplementary
+material.
+Without fuzzy direction guidance, Alt-UAV achieves 55.29%, 67.57%, and 45.09% SR on the Full sets
+of Seen, Unseen Object, and Unseen Map, respectively, which surpasses PRPSearcher by 18.62, 33.07, and
+8.35 percentage points. It also reaches 44.75%, 58.46%, and 34.00% SPL on the three splits, for gains
+of 15.55, 29.07, and 4.26 percentage points over PRPSearcher. Because both agents share the exact same
+pretrained modules and instruction settings, these margins demonstrate that explicit search-altitude and
+viewpoint planning substantially improves both target discovery and path efficiency across seen and unseen
+settings.
+With fuzzy direction guidance, Alt-UAV achieves the highest SR and SPL among all compared methods
+across all three Full sets. It reaches 65.23%, 70.75%, and 57.83% SR on Seen, Unseen Object, and Unseen Map,
+respectively, outperforming the strongest learned policy, AeroDPO, by 4.30, 3.34, and 8.67 percentage points,
+alongside SPL gains of 3.39, 2.61, and 3.27 percentage points. Without any task-specific training, Alt-UAV
+surpasses learned navigation policies under the same guidance and achieves its largest lead on Unseen Map,
+where trained policies degrade in unfamiliar layouts.
+As seen in Figure 4, Alt-UAV climbs above rooftops to search (1) and detects a candidate 66m away (2). It
+then descends to a planned inspection viewpoint (3) and confirms the target before landing (4), while AeroVLA
+stuck near a building (A). The distant detection guides inspection, while newly acquired close-range evidence
+determines landing.
+4.3. Ablation Study
+All ablations were run on 476 episodes sampled from the TravelUAV training split. We grouped the episodes by
+environment, target size, start-to-target distance, and difficulty. Also, we sampled each group in proportion to
+its size, so that the episodes include every combination of these attributes that occurs in the training split and
+follow its distribution. None of the pretrained models were trained or fine-tuned on TravelUAV, and test splits
+were reserved for main comparisons.
+Search-altitude Planning. Table 4 compares search-altitude strategies while perception, horizontal exploration,
+8
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Ours: search
+Ours: inspection
+AeroVLA
+AeroVLA end
+Behind buildings
+Target (GT)
+Climb over
+roofs
+Candidate,
+66 m
+AeroVLA:
+stuck
+Descend,
+inspect
+Confirm
+and land
+Target
+(GT)
+Figure 4: Trajectories and observations of Alt-UAV and AeroVLA. Alt-UAV searches above rooftops and descends for
+verification, while AeroVLA becomes stuck near a building.
+Table 4: Ablation of search-altitude planning. We compare search-
+altitude strategies while retaining candidate inspection and close-
+range confirmation in all variants, without fuzzy direction.
+Method
+NE↓
+SR↑
+OSR↑
+SPL↑
+w/o Search-altitude Planning
+102.49 21.64 33.40 17.72
+ViSA-inspired (VLM, ±5m) (Tong et al., 2026)
+67.54
+37.82 48.53 22.23
+Fixed clearance (5m)
+57.58
+41.39 61.13 30.94
+Alt-UAV (Ours)
+47.98 55.04 69.33 45.71
+Table 5: Ablation of inspection and candidate selec-
+tion. Inspection plans the altitude and position for
+viewing a candidate (Section 3.2), and Selection de-
+cides which detections are inspected (Section 3.3).
+The rest of Alt-UAV is the same in every row.
+Inspection Selection
+NE↓
+SR↑
+OSR↑
+SPL↑
+✘
+✘
+47.68 47.90 68.70 39.67
+✘
+✔
+50.81 51.47 67.86 42.75
+✔
+✘
+42.22 51.47 69.33 42.55
+✔
+✔
+47.98 55.04 69.33 45.71
+candidate inspection, and close-range confirmation remain fixed, without fuzzy direction guidance. Without
+search-altitude planning, the UAV follows minor terrain changes at its initial ground height and detours around
+buildings and trees, achieving 21.64% SR and 33.40% OSR. The ViSA-inspired baseline (Tong et al., 2026)
+selects +5m, 0m, or −5m from the current views and altitude history at each search step and achieves 37.82%
+SR and 22.23 SPL. Fixed clearance uses the 3D map to climb 5m above obstacles on the forward path and
+returns to 5m above the ground afterward, reaching 41.39% SR. This rule sets altitude from path obstacles
+rather than predicted scene coverage. Alt-UAV instead evaluates relative surface coverage in both views and
+limits further ascent once the requirement is met (Eq. (3.2)). The recognition and localization trends in Figure
+2a motivate this ascent limit. Alt-UAV achieves 55.04% SR, 69.33% OSR, and 45.71 SPL, exceeding fixed
+clearance by 13.65 percentage points in SR, 8.20 points in OSR, and 14.77 points in SPL. These gains support
+selecting search altitude for observation rather than path clearance alone.
+Inspection & Selection. Table 5 evaluates candidate inspection and candidate selection while search-altitude
+planning and close-range confirmation (Eq. (3.5)) remain fixed. Selection queries the VLM before approach
+to filter out distant detections that do not match the instruction. Without inspection, however, the UAV flies
+directly toward the selected candidate at the search altitude rather than a planned close-range pose, so even
+a true target can become occluded or leave the front view as the UAV nears it (Figure 2b). This geometric
+limitation is consistent with the higher NE (50.81 vs. 42.22) and lower OSR (67.86% vs. 69.33%) of selection
+alone relative to inspection alone.
+Inspection plans close-range viewpoints under distance, viewing-angle, and map-based visibility constraints
+in Eq. (3.3) to keep the candidate observable during approach, which achieves the lowest NE (42.22) and
+highest OSR (69.33%). Even with unobstructed views, however, SR plateaus at 51.47% because a detector
+built for short noun phrases only matches object categories and cannot verify full descriptions or relations
+across the scene. Before approach, the agent still requires the VLM to evaluate the candidate within the broader
+scene context so that it does not pursue every category match as a valid target.
+While each component alone stops at 51.47% SR, their combination reaches 55.04% SR and 45.71 SPL.
+Scene-level VLM selection is effective only when the subsequent approach preserves a clear view of the chosen
+candidate, and geometric viewpoint planning translates into successful confirmation only when directed at
+9
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+candidates that satisfy the instruction relations across the scene.
+5. Conclusion
+We presented a training-free single-UAV agent called Alt-UAV for language-guided target search. Its search-
+altitude policy couples a same-altitude relative coverage requirement with an altitude selection rule that avoids
+unnecessary ascent. The agent plans candidate inspection poses under distance and viewing-angle bounds
+with a map-based visibility constraint and lands only after a positive VLM judgment on a new close-range
+image. Experiments on TravelUAV show that Alt-UAV achieves the highest success rate among the compared
+training-free agents across seen and unseen splits. Controlled comparisons further confirm that both the search
+altitude policy and the combination of candidate selection and inspection contribute to performance.
+References
+J Achiam. Gpt-4 technical report. arXiv preprint arXiv:2303.08774, 2023.
+Peter Anderson, Angel Chang, Devendra Singh Chaplot, Alexey Dosovitskiy, Saurabh Gupta, Vladlen Koltun, Jana
+Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva, and Amir R. Zamir. On evaluation of embodied
+navigation agents. arXiv preprint arXiv:1807.06757, 2018. URL https://arxiv.org/abs/1807.06757.
+Anthropic. System card: Claude Opus 5.5. Anthropic, September 2026. URL https://www.anthropic.
+com/claude-opus-5-5-system-card. Accessed: November 13, 2026.
+Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui Chen, Zesen Cheng, Lianghao Deng, Wei Ding,
+Chang Gao, Chunjiang Ge, et al. Qwen3-vl technical report. arXiv preprint arXiv:2511.21631, 2025.
+Ruzena Bajcsy. Active perception. Proceedings of the IEEE, 76(8):996–1005, 1988. doi: 10.1109/5.5968. URL
+https://doi.org/10.1109/5.5968.
+Ruzena Bajcsy, Yiannis Aloimonos, and John K. Tsotsos. Revisiting active perception. Autonomous Robots, 42
+(2):177–196, 2018. doi: 10.1007/s10514-017-9615-3. URL https://link.springer.com/article/
+10.1007/s10514-017-9615-3.
+Andreas Bircher, Mina Kamel, Kostas Alexis, Helen Oleynikova, and Roland Siegwart. Receding horizon"
+next-best-view" planner for 3d exploration. In 2016 IEEE international conference on robotics and automation
+(ICRA), pages 1462–1468. IEEE, 2016.
+Valts Blukis, Dipendra Misra, Ross A. Knepper, and Yoav Artzi. Mapping navigation instructions to continuous
+control actions with position-visitation prediction. In Proceedings of the 2nd Conference on Robot Learning,
+volume 87 of Proceedings of Machine Learning Research, pages 505–518, 2018. URL https://proceedings.
+mlr.press/v87/blukis18a.html.
+Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoubhik Debnath, Ronghang Hu, Didac Suris Coll-Vinent,
+Chaitanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, Andrew Huang, et al. Sam 3: Segment anything
+with concepts. In International conference on learning representations, volume 2026, pages 138846–138923,
+2026.
+Stefano Carpin, Derek Burch, Nicola Basilico, Timothy H Chung, and Mathias Kölsch. Variable resolution search
+with quadrotors: Theory and practice. Journal of Field Robotics, 30(5):685–701, 2013.
+Xuecheng Chen, Zongzhuo Liu, Jianfa Ma, Bang Du, Tiantian Zhang, Xueqian Wang, and Boyu Zhou. AirHunt:
+Bridging VLM semantics and continuous planning for efficient aerial object navigation. IEEE Robotics
+and Automation Letters, 11(11):12495–12502, 2026. doi: 10.1109/LRA.2026.3730212. URL https:
+//doi.org/10.1109/LRA.2026.3730212.
+Zhe Chen, Jiannan Wu, Wenhai Wang, Weijie Su, Guo Chen, Sen Xing, Muyan Zhong, Qinglong Zhang,
+Xizhou Zhu, Lewei Lu, et al. Internvl: Scaling up vision foundation models and aligning for generic visual-
+linguistic tasks. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages
+24185–24198, 2024.
+10
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Cl Connolly. The determination of next best views. In Proceedings. 1985 IEEE international conference on robotics
+and automation, volume 2, pages 432–435. IEEE, 1985.
+Hongyu Ding, Sizhuo Zhang, Ziming Xu, Jinwen Guo, Hongxiu Liu, Xingzhi Cheng, Zixuan Chen, Haifei Qi,
+Duo Wang, Hao Xu, Jieqi Shi, Yifan Zhang, Jing Huo, Jian Cheng, Yang Gao, and Jiebo Luo. Uni-LaViRA:
+Language-vision-robot actions translation for unified embodied navigation. arXiv preprint arXiv:2605.27582,
+2026. URL https://arxiv.org/abs/2605.27582.
+Patrick Doherty and Piotr Rudol. A uav search and rescue scenario with human body detection and geolocal-
+ization. In Australasian joint conference on artificial intelligence, pages 1–13. Springer, 2007.
+Yue Fan, Winson Chen, Tongzhou Jiang, Chun Zhou, Yi Zhang, and Xin Wang. Aerial vision-and-dialog
+navigation. In Findings of the Association for Computational Linguistics: ACL 2023, pages 3043–3061, 2023. doi:
+10.18653/v1/2023.findings-acl.190. URL https://aclanthology.org/2023.findings-acl.190/.
+Federal Aviation Administration. 14 CFR Part 107: Small unmanned aircraft systems. Electronic Code of
+Federal Regulations. URL https://www.ecfr.gov/current/title-14/chapter-I/subchapter-F/
+part-107. Sections 107.35 and 107.205. Accessed: November 12, 2026.
+Dario Floreano and Robert J Wood. Science, technology and the future of small autonomous drones. nature,
+521(7553):460–466, 2015.
+Junjie Gao, Yuqi Chen, Yongzhou Pan, Yaosheng Deng, Jiaping Xiao, and Mir Feroskhan. Flying to image-
+specified objects: 3D quadrotor navigation via cross-graph memory and viewpoint planning. In Proceedings of
+the IEEE/RSJ International Conference on Intelligent Robots and Systems, 2026. URL https://arxiv.org/
+abs/2606.29917.
+Yunpeng Gao, Zhigang Wang, Pengfei Han, Linglin Jing, Dong Wang, and Bin Zhao. Exploring spatial repre-
+sentation to enhance LLM reasoning in aerial vision-language navigation. arXiv preprint arXiv:2410.08500,
+2025. URL https://arxiv.org/abs/2410.08500v3.
+Chad Goerzen, Zhaodan Kong, and Bernard Mettler.
+A survey of motion planning algorithms from the
+perspective of autonomous uav guidance. Journal of Intelligent and Robotic Systems, 57(1):65–100, 2010.
+Michael A Goodrich, Bryan S Morse, Damon Gerhardt, Joseph L Cooper, Morgan Quigley, Julie A Adams, and
+Curtis Humphrey. Supporting wilderness search and rescue using a camera-equipped mini uav. Journal of
+Field Robotics, 25(1-2):89–110, 2008.
+Chih Yao Hu, Yang-Sen Lin, Yuna Lee, Chih-Hai Su, Jie-Ying Lee, Shr-Ruei Tsai, Chin-Yang Lin, Kuan-Wen Chen,
+Tsung-Wei Ke, and Yu-Lun Liu. See, point, fly: A learning-free VLM framework for universal unmanned
+aerial navigation. In Proceedings of the 9th Conference on Robot Learning, volume 305 of Proceedings of
+Machine Learning Research, pages 4697–4708, 2025. URL https://proceedings.mlr.press/v305/
+hu25e.html.
+Aaron Hurst, Adam Lerer, Adam P Goucher, Adam Perelman, Aditya Ramesh, Aidan Clark, AJ Ostrow, Akila
+Welihinda, Alan Hayes, Alec Radford, et al. Gpt-4o system card. arXiv preprint arXiv:2410.21276, 2024.
+Yatai Ji, Zhengqiu Zhu, Yong Zhao, Beidan Liu, Chen Gao, Yihao Zhao, Sihang Qiu, Yue Hu, and Quanjun Yin.
+Towards autonomous UAV visual object search in city space: Benchmark and agentic methodology. Proceedings
+of the AAAI Conference on Artificial Intelligence, 40(22):18342–18350, 2026. doi: 10.1609/aaai.v40i22.38898.
+URL https://ojs.aaai.org/index.php/AAAI/article/view/38898.
+Wen Jiang, Li Wang, Kangyao Huang, Wei Fan, Jinyuan Liu, Shaoyu Liu, Hongwei Duan, Bin Xu, and Xiangyang
+Ji. LongFly: Long-horizon UAV vision-and-language navigation with spatiotemporal context integration.
+arXiv preprint arXiv:2512.22010, 2025. doi: 10.48550/arXiv.2512.22010. URL https://arxiv.org/
+abs/2512.22010.
+Christoforos Kanellakis and George Nikolakopoulos. Survey on computer vision for uavs: Current developments
+and trends. Journal of Intelligent & Robotic Systems, 87(1):141–168, 2017.
+11
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Elia Kaufmann, Leonard Bauersfeld, Antonio Loquercio, Matthias Müller, Vladlen Koltun, and Davide Scara-
+muzza. Champion-level drone racing using deep reinforcement learning. Nature, 620(7976):982–987,
+2023.
+Vijay Kumar and Nathan Michael. Opportunities and challenges with autonomous micro aerial vehicles. The
+International Journal of Robotics Research, 31(11):1279–1291, 2012.
+Jungdae Lee, Taiki Miyanishi, Shuhei Kurita, Koya Sakamoto, Daichi Azuma, Yutaka Matsuo, and Naka-
+masa Inoue.
+CityNav: A large-scale dataset for real-world aerial navigation.
+In Proceedings of the
+IEEE/CVF International Conference on Computer Vision, pages 5912–5922, 2025. doi: 10.1109/ICCV51701.
+2025.00559. URL https://openaccess.thecvf.com/content/ICCV2025/html/Lee_CityNav_A_
+Large-Scale_Dataset_for_Real-World_Aerial_Navigation_ICCV_2025_paper.html.
+Xiaohan Lei, Min Wang, Wengang Zhou, Li Li, and Houqiang Li. Instance-aware exploration-verification-
+exploitation for instance imagegoal navigation. In 2024 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 16329–16339. IEEE, 2024.
+Lanny Lin and Michael A Goodrich. Uav intelligent path planning for wilderness search and rescue. In 2009
+IEEE/RSJ International Conference on Intelligent Robots and Systems, pages 709–714. IEEE, 2009.
+Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee. Visual instruction tuning. Advances in neural
+information processing systems, 36:34892–34916, 2023a.
+Shubo Liu,
+Hongsheng Zhang,
+Yuankai Qi,
+Peng Wang,
+Yanning Zhang,
+and Qi Wu.
+Aeri-
+alVLN:
+Vision-and-language
+navigation
+for
+UAVs.
+In
+Proceedings
+of
+the
+IEEE/CVF
+Interna-
+tional Conference on Computer Vision, pages 15384–15394, 2023b.
+doi:
+10.1109/ICCV51070.
+2023.01411. URL https://openaccess.thecvf.com/content/ICCV2023/html/Liu_AerialVLN_
+Vision-and-Language_Navigation_for_UAVs_ICCV_2023_paper.html.
+Robert Mahony, Vijay Kumar, and Peter Corke. Multirotor aerial vehicles: Modeling, estimation, and control of
+quadrotor. IEEE robotics & automation magazine, 19(3):20–32, 2012.
+Jasna Maver and Ruzena Bajcsy. Occlusions as a guide for planning the next view. IEEE transactions on pattern
+analysis and machine intelligence, 15(5):417–433, 1993.
+Ajith Anil Meera, Marija Popović, Alexander Millane, and Roland Siegwart. Obstacle-aware adaptive informative
+path planning for uav-based target search. In 2019 International Conference on Robotics and Automation
+(ICRA), pages 718–724. IEEE, 2019.
+OpenAI. GPT-6 Astra system card. OpenAI Deployment Safety Hub, September 2026. URL https://
+deploymentsafety.openai.com/gpt-6-astra. Accessed: November 13, 2026.
+Adam Pardyl, Dominik Matuszek, Mateusz Przebieracz, Marek Cygan, Bartosz Zieliński, and Ma-
+ciej Wołczyk.
+FlySearch:
+Exploring how vision-language models explore.
+In Advances in
+Neural Information Processing Systems,
+volume 38,
+pages 185979–186011,
+2025.
+doi:
+10.
+52202/085713-5594.
+URL https://proceedings.nips.cc/paper_files/paper/2025/hash/
+f52af341acf1ed3d1978607d3b608f8a-Abstract-Datasets_and_Benchmarks_Track.html.
+Yu Qi, Hongyu Li, Shaofei Huang, Tianrui Hui, Yaxiong Wang, Lechao Cheng, Zhun Zhong, Si Liu, and
+Meng Wang.
+Parse, search, and confirmation: Training-free aerial vision-and-dialog navigation with
+chain-of-thought reasoning and structured spatial memory. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, pages 23859–23868, 2026. URL https://openaccess.thecvf.
+com/content/CVPR2026/html/Qi_Parse_Search_and_Confirmation_Training-Free_Aerial_
+Vision-and-Dialog_Navigation_with_Chain-of-Thought_CVPR_2026_paper.html.
+William R Scott, Gerhard Roth, and Jean-François Rivest. View planning for automated three-dimensional
+object reconstruction and inspection. ACM Computing Surveys (CSUR), 35(1):64–96, 2003.
+Hongyu Song, Rishabh Dev Yadav, Cheng Guo, and Wei Pan. SoraNav: Adaptive UAV task-centric navigation
+via zero-shot VLM reasoning. In Proceedings of the IEEE/RSJ International Conference on Intelligent Robots
+and Systems, 2026. URL https://arxiv.org/abs/2510.25191.
+12
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Felix Stache, Jonas Westheider, Federico Magistri, Cyrill Stachniss, and Marija Popović. Adaptive path planning
+for uavs for multi-resolution semantic segmentation. Robotics and autonomous systems, 159:104288, 2023.
+Sigrid Helene Strand, Thomas Wiedemann, Bram Burczek, and Dmitriy Shutin. Enhancing uav search under
+occlusion using next best view planning. IEEE Journal of Selected Topics in Applied Earth Observations and
+Remote Sensing, 19:1085–1096, 2025.
+Yin Tang, Jiawei Ma, Jiahao Li, Hao Zhang, Zhemin Sun, Jianqiao Sun, and Deyu Zhang. FreqNav: Stage-wise
+frequency routing for object-oriented aerial vision-language navigation. arXiv preprint arXiv:2608.00970,
+2026a. doi: 10.48550/arXiv.2608.00970. URL https://arxiv.org/abs/2608.00970.
+Yin Tang, Jiawei Ma, Jinrui Zhang, Alex Jinpeng Wang, and Deyu Zhang. Mitigating error accumulation in
+continuous navigation via memory-augmented kalman filtering. In Proceedings of the 43rd International
+Conference on Machine Learning, volume 306 of Proceedings of Machine Learning Research, pages 118972–
+118987. PMLR, 2026b. URL https://proceedings.mlr.press/v306/tang26m.html.
+Gemini Team, Rohan Anil, Sebastian Borgeaud, Jean-Baptiste Alayrac, Jiahui Yu, Radu Soricut, Johan Schalk-
+wyk, Andrew M Dai, Anja Hauth, Katie Millican, et al. Gemini: a family of highly capable multimodal models.
+arXiv preprint arXiv:2312.11805, 2023.
+Xiaoyu Tian, Tao Jiang, Longfei Yun, Yue Wang, Yilun Wang, and Hang Zhao. Occ3d: A large-scale 3d occupancy
+prediction benchmark for autonomous driving. arXiv preprint arXiv:2304.14365, 2023.
+Haoyu Tong, Xiangyu Dong, Xiaoguang Ma, Haoran Zhao, Yaoming Zhou, and Chenghao Lin. Visa-enhanced
+aerial vln: A visual-spatial reasoning enhanced framework for aerial vision-language navigation. arXiv
+preprint arXiv:2603.08007, 2026.
+Sonia Waharte and Niki Trigoni. Supporting search and rescue operations with uavs. In 2010 international
+conference on emerging security technologies, pages 142–147. IEEE, 2010.
+Boxiong Wang, Hui Kang, Geng Sun, Jiahui Li, Chao Yu, and Daxin Tian. RefineFly: Failure-aware post-training
+for aerial vision-language navigation. arXiv preprint arXiv:2608.09467, 2026. doi: 10.48550/arXiv.2608.
+09467. URL https://arxiv.org/abs/2608.09467.
+Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny.
+Vggt: Visual geometry grounded transformer. In 2025 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 5294–5306. IEEE, 2025a.
+Xiangyu Wang, Donglin Yang, Ziqin Wang, Hohin Kwan, Jinyu Chen, Wenjun Wu, Hongsheng Li, Yue Liao, and
+Si Liu. Towards realistic UAV vision-language navigation: Platform, benchmark, and methodology. In The
+Thirteenth International Conference on Learning Representations, 2025b. URL https://openreview.net/
+forum?id=rUvCIvI4eB.
+Pengying Wu, Yao Mu, Bingxian Wu, Yi Hou, Ji Ma, Shanghang Zhang, and Chang Liu. VoroNav: Voronoi-based
+zero-shot object navigation with large language model. In Proceedings of the 41st International Conference on
+Machine Learning, volume 235 of Proceedings of Machine Learning Research, pages 53757–53775, 2024. URL
+https://proceedings.mlr.press/v235/wu24u.html.
+Ruipu Wu, Yige Zhang, Jinyu Chen, Linjiang Huang, Shifeng Zhang, Xu Zhou, Liang Wang, and Si Liu. Aeroduo:
+Aerial duo for uav-based vision and language navigation. In Proceedings of the 33rd ACM International
+Conference on Multimedia, pages 2576–2585, 2025.
+Jianqiang Xiao, Yuexuan Sun, Yixin Shao, Boxi Gan, Rongqiang Liu, Yanjin Wu, Weili Guan, and Xiang Deng.
+UAV-ON: A benchmark for open-world object goal navigation with aerial agents. In Proceedings of the 33rd
+ACM International Conference on Multimedia, pages 13023–13029, 2025. doi: 10.1145/3746027.3758251.
+URL https://doi.org/10.1145/3746027.3758251.
+Jianqiang Xiao, Xiang Deng, Yuexuan Sun, Yanjin Wu, Wenbiao Yan, and Liqiang Nie. Dual-layer semantic-
+spatial belief mapping for aerial object goal navigation. arXiv preprint arXiv:2609.08164, 2026. URL
+https://arxiv.org/abs/2609.08164.
+13
+
+
+Alt-UAV: Altitude-Aware Agent for UAV Navigation
+Peng Xu, Zhengnan Deng, Jiayan Deng, Zonghua Gu, and Shaohua Wan. AeroVLA: A vision-language-action
+model for UAV navigation via minimalist end-to-end control. In Computer Vision – ECCV 2026, volume 17057
+of Lecture Notes in Computer Science, pages 289–305. Springer, 2026a. doi: 10.1007/978-3-032-37335-9_16.
+URL https://link.springer.com/chapter/10.1007/978-3-032-37335-9_16.
+Peng Xu, Chengcheng Wang, and Shaohua Wan. AeroDPO: Unleashing lightweight UAV navigation with
+high-fidelity perception and automated preference optimization. arXiv preprint arXiv:2608.07557, 2026b.
+URL https://arxiv.org/abs/2608.07557.
+Zhenxing Xu, Yihong Lu, Weidong Bao, Zhengqiu Zhu, Jingxuan Zhou, Zhichuang Wang, Ji Wang, Lihua Liu,
+and Wei He. Fly0: Persistent metric anchoring for zero-shot aerial vision-language navigation. arXiv preprint
+arXiv:2602.15875, 2026c. URL https://arxiv.org/abs/2602.15875.
+Brian Yamauchi. A frontier-based approach for autonomous exploration. In Proceedings 1997 IEEE International
+Symposium on Computational Intelligence in Robotics and Automation CIRA’97.’Towards New Computational
+Principles for Robotics and Automation’, pages 146–151. IEEE, 1997.
+Jihan Yang, Shusheng Yang, Anjali W Gupta, Rilyn Han, Li Fei-Fei, and Saining Xie. Thinking in space: How
+multimodal large language models see, remember, and recall spaces. In 2025 IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR), pages 10632–10643. IEEE, 2025.
+Hang Yin, Xiuwei Xu, Zhenyu Wu, Jie Zhou, and Jiwen Lu. SG-Nav: Online 3D scene graph prompting for
+LLM-based zero-shot object navigation. In Advances in Neural Information Processing Systems, volume 37,
+pages 5285–5307, 2024. doi: 10.52202/079017-0171. URL https://papers.nips.cc/paper_files/
+paper/2024/hash/098491b37deebbe6c007e69815729e09-Abstract-Conference.html.
+Naoki Yokoyama, Sehoon Ha, Dhruv Batra, Jiuguang Wang, and Bernadette Bucher. VLFM: Vision-language
+frontier maps for zero-shot semantic navigation. In Proceedings of the IEEE International Conference on
+Robotics and Automation, pages 42–48, 2024. doi: 10.1109/ICRA57147.2024.10610712. URL https:
+//doi.org/10.1109/ICRA57147.2024.10610712.
+Jiazhao Zhang, Anqi Li, Yunpeng Qi, Minghan Li, Jiahang Liu, Shaoan Wang, Haoran Liu, Gengze
+Zhou, Yuze Wu, Xingxing Li, Yuxin Fan, Wenjun Li, Zhibo Chen, Fei Gao, Qi Wu, Zhizheng Zhang,
+and He Wang.
+Embodied navigation foundation model.
+In International Conference on Learning
+Representations, 2026.
+URL https://proceedings.iclr.cc/paper_files/paper/2026/hash/
+ceb45c48e29e7f49b0b47edb98e43691-Abstract-Conference.html.
+14

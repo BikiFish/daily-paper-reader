@@ -1,0 +1,1240 @@
+IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED SEPTEMBER, 2026
+1
+Ask to Land: Learning a Mask-Conditioned
+Open-Vocabulary Landing Policy via Differentiable
+Physics
+Fangyu Sun, Guanyan Wu, Yang Deng, Jiahao Cui, Fanxing Li, Yuxiang Huang, Wenxian Yu, Danping Zou
+Abstract—Existing drone landing systems, whether model-based
+or learning-based, typically rely on predefined visual markers (e.g.,
+ArUco tags) or are trained for specific platform categories, and
+often assume structured target motion. Recent open-vocabulary
+studies enable text-prompted target selection, but integrating
+this capability with learned closed-loop landing control remains
+underexplored. To this end, we present Ask to Land, a mask-
+conditioned framework that enables a quadrotor to land on
+various platforms described by a user in natural language,
+including randomly moving platforms. The core of our approach
+is the integration of a frozen state-of-the-art open-vocabulary
+perception frontend (YOLO-World with MobileSAM) and a
+control policy learned by differentiable physics. By providing real-
+time, task-agnostic semantic segmentation masks as policy inputs,
+our framework enables the drone to land on prompt-selected
+targets without target-specific fine-tuning while continuously
+tracking dynamic target motion during descent. The frozen
+frontend processes the prompt, while the policy receives the
+mask without text embeddings or category labels. To efficiently
+optimize the control policy, we leverage differentiable physics
+learning via Backpropagation-Through-Time (BPTT), and employ
+a carefully designed reward that enforces visual alignment with the
+landing target and altitude-adaptive descent speed, together with
+stable control. Real-world deployments validate that our approach
+achieves landings on diverse user-specified objects, including static
+and moving platforms.
+Index Terms—Autonomous landing, open-vocabulary policy,
+differentiable physics learning.
+I. INTRODUCTION
+Imagine a rescue drone deployed in a disaster zone. Its
+mission is to land safely on a moving pickup truck or a
+distinctly colored supply box. The drone does not know the
+exact appearance of the target beforehand, and the target’s
+position changes unpredictably. Landing in such unstructured
+scenarios requires the drone to recognize user-specified targets
+on the fly and continuously adjust its descent speed to match
+unknown target motions.
+Current autonomous landing systems struggle with these
+real-world conditions. Classical model-based methods often
+require predefined visual markers (like ArUco tags) or exact
+geometric priors of the landing pad [1]–[4]. Learning-based
+Manuscript received: May 19, 2026; Revised: July 19, 2026; Accepted:
+September 10, 2026. This paper was recommended for publication by Editor
+Giuseppe Loianno upon evaluation of the Associate Editor and Reviewers’
+comments. This work was supported by the National Science Foundation of
+China (62073214).(Corresponding author: Danping Zou.)
+All authors are with the School of Automation and Perception, Shanghai
+Jiao Tong University, China (e-mail: dpzou@sjtu.edu.cn).
+Digital Object Identifier (DOI): see top of this page.
+Green ball
+Blue cube
+Yellow book
+Black chair
+Fig. 1. Open-vocabulary multi-platform landings. The frozen frontend selects
+prompt-specified platforms for the mask-conditioned policy without target-
+specific fine-tuning.
+methods typically train the drone for specific object categories
+[5]–[9]. Recent open-vocabulary systems enable prompt-based
+landing-target selection, but do not learn a closed-loop policy
+that maps the selected target representation directly to low-
+level commands throughout the complete landing process [10]–
+[13]. Furthermore, existing dynamic landing systems often
+assume the target moves along a known path [7], [8], and
+this assumption frequently fails when a platform changes its
+trajectory randomly.
+To address these challenges, we propose Ask to Land, a mask-
+conditioned framework designed to enable robust autonomous
+drone landing on diverse, user-specified platforms, including
+dynamic platforms that move along random trajectories. First, to
+overcome the limitations of predefined platform categories and
+achieve prompt-based target selection and controller transfer,
+we incorporate the semantic segmentation mask as the policy
+input. During real-world deployment, we leverage a frozen
+open-vocabulary detector, YOLO-World [14], in conjunction
+with a lightweight segmentation module, MobileSAM [15].
+Guided by natural language prompts, this frontend generates
+real-time, task-agnostic semantic masks of the desired landing
+surface. By conditioning the control policy on these semantic
+representations rather than platform-specific labels or geometric
+priors, the learned policy can be applied to user-specified
+platforms of varying shapes, sizes, and categories, without
+requiring target-specific fine-tuning.
+Beyond open-vocabulary perception, we tackle the dynamic
+landing problem with a differentiable composite reward that
+arXiv:2611.34020v1  [cs.RO]  25 Nov 2026
+
+
+2
+IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED SEPTEMBER, 2026
+Deployment
+“Landing on the green ball”
+𝐚𝑡
+Simulated Environment
+π
+𝐚𝑡
+Differentiable
+Dynamics
+Real World
+64×48
+64×48
+State
+Image
+State
+Image
+Forward propagation
+Backward propagation
+𝒗𝑡
+𝝎𝑡
+𝒒𝑡
+𝐜𝑡
+𝒗𝑡
+𝝎𝑡
+𝒒𝑡
+𝐜𝑡
+Sim-to-real transfer
+Real-to-sim alignment
+Real
+Dynamics
+𝒓𝒕
+𝒙𝒚+ 𝒓𝒕
+𝒗𝒛+ 𝒓𝒕
+𝒗𝒊𝒔+ 𝒓𝒕
+𝒓𝒆𝒈
+Differentiable Reward:
+Latency Compensation
+System Identification
+Fig. 2. System overview. BPTT trains the mask-conditioned policy through differentiable quadrotor dynamics, while the mask is used only in the forward pass.
+At deployment, the frozen YOLO-World–MobileSAM frontend converts the prompted target into the binary mask.
+first enforces persistent semantic visual alignment with the
+moving target, and then jointly encourages planar tracking
+and altitude-adaptive descent speed. In addition, we employ
+domain randomization and curriculum learning during training.
+We randomize platform geometry and appearance, ground-plane
+motion with varying low speeds, as well as the initial positions
+of both the platform and the drone. The curriculum gradually
+increases task difficulty, starting from static platforms and
+progressing toward dynamic tasks with random trajectories and
+speeds. Finally, to improve training efficiency, we optimize the
+policy with Backpropagation-Through-Time (BPTT) through
+fully differentiable quadrotor dynamics, exploiting analytic
+gradients through the dynamics for faster convergence.
+Our main contributions are:
+• We introduce a mask-conditioned open-vocabulary landing
+system that integrates prompt-based target selection with
+a landing policy trained via differentiable physics through
+a binary-mask interface. The policy maps the mask
+directly to control commands without receiving language
+embeddings or category labels.
+• We design an appropriate differentiable reward function
+that couples persistent visual alignment with altitude-
+adaptive descent, enabling stable tracking of platforms
+with random trajectories and varying speeds.
+• We validate our system on a real quadrotor using prompt-
+selected static and moving platforms. The system achieves
+accurate and stable landings across diverse targets while
+adapting its descent behavior throughout the approach.
+II. RELATED WORKS
+Autonomous drone landing typically assumes either fixed
+platforms or constrained target motion. Traditional model-
+based approaches, such as visual servoing, rely on pre-defined
+visual markers or geometric priors [1]–[4]. Learning-based
+methods can reduce manual design but are still evaluated
+on fixed platform categories or dedicated landing targets [5]–
+[9]. For moving targets, prior work often assumes predefined
+trajectories or structured motion patterns [7], [8]. Recent
+RL work achieves fast random landing but still relies on a
+specific marker [16]. In contrast, our setting considers prompt-
+selected landing targets and random trajectories with randomly
+varying speeds during descent. Open-vocabulary perception
+has recently become feasible through Vision-Language Models
+and foundation models such as SAM [17], [18]. Previous
+works in robotic manipulation and navigation leverage language-
+conditioned visual representations to achieve zero-shot semantic
+generalization [19]–[21]. Specifically, DOVESEI uses prompted
+segmentation with reactive visual servoing [10], PEACE
+refines segmentation prompts [11], BlabberSeg enables efficient
+onboard aerial segmentation [12], and LLM-Land combines
+language reasoning with MPC [13]. Drawing inspiration from
+these methods, we combine YOLO-World and MobileSAM as
+a lightweight semantic frontend to enable flexible recognition
+and segmentation of prompt-selected landing targets. Our
+distinction lies in learning a mask-to-action closed-loop policy
+by backpropagating through a differentiable model of the full
+quadrotor dynamics, and in evaluating the controller over the
+complete landing process on prompt-selected static objects and
+randomly moving platforms.
+Differentiable physics learning offers an efficient route for
+optimizing control policies by propagating analytic gradients
+through physical dynamics [22]–[24]. In quadrotor research,
+it has shown strong sample efficiency in tasks such as swarm
+obstacle avoidance [25], vision-based stabilization [26], and
+optical flow-based agile flight [27]. Nevertheless, these works
+primarily focus on aggressive flight, rather than stable grounded
+landing tasks for static and moving targets. Building on these
+advances, we use differentiable physics learning to learn a
+mask-conditioned landing policy that couples target tracking
+and altitude-adaptive descent in a unified framework.
+
+
+SUN et al.: ASK TO LAND: LEARNING A MASK-CONDITIONED OPEN-VOCABULARY LANDING POLICY VIA DIFFERENTIABLE PHYSICS
+3
+III. METHODOLOGY
+The overall architecture of our Ask to Land system is
+illustrated in Fig. 2. In the following subsections, we detail
+the core components of our methodology: the real-time open-
+vocabulary perception frontend, the problem formulation via
+differentiable physics learning, and the training details.
+A. Real-time Open-Vocabulary Perception
+For prompt-based target selection, we use a perception
+frontend that leverages the synergy between open-vocabulary
+object detection and promptable semantic segmentation. Unlike
+conventional closed-set visual pipelines that rely on predefined
+category labels, our approach formulates target identification
+as a language-conditioned perception task. By conditioning
+the detection module on arbitrary linguistic descriptions (e.g.,
+“book” or “black chair”), the system can instantly adapt to
+diverse platform semantics and geometries without task-specific
+fine-tuning. As shown in Fig. 3, the perception pipeline operates
+sequentially through three primary stages:
+• Text-Conditioned Target Proposal: Given a streaming
+monocular RGB image and a user-specified text prompt,
+the open-vocabulary detector, YOLO-World [14], gener-
+ates a set of candidate bounding boxes. To ensure robust
+target acquisition during dynamic flight, we employ a
+relaxed confidence threshold to maximize recall, followed
+by a spatial-confidence heuristic that isolates the optimal
+target bounding box exhibiting the highest probability
+score and minimal spatial deviation from the image
+principal point.
+• Prompt-Driven Mask Generation: The selected bound-
+ing box is subsequently utilized as a spatial prior for
+MobileSAM [15]. By extracting geometric prompts from
+the bounding box, MobileSAM selectively attends to
+the specified Region of Interest (RoI), yielding a high-
+fidelity, instance-level binary segmentation mask. This
+cascaded coupling effectively isolates the landing target
+while filtering out unstructured background clutter.
+• Semantic State Representation: To satisfy the dimen-
+sional constraints of the control policy and minimize
+computational latency, the high-resolution binary mask is
+downsampled via bilinear interpolation and subsequently
+binarized to formulate a compact semantic observation
+matrix It ∈R64×48. This task-agnostic representation
+intrinsically decouples the control policy from the visual
+appearance of the platform, thereby supporting transfer
+across the mask geometries, apparent scales, and visibility
+conditions represented during evaluation.
+Original RGB
+YOLO-world Detection
+SAM Mask
+Binary Mask
+Fig. 3. Real-world semantic mask generation pipeline.
+B. Problem Formulation via Differentiable Physics Learning
+The open-vocabulary landing task is formulated as a con-
+tinuous control problem where the objective is to find an
+optimal policy πθ that safely guides a quadrotor to land on
+an arbitrary platform specified by a natural language prompt
+P. At each timestep t, the state is st ∈S, the control input
+is at ∈A, and the agent receives a reward rt = r(st, at).
+An observation ot ∈O is generated based on the current
+state st through an observation model h : S →O, such that
+ot = h(st). The system dynamics are governed by a function
+f : S × A →S, which describes the forward process of the
+system st+1 = f(st, at). The mask-conditioned control policy
+directly maps the observation to the control input at = πθ(ot).
+The objective function J (θ) represents the cumulative
+reward, which is maximized using gradient ascent to determine
+the optimal parameters θ⋆:
+θ⋆= arg max
+θ
+J (θ),
+(1)
+J (θ) =
+N−1
+X
+t=0
+γtrt(st, at) =
+N−1
+X
+t=0
+γtrt(st, πθ(ot))
+=
+N−1
+X
+t=0
+γtrt(st, πθ(h(st))).
+(2)
+θt+1 ←θt + α∇θJ (θt),
+(3)
+where γ is the discount factor, and α is the learning rate. Since
+the system dynamics and the reward are differentiable, this
+objective can be directly optimized via analytic gradient ascent
+with respect to θ.
+Backpropagation-Through-Time (BPTT): By exploiting
+the temporal structure of J (θ) and applying the chain rule
+along the time axis, the policy gradient can be obtained via
+BPTT as
+∇θJ (θ) =
+N−1
+X
+t=0
+γt
+t−1
+X
+i=0
+∂rt
+∂st
+
+
+
+
+
+t−1
+Y
+j=i+1
+∂sj+1
+∂sj
+
+|
+{z
+}
+differentiable dynamics
+
+
+
+
+
+∂si+1
+∂ai
+∂ai
+∂θ
++
+N−1
+X
+t=0
+γt ∂rt
+∂at
+∂at
+∂θ
+(4)
+where the matrix of partial derivatives ∂sj/∂sj−1 is the Jaco-
+bian of the quadrotor dynamics. In practical implementation,
+this continuous process is discretized into a time-stepped
+evolution of the system, expressed as st+1 = st + ˙stdt.
+During backpropagation, gradients are propagate through the
+continuous observation of st and the differentiable dynamics,
+whereas the inputs derived from the mask branch of h(st) are
+treated as fixed and detached from the computational graph.
+C. Differentiable Dynamics
+We employ a fully differentiable quadrotor dynamics model
+˙st for backpropagation in Eq. 5.
+˙s =
+
+
+˙pW
+˙q
+˙vW
+˙ω
+
+=
+
+
+vW
+q ·
+
+0
+ω/2
+
+1
+m (RW B (fT + fD)) + g
+J −1 (τT + τD −ω × Jω)
+
+
+(5)
+
+
+4
+IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED SEPTEMBER, 2026
+where m and J are the mass and diagonal moment-of-inertia
+matrix, pW and vW are the position and velocity vectors
+in the world frame, unit quaternions q are used to represent
+orientations, RW B is the rotation matrix from the body frame
+to the world frame, ω represents angular velocity in the body
+frame. g denotes the gravity vector. fT and τT denote the
+collective thrust in the body-z axis and cumulative body torques
+produced by the rotors. fD and τD denote aerodynamic drag
+force and torque.
+D. Training Details
+1) Observation Space: The observation space is defined by
+ot = {It, ct, st}, where It ∈R64×48 is the downsampled
+binary semantic mask, st
+=
+[qt, vt, ωt]
+∈
+R10 is the
+proprioceptive state vector and ct = [xt, yt, Ivis] ∈R3 is
+the visual alignment vector extracted from the semantic mask.
+xt and yt represent the normalized horizontal and vertical
+coordinates of the landing platform’s centroid in the image
+plane, and Ivis ∈{0, 1} indicates the visibility of the platform.
+During simulation, the rendered semantic segmentation image
+is obtained directly from the simulator. Pixels belonging to the
+landing-platform IDs are set to one, while background pixels
+are set to zero. The mask-derived measurements are:
+xt = xcenter −W/2
+W/2
+,
+(6)
+yt = ycenter −H/2
+H/2
+.
+(7)
+where (xcenter, ycenter) denotes the centroid coordinates of the
+segmented platform region in the image of dimensions H ×W.
+qt ∈R4 denotes the orientation, vt ∈R3 and ωt ∈R3
+represent the linear velocity and angular velocity in the body
+frame, respectively. It is worth noting that the policy does
+not require any prior information (position, depth, or manual
+markers) about the landing platform and relies solely on the
+visual input.
+2) Action Space: Due to its stability in previous quadrotor
+tasks [28]–[30], our mask-conditioned policy is trained to map
+observations directly to collective thrust and body rate (CTBR)
+commands. The action is defined by at = [T, ωx, ωy, ωz] ∈R4.
+These commands are then mapped to the individual motor
+speeds by a low-level controller.
+3) Reward Function: We define a differentiable reward
+function to guide the quadrotor toward a stable landing. At
+each timestep t, the total differentiable reward rt is computed
+as a weighted sum of four terms:
+rt = rxy
+t
++ rvz
+t
++ rvis
+t
++ rreg
+t
+(8)
+where rxy
+t
+denotes the horizontal progress reward, rvz
+t
+is the
+adaptive descent velocity reward, rvis
+t
+represents the visual
+alignment reward, and rreg
+t
+comprises regularization penalties
+for stability.
+Horizontal Progress Reward: To facilitate precise position-
+ing over the landing target, we define a distance-based reward
+in the planar axes:
+rxy
+t
+= −λxy∥pxy
+t
+−gxy
+t ∥
+(9)
+where pxy
+t
+and gxy
+t
+denote the position of the quadrotor and
+the (possibly moving) landing platform in the x-y plane at time
+t, respectively.
+Adaptive Descent Reward: Unlike standard positioning
+tasks, stable landing requires a velocity profile that decreases
+as altitude diminishes. We design an adaptive velocity reward
+rvz
+t
+that encourages the drone to track a height-dependent
+reference velocity vref:
+rvz
+t
+=
+λz
+1 + |vz
+t + vref|
+(10)
+where vz
+t is the current vertical velocity (negative during
+descent). The reference velocity is defined continuously as
+a function of the current altitude ht:
+vref = clip(β · ht, vmin, vmax)
+(11)
+Here, β is the velocity coefficient, which controls the reference
+descent speed. The descent speed is clamped between vmin
+and vmax. This reward design ensures that the descent speed
+adapts automatically with altitude, preventing both excessively
+aggressive and stalled behaviors, and plays a crucial role in
+producing a smooth and continuous landing trajectory.
+Visual Alignment Reward: To ensure the drone keeps
+the landing platform within its field of view and to explicitly
+encourage the policy to learn to land from the visual input, we
+introduce a visual reward rvis
+t
+defined from the analytically
+projected target centroid:
+rvis
+t
+=
+(
+λvis
+ 1 −∥cproj
+t
+∥
+
+,
+Ivis = 1,
+0,
+Ivis = 0.
+(12)
+where cproj
+t
+∈R2 is the normalized image-plane coordinate
+of the target centroid obtained by analytic camera projection.
+When the mask is in view, rvis
+t
+reduces to the smooth term
+(1 −∥cproj
+t
+∥) whose gradient with respect to the quadrotor
+state is defined through the camera projection. When the mask
+is out of view, rvis
+t
+and its gradient are set to zero, and rxy
+t
+guides the drone back toward the platform until visibility. This
+term encourages the agent to center the mask in its field of
+view whenever possible, which enables our policy to achieve
+both static and dynamic landings.
+Stability and Regularization: To minimize oscillation and
+ensure smooth control, we incorporate regularization terms for
+orientation, angular velocity, yaw angle, and control effort:
+rreg
+t
+= −λori
+
+1 −
+q⊤
+t qI
+
+
+−λω∥ωt∥
+−λyaw|ψt| −λa∥at∥−λ∆a∥at −at−1∥
+(13)
+where qI = [1, 0, 0, 0] is the identity quaternion representing
+a level hover, ψt is the yaw angle derived from the quaternion,
+and at is the action vector.
+All reward parameters are set as follows: λxy = 0.5, λz =
+0.2, β = 0.5, vmin = 0.01 m/s, vmax = 0.5 m/s, λvis = 0.1,
+λori = 0.005, λω = 0.001, λyaw = 0.002, λa = 0.005, and
+λ∆a = 0.0025.
+4) Domain Randomization and Curriculum Learning:
+During training, we utilize landing platforms of fundamental
+geometric shapes, such as circles, cubes, and triangles, with
+inner diameters ranging from 0.2m to 0.5m and heights between
+0.01m and 0.5m to provide semantic masks. We also randomize
+the initial positions of the quadrotor and the platform. For
+landing on moving platforms, the platform follows random
+trajectories sampled from a diverse motion set, including
+straight lines, cubic curves, circular arcs, and polygonal paths,
+
+
+SUN et al.: ASK TO LAND: LEARNING A MASK-CONDITIONED OPEN-VOCABULARY LANDING POLICY VIA DIFFERENTIABLE PHYSICS
+5
+with speeds varying from 0 to 2 m/s. To minimize the
+sim-to-real gap, we introduce noise to the centroid features
+extracted from the semantic masks. Specifically, small random
+offsets are added to the normalized pixel coordinates, and the
+visibility indicator is randomly flipped with a low probability to
+simulate segmentation errors and missed detections commonly
+encountered in real-world visual perception.
+We start training with static platforms and randomization
+to stabilize basic descent and visual alignment. We then
+gradually introduce dynamic platforms by first enabling low-
+speed motion, and progressively increasing motion complexity
+(cubic/circular/polygonal paths) and speed variability. This
+curriculum encourages the policy to first master stable static
+landing and visual tracking, and then become robust to
+unscripted time-varying dynamic landing.
+5) Network Architecture: The mask is encoded by a three-
+layer CNN (channels: 6–12–18, kernels: 5–3–3), followed by
+a 256–256 MLP. The 13-dimensional state vector is encoded
+by a 192–192 MLP. The concatenated features are processed
+by a 192–96 actor MLP to produce actions. All hidden layers
+use ReLU activations.
+IV. EXPERIMENTS
+A. Experimental Settings
+We employ the VisFly [31] simulator, a fast-rendering simu-
+lation platform tailored for vision-based quadrotor tasks. The
+training process directly implements gradient backpropagation
+using the short-horizon BPTT algorithm [24]. All simulation
+and training processes are conducted on an Ubuntu 20.04
+machine equipped with an Intel i9-13900K processor and an
+RTX-4090 GPU. To enhance the reproducibility of experiments,
+we provide the specific training parameters for the quadrotor
+platform and the algorithms in Tab. I. We use the success rate
+(SR) and the landing error (LE) as evaluation metrics. A trial
+is successful when both the horizontal and vertical distances
+from the quadrotor to the platform center are below 0.20 m.
+In the real-world experiments, this condition triggers motor-
+speed reduction, and the trial is successful only if the quadrotor
+remains stable on the platform after becoming stationary. LE
+is the horizontal error averaged over successful trials. In the
+ral world, LE is measured by Vicon.
+B. Baseline Comparison
+To evaluate the performance of our landing policy, we
+compare BPTT with PPO [32], SAC [33], a centroid servo,
+and centroid-and-corner IBVS (CC-IBVS) [4]. Except for CC-
+IBVS, which additionally uses four bounding-box corners
+together with fixed camera calibration and nominal platform-
+size parameters, all methods use exactly the same inputs and
+CTBR outputs. All methods are evaluated on the same 50 static
+and 50 moving scenarios. For learning-based methods, SR and
+LE are averaged over three independently trained seeds, with
+LE computed over successful trials. All three learning-based
+methods use the same dense reward terms, while PPO and SAC
+additionally receive terminal success and failure rewards to
+facilitate model-free exploration. Each learning-based method
+is trained for 50 million environment steps using the same set
+TABLE I
+PARAMETERS.
+Parameter
+BPTT
+PPO
+SAC
+Optimizer
+Adam
+Adam
+Adam
+LR schedule
+10−3→10−5 10−4→10−5 10−4→10−5
+Discount
+0.99
+0.99
+0.99
+Horizon
+96
+–
+–
+Clip range
+–
+0.2
+–
+GAE-λ
+–
+0.95
+–
+Soft update τ
+–
+–
+0.005
+Replay size
+100000
+–
+1000000
+Batch size
+25600
+25600
+512
+Quadrotor
+Value
+Mass [kg]
+0.56
+Inertia [g·m2]
+[1.25, 1.28, 2.03]
+Max. thrust/motor [N]
+4.12
+Arm length [m]
+0.075
+Motor constant [s]
+0.035
+of three random seeds. For each run, the final value is the mean
+episodic reward over the last 1,000 episodes, and convergence
+is the earliest point at which the 100-episode moving average
+remains within 5% of this value for 50 consecutive episodes.
+Algorithm-specific hyperparameters are shown in Tab. I. In
+addition to SR and LE, we also record their training time to
+reach convergence for learning-based methods.
+Tab. II summarizes all baselines, while Fig. 4 compares the
+learning curves. Our method benefits from direct optimization
+through analytic gradients, resulting in exceptionally high
+sample efficiency. Specifically, BPTT converges more than
+twice as fast as PPO and SAC because it backpropagates
+analytic gradients through differentiable dynamics. PPO and
+SAC instead treat the dynamics as a black box and rely on
+model-free interaction and exploration. Both visual-servoing
+methods handle static platforms but degrade markedly on
+moving targets, reflecting the limitations of fixed servo laws for
+coupled tracking and descent. Our policy achieves the highest
+SR and remains robust on moving targets. These results clearly
+demonstrate that differentiable physics learning provides a
+much more sample-efficient and effective paradigm for learning
+stable and adaptive landing policies.
+0
+10M
+20M
+30M
+40M
+50M
+Time-steps
+−40
+−20
+0
+20
+40
+Landing Reward Comparison
+BPTT
+PPO
+SAC
+Fig. 4. Learning curves of BPTT, PPO, and SAC under identical settings.
+C. Ablation Study
+We conduct ablative studies to validate the design of our
+strategy, specifically focusing on four key components: the
+effectiveness of the adaptive descent reward rvz
+t , the role
+of the visual alignment reward rvis
+t
+, the contribution of
+
+
+6
+IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED SEPTEMBER, 2026
+TABLE II
+BASELINE COMPARISON (SR/LE IN %/M).
+Method
+Static SR/LE
+Moving SR/LE
+Conv. [h]
+PPO
+94/0.07
+70/0.15
+5.2
+SAC
+90/0.08
+52/0.16
+5.7
+Centroid servo
+82/0.09
+48/0.20
+–
+CC-IBVS [4]
+96/0.07
+64/0.18
+–
+Ours (BPTT)
+98/0.06
+92/0.12
+2.5
+semantic segmentation masks versus centroid-only features and
+centroid features augmented with normalized mask area, and
+the dynamic platforms curriculum. All ablation experiments are
+conducted with identical experimental settings and evaluated
+over 100 randomly generated static and dynamic landing
+platforms.
+Tab. III presents the SR and LE of the ablation study. It can
+be observed that the performance of our policy deteriorates
+when any one of the four components is ablated. Although
+without rvz
+t
+the policy still achieves relatively high SR and
+low LE, it cannot adapt descent velocity to altitude. Fig. 5
+shows three landing trajectories starting from random positions
+for each strategy. As shown in Fig. 5a, when rvz
+t
+is included,
+the descent speed adaptively adjusts according to the altitude,
+exhibiting a stable landing process characterized by initially
+rapid descent followed by slow velocity near touchdown, which
+ensures safety at landing. In the absence of rvz
+t
+(Fig. 5b),
+the descent process becomes highly unstable. At the moment
+of touchdown, the descent velocity spikes to approximately
+−2 m/s, resulting in a highly dangerous landing that lacks
+smoothness and stability.
+In addition, removing the visual alignment reward rvis
+t
+causes
+the SR to drop sharply to 22%, with a marked increase in
+LE, indicating that the model frequently loses target tracking
+when there is no prior information about the target position
+and no explicit incentive to keep the target centered in
+the observation. Centroid-only remains effective (78% SR,
+0.13 m LE), confirming that the centroid provides an image-
+plane alignment cue. Adding normalized mask area improves
+performance by providing an apparent-scale cue. However,
+both compress the target into a few scalars. The full mask
+reaches 99% SR and 0.08 m LE because it preserves spatial
+extent and contour, providing shape, perspective, and partial-
+visibility cues without explicit depth estimation or a predefined
+platform size. Due to the visual alignment reward, the policy
+automatically aligns with the platform, which itself provides
+generalization to minor platform motions. However, without
+the dynamic platforms curriculum, the policy struggles to
+generalize to irregularly moving dynamic targets, resulting in a
+significant drop in performance. The ablation study validates the
+importance of the adaptive descent reward, the visual alignment
+reward, the semantic segmentation representation, and the
+dynamic platforms curriculum for robust and generalizable
+landing.
+D. Sim-to-real Transfer
+We deploy the learned policy on a real quadrotor, which
+is equipped with a data-link module, a video-transmission
+TABLE III
+ABLATION STUDY.
+Ablation
+SR [%]
+LE [m]
+w/o rvz
+t
+(adaptive descent)
+90%
+0.12
+w/o rvis
+t
+(visual alignment)
+22%
+0.18
+w/o dynamic platforms curriculum
+45%
+0.20
+Centroid-only (no segmentation mask)
+78%
+0.13
+Centroid + normalized mask area
+91%
+0.12
+Ours (full)
+99%
+0.08
+Tables II and III use different scenarios. Therefore, the SR are not directly comparable.
+0
+2
+4
+6
+8
+Time (s)
+−0.3
+−0.2
+−0.1
+0.0
+vz (m/s)
+ep corr=0.072
+ep corr=0.141
+ep corr=0.177
+0.5
+1.0
+1.5
+2.0
+2.5
+Height z (m)
+−0.3
+−0.2
+−0.1
+0.0
+vz (m/s)
+vz vs Height z
+ep corr=0.072
+ep corr=0.141
+ep corr=0.177
+vz vs Time
+vz vs Time
+vz vs Height z
+(a) Ours (full) with rvz
+t .
+0
+1
+2
+3
+4
+5
+Time (s)
+−2
+0
+2
+vz (m/s)
+ep corr=0.369
+ep corr=0.380
+ep corr=0.397
+1
+2
+3
+4
+5
+Height z (m)
+−2
+0
+2
+vz (m/s)
+vz vs Height z
+ep corr=0.369
+ep corr=0.380
+ep corr=0.397
+vz vs Time
+vz vs Time
+vz vs Height z
+(b) Ablation study: w/o rvz
+t .
+Fig. 5. Descent velocity with and without rvz
+t ; ep corr is the altitude–velocity
+correlation (lower is better).
+module, and a downward-facing monocular camera for offboard
+computation, as shown in Fig. 6. Inferences for both the
+policy and the open-vocabulary visual frontend are executed
+on a laptop equipped with an NVIDIA RTX 5090 GPU.
+This setup is computationally demanding because generating
+the segmentation mask requires running both YOLO-World
+and MobileSAM in real time. The output frequency of the
+semantic segmentation mask and the control frequency are
+both 30 Hz. The linear velocity is provided by the indoor
+Vicon motion capture system, and the attitude and angular
+velocity are provided by the onboard IMU. The ground-
+station policy denormalizes its CTBR output and publishes
+collective-thrust acceleration and body-rate commands through
+ROS. The interface uses a calibrated thrust model to map
+acceleration to normalized throttle and sends it with the body
+rates as MAVLink ATTITUDE_TARGET messages to an F722
+Betaflight controller. Its onboard rate loop and mixer then
+generate individual motor commands.
+FPV Camera
+Wireless Data Transmission
+Wireless Video Transmission
+Fig. 6. Experimental quadrotor with a downward-facing monocular camera.
+Before the real-world deployment, we conduct system identi-
+fication to measure the total round-trip delay of approximately
+120 ms caused by data and image transmission, and control
+
+
+SUN et al.: ASK TO LAND: LEARNING A MASK-CONDITIONED OPEN-VOCABULARY LANDING POLICY VIA DIFFERENTIABLE PHYSICS
+7
+0
+1
+2
+3
+Time (s)
+−0.4
+−0.2
+0.0
+0.2
+0.4
+rad/s
+X-axis Angular Velocity
+0
+1
+2
+3
+Time (s)
+−0.2
+0.0
+0.2
+rad/s
+Y-axis Angular Velocity
+0
+1
+2
+3
+Time (s)
+−0.10
+−0.05
+0.00
+rad/s
+Z-axis Angular Velocity
+0
+1
+2
+3
+Time (s)
+8
+10
+12
+N
+Z-axis Thrust
+cmd
+real
+sim
+Fig. 7. Simulated and measured CTBR responses after incorporating the measured 120 ms round-trip delay.
+command uplink. By explicitly compensating for this delay in
+simulation training, our policy becomes aware of and adapts to
+the real-world latency. After delay compensation, the simulated
+and real-world CTBR response curves are highly aligned (see
+Fig. 7), effectively narrowing the sim-to-real gap.
+1) Landing on Static Platforms: To validate the open-
+vocabulary landing capability of the system in real-world
+settings, we first deploy the quadrotor on diverse static
+platforms, using natural language prompts to specify landing
+targets. The system switches among different platforms by
+changing only the text prompt supplied to the frozen perception
+frontend. As seen in Fig. 8 and Tab. IV, our approach enables
+robust and stable landings across various platform types,
+including both shapes encountered during simulation (circle,
+rectangle, triangle) and novel, previously unseen objects (e.g.,
+books, chairs, suitcase). For quantitative real-world evaluation,
+we conduct 10 real-world landing trials for each platform type
+(both seen and unseen), with random initial positions. Tab. IV
+lists the platform snapshots, trial-level outcomes (Trials/Succ.),
+and aggregate SR and LE for both seen and unseen categories
+at the bottom. The controller achieves 96.7% SR with low
+LE on seen geometries and 80.0% on targets excluded from
+controller training.
+For unsuccessful trials in Tab. IV, most cases stem from open-
+vocabulary mask errors, including missed detections, abruptly
+flickering segmentation, or excessively small in-view targets
+(e.g., books), which bias centroid estimates and induce lateral
+error. The remaining failures often involve physically compact
+landing platforms (e.g., the triangular pad or the black stool).
+After touchdown, a center-of-mass offset relative to the support
+causes the quadrotor to tip and fall.
+TABLE IV
+REAL-WORLD LANDING PERFORMANCE ON DIFFERENT PLATFORMS.
+Different types of platforms (Trials/Succ.)
+0.5×0.5 m
+10/10
+R=0.25 m
+10/9
+R=0.25 m
+10/10
+R=0.16 m
+10/8
+0.45×0.4 m
+10/8
+0.69×0.4 m
+10/10
+0.4×0.28 m
+10/8
+0.2×0.28 m
+10/6
+0.46×0.41 m
+10/8
+Platform type
+SR[%]
+LE[m]
+Seen (circle/cube/triangle)
+96.7%
+0.09
+Unseen (e.g., books, chairs, suitcase)
+80.0%
+0.13
+R denotes the radius of the platforms.
+（a）
+（d）
+（b）
+（e）
+（c）
+（f）
+Fig. 8. Real-world trajectories on seen (a–c) and unseen (d–f) platforms.
+2) Landing on Moving Platforms: We further evaluate the
+landing policy on dynamic platforms, where the platform
+moves on the ground during descent. To produce random
+platform trajectories, we manually pull the platform during
+dynamic landing tests. For quantitative evaluation, we control
+the platform’s ground-plane speed during each trial and group
+the trials into three speed ranges: [0, 0.5) m/s, [0.5, 1) m/s, and
+[1, 2] m/s. Within each range, we conduct 10 real-world landing
+trials with random initial positions of both the quadrotor and
+the platform. Tab. V summarizes SR, LE, Vicon ground-truth
+platform speed and acceleration, and path curvature computed
+from the recorded horizontal trajectories for each group of trials,
+and Fig. 9 shows the real-world dynamic landing visualizations
+on both seen and unseen platforms with different trajectories.
+The results in Tab. V show that our policy exhibits strong gen-
+eralization to dynamic platforms with random low-speed ground
+motion along diverse trajectories. Fig. 9 further demonstrates
+stable landings on both seen and unseen moving platforms
+when the target follows diverse trajectories, together with
+exceptionally smooth quadrotor landing trajectories.
+Straight line
+Random trajectory
+Suitcase
+Fig. 9. Real-world landing trajectories for a straight path, a semicircular path,
+and a moving suitcase (left to right).
+
+
+8
+IEEE ROBOTICS AND AUTOMATION LETTERS. PREPRINT VERSION. ACCEPTED SEPTEMBER, 2026
+TABLE V
+REAL-WORLD DYNAMIC LANDING PERFORMANCE.
+Speed bin
+[m/s]
+SR [%] LE [m] Mean speed
+[m/s]
+Mean accel.
+[m/s2]
+κ50/κ95
+[m−1]
+[0, 0.5)
+100
+0.11
+0.38 ± 0.06 0.28 ± 0.13 0.08/1.23
+[0.5, 1)
+100
+0.14
+0.72 ± 0.12 0.51 ± 0.11 0.03/0.95
+[1, 2]
+90
+0.16
+1.33 ± 0.21 0.84 ± 0.31 0.04/0.82
+Vicon speed and acceleration are reported as mean±SD over ten trials. κ50/κ95 are
+the median/P95 horizontal-trajectory curvatures.
+V. CONCLUSION AND LIMITATION
+We propose Ask to Land, a mask-conditioned autonomous
+drone landing framework that combines a frozen open-
+vocabulary perception frontend for text-prompt-based target
+recognition with policy optimization via BPTT in a differ-
+entiable quadrotor simulator. As a result, the learned policy
+can adapt the descent behavior without handcrafted heuristics,
+supporting both stable static landing and robust dynamic
+landing. Experimental results demonstrate that the proposed
+framework achieves consistently high success rates and low
+landing errors without target-specific fine-tuning. In addition
+to these contributions, our approach has not yet addressed sce-
+narios with highly cluttered backgrounds, strong outdoor wind
+disturbances, or high-speed dynamic tracking. Furthermore, due
+to current computational resource limitations, direct deployment
+on onboard computing units remains challenging. Future work
+will focus on advancing universal landing capabilities for
+outdoor platforms with high-speed tracking and complex
+backgrounds, and on enabling efficient real-time inference
+on embedded hardware.
+REFERENCES
+[1] J. Ghommam and M. Saad, “Autonomous landing of a quadrotor on
+a moving platform,” IEEE Transactions on Aerospace and Electronic
+Systems, vol. 53, no. 3, pp. 1504–1519, 2017.
+[2] D. Lee, K. Huang, A. Hu, H. Hu, and Y. Xu, “Landing of a quadrotor on
+a moving target using dynamic image-based visual servo control,” IEEE
+Robotics and Automation Letters, vol. 2, no. 2, pp. 1082–1089, 2016.
+[3] D. Falanga, A. Zanchettin, A. Simovic, J. A. Delmerico, and D. Scara-
+muzza, “Vision-based autonomous quadrotor landing on a moving
+platform,” in 2017 IEEE International Symposium on Safety, Security
+and Rescue Robotics (SSRR), 2017, pp. 200–207.
+[4] A. Keipour, G. A. S. Pereira, R. Bonatti, R. Garg, P. Rastogi, G. Dubey,
+and S. Scherer, “Visual servoing approach to autonomous UAV landing
+on a moving vehicle,” Sensors, vol. 22, no. 17, p. 6549, 2022.
+[5] M. Shaker, M. N. Smith, S. Yue, and T. Duckett, “Vision-based landing
+of a simulated unmanned aerial vehicle with fast reinforcement learning,”
+in 2010 International Conference on Emerging Security Technologies,
+2010, pp. 183–188.
+[6] J. E. Kooi and R. Babuˇska, “Inclined quadrotor landing using deep
+reinforcement learning,” in 2021 IEEE/RSJ International Conference on
+Intelligent Robots and Systems (IROS), 2021, pp. 2361–2368.
+[7] A. Rodriguez-Ramos, C. Sampedro, H. Bavle, I. G. Moreno, and
+P. Campoy, “A deep reinforcement learning technique for vision-based
+autonomous multirotor landing on a moving platform,” in 2018 IEEE/RSJ
+International Conference on Intelligent Robots and Systems (IROS), 2018,
+pp. 1010–1017.
+[8] P. Ladosz, M. Mammadov, H. Shin, W. Shin, and H. Oh, “Autonomous
+landing on a moving platform using vision-based deep reinforcement
+learning,” IEEE Robotics and Automation Letters, vol. 9, no. 5, pp.
+4575–4582, 2024.
+[9] Q. Cao, Z. Liu, H. Yu, X. Liang, and Y. Fang, “Autonomous landing of
+the quadrotor on the mobile platform via meta reinforcement learning,”
+IEEE Transactions on Automation Science and Engineering, vol. 22, pp.
+2269–2280, 2025.
+[10] H. M. Bong, R. Zhang, R. de Azambuja, and G. Beltrame, “Dynamic
+open vocabulary enhanced safe-landing with intelligence (DOVESEI),”
+2023, iROS 2023 The Last-Mile Robotics Workshop.
+[11] H. M. Bong, R. Zhang, A. Robillard, R. de Azambuja, and G. Beltrame,
+“PEACE: Prompt engineering automation for CLIPSeg enhancement in
+aerial robotics,” 2023.
+[12] H. M. Bong, R. de Azambuja, and G. Beltrame, “BlabberSeg: Real-time
+embedded open-vocabulary aerial segmentation,” 2024.
+[13] S. Cai, Y. Wu, and L. Zhou, “LLM-Land: Large language models for
+context-aware drone landing,” 2025.
+[14] T. Cheng, L. Song, Y. Ge, W. Liu, X. Wang, and Y. Shan, “Yolo-world:
+Real-time open-vocabulary object detection,” in Proc. IEEE/CVF Conf.
+Comput. Vis. Pattern Recognit. (CVPR), 2024, pp. 16 901–16 911.
+[15] C. Zhang, D. Han, Y. Qiao, J. U. Kim, S.-H. Bae, S. Lee, and C. S.
+Hong, “Faster segment anything: Towards lightweight sam for mobile
+applications,” arXiv preprint arXiv:2306.14289, 2023.
+[16] W. Shin, M. Kim, T. Park, G. Bae, S. Kim, and H. Oh, “Vision-based
+autonomous drone landing on moving platforms with uncertain motion
+via deep reinforcement learning,” IEEE Robotics and Automation Letters,
+2026.
+[17] A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal,
+G. Sastry, A. Askell, P. Mishkin, J. Clark et al., “Learning transferable
+visual models from natural language supervision,” in Proc. Int. Conf.
+Mach. Learn. (ICML), 2021, pp. 8748–8763.
+[18] A. Kirillov, E. Mintun, N. Ravi, H. Mao, C. Rolland, L. Gustafson,
+T. Xiao, S. Whitehead, A. C. Berg, W.-Y. Lo et al., “Segment anything,”
+in Proc. IEEE/CVF Int. Conf. Comput. Vis. (ICCV), 2023, pp. 4015–4026.
+[19] W. Huang, C. Wang, R. Zhang, Y. Li, J. Wu, and L. Fei-Fei, “Voxposer:
+Composable 3d value maps for robotic manipulation with language
+models,” in Proc. Conf. Robot Learn. (CoRL), 2023.
+[20] D. Shah, B. Osinski, B. Ichter, and S. Levine, “Lm-nav: Robotic
+navigation with large pre-trained models of language, vision, and action,”
+in Proc. Conf. Robot Learn. (CoRL), 2023.
+[21] A. Brohan, N. Brown, J. Carbajal, Y. Chebotar, J. Dabis, C. Finn,
+K. Gopalakrishnan, K. Hausman, A. Herzog, J. Hsu et al., “Rt-2: Vision-
+language-action models transfer web knowledge to robotic control,” in
+Proc. Conf. Robot Learn. (CoRL), 2023.
+[22] Y. Song, S. bae Kim, and D. Scaramuzza, “Learning quadruped
+locomotion using differentiable simulation,” in 8th Annual Conference
+on Robot Learning, 2024.
+[23] C. Schwarke, V. Klemm, J. Bagajo, J. P. Sleiman, I. Georgiev, J. T.
+Torres, and M. Hutter, “Learning deployable locomotion control via
+differentiable simulation,” in 9th Annual Conference on Robot Learning,
+2025.
+[24] J. Xu, V. Makoviychuk, Y. Narang, F. Ramos, W. Matusik, A. Garg,
+and M. Macklin, “Accelerated policy learning with parallel differentiable
+simulation,” 2022.
+[25] Y. Zhang, Y. Hu, Y. Song, D. Zou, and W. Lin, “Learning vision-based
+agile flight via differentiable physics,” Nature Machine Intelligence,
+vol. 7, pp. 954–966, 2025.
+[26] J. Heeg, Y. Song, and D. Scaramuzza, “Learning quadrotor control
+from visual features using differentiable simulation,” in 2025 IEEE
+International Conference on Robotics and Automation (ICRA), 2025, pp.
+4033–4039.
+[27] Y. Hu, Y. Zhang, Y. Song, Y. Deng, F. Yu, L. Zhang, W. Lin, D. Zou,
+and W. Yu, “Seeing through pixel motion: Learning obstacle avoidance
+from optical flow with one camera,” IEEE Robotics and Automation
+Letters, vol. 10, no. 6, pp. 5871–5878, 2025.
+[28] T. Jin, J. Di, X. Wang, and H. Ji, “Safety barrier certificates for path
+integral control: Safety-critical control of quadrotors,” IEEE Robotics
+and Automation Letters, vol. 8, no. 9, pp. 6006–6012, 2023.
+[29] C. Zhang, X. Li, X. Wang, and H. Ji, “Event-triggered learning-based
+control of quadrotors for accurate agile trajectory tracking,” IEEE
+Robotics and Automation Letters, vol. 9, no. 6, pp. 5855–5862, 2024.
+[30] E. Kaufmann, L. Bauersfeld, and D. Scaramuzza, “A benchmark
+comparison of learned control policies for agile quadrotor flight,” in 2022
+International Conference on Robotics and Automation (ICRA), 2022, pp.
+10 504–10 510.
+[31] F. Li, F. Sun, T. Zhang, and D. Zou, “Visfly: An efficient and versatile
+simulator for training vision-based flight,” in 2025 IEEE International
+Conference on Robotics and Automation (ICRA), 2025, pp. 11 325–11 332.
+[32] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, “Prox-
+imal policy optimization algorithms,” arXiv preprint arXiv:1707.06347,
+2017.
+[33] T. Haarnoja, A. Zhou, P. Abbeel, and S. Levine, “Soft actor-critic: Off-
+policy maximum entropy deep reinforcement learning with a stochastic
+actor,” in Proc. Int. Conf. Mach. Learn. (ICML), 2018, pp. 1861–1870.

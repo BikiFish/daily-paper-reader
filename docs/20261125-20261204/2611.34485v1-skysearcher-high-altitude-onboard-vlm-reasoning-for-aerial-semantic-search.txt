@@ -1,0 +1,1068 @@
+SkySearcher: High-Altitude Onboard VLM Reasoning
+for Aerial Semantic Search
+Giacomo Vianello1
+David Morilla-Cabello2
+Juan Dendarieta Serrano2
+Ruggero Carli1
+Eduardo Montijano2
+Abstract— Recent
+advances
+in
+Vision-Language
+Models
+(VLMs) have improved semantic and visual reasoning, en-
+abling UAVs to search for open-vocabulary queries in un-
+structured environments at high altitude. However, existing
+systems mainly follow low-altitude strategies, focusing on close-
+range iterative exploration, requiring storage-intensive dense
+3D metric-semantic reconstructions or relying on large cloud-
+serviced VLMs assuming constant internet access. We propose
+SkySearcher, an aerial semantic search navigation method
+designed for large outdoor scenes. SkySearcher integrates
+onboard VLM reasoning with a lightweight probabilistic rep-
+resentation that guides an information-driven exploration. The
+VLM extracts semantic information at high altitude about the
+target or cues informing about its location. This information
+is projected to the ground using the camera frustum instead
+of limited-depth sensors, actively exploiting the expansive field
+of view offered by elevated sensing. The information regarding
+the presence or absence of semantic cues is then integrated
+into a probabilistic map by modeling the spatial belief of the
+query, maintaining a task-driven memory for the mission and
+guiding the exploration towards semantically promising regions.
+Extensive simulations for Aerial Object Goal Navigation on
+public benchmarks demonstrate that SkySearcher signifi-
+cantly outperforms state-of-the-art baselines in success rate,
+flight time, and navigation precision, while a deployment of
+SkySearcher running fully onboard a drone demonstrates
+the applicability of our approach.
+Code and dataset will be publicly released upon acceptance and
+can be reviewed here.
+I. INTRODUCTION
+Aerial platforms operating at high altitude benefit from
+a wide effective field of view, which has proven valuable
+for tasks such as aerial surveillance [1], post-disaster search
+and rescue [2], and facility inspection [3]. Recent Vision–
+Language Models (VLMs) enable extracting rich semantic
+information and reasoning about the environment, which
+is promising for interpreting this broad spatial context and
+perform tasks autonomously.
+The capabilities of VLMs have had a great impact in
+semantic tasks such as Aerial Object Goal Navigation (Aerial
+ObjectNav) [4]. In this setting, an autonomous aerial agent
+This
+work
+was
+partially
+funded
+by
+project
+T45_23R,
+by
+grants
+AIA2025-163563-C31,
+PID2024-159284NB-I00,
+funded
+by
+MCIN/AEI/10.13039/501100011033
+and
+ERDF,
+the
+Office
+of
+Naval
+Research Global grant N62909-24-1-2081
+1Department of Information Engineering (DEI) at the University of Padova,
+Italy. {giacomo.vianello.2@phd, carlirug@dei}.unipd.it.
+2Instituto de Investigacion en Ingenieria de Aragon, Universidad de
+Zaragoza, Spain. {davidmc, jdendarieta, emonti}@unizar.es
+Target Query
+Semantic Clues
+Trajectory
+Viewpoints
+Drone
+Find the rowing 
+boat in the oasis 
+pond.
+Instruction
+Fig. 1.
+Illustrative SkySearcher mission in a large-scale outdoor
+environment. Given an open-vocabulary instruction, the drone autonomously
+explores the unknown environment and reaches the specified target by
+exploiting intermediate semantic cues (e.g., rocks, palm trees, or lake)
+encountered en route.
+explores an unknown environment to identify an open-
+vocabulary target queried by the user while acquiring in-
+formation from its sensors, as depicted in Fig. 1. However,
+existing solutions do not leverage the high-altitude flying
+capabilities of drones explicitly and usually adopt low-
+altitude search strategies. These strategies aim at exploration
+using range sensors and object detectors, and sometimes
+require dense reconstructions of the environment, such as
+semantic voxel maps [5, 6], and complex trajectory planning
+for efficient navigation [7, 8]. On the other hand, methods
+leveraging VLMs usually assume the availability of large
+cloud-served models to reason on images during the search
+mission [9, 10], restricting the applicability to settings with
+stable network connectivity and incurring on constant API
+usage costs. Furthermore, other methods give the VLM the
+full mission control by tasking it to directly analyze images,
+infer distances, and output movement commands [11, 12].
+However, these models have not been trained for these tasks
+and can produce unpredictable behaviors.
+In this work, we address the aforementioned limitations
+by introducing SkySearcher, a method that leverages the
+visual perception and semantic reasoning capabilities of a
+small VLM to enable fully onboard, open-vocabulary aerial
+ObjectNav at high altitude. Within the proposed system, the
+VLM processes camera observations to identify both the
+query and a set of semantically informative cues that may
+inform about its location. These observations are projected
+on a lightweight map representation integrating geometric
+information about already explored regions and semantic
+arXiv:2611.34485v1  [cs.RO]  25 Nov 2026
+
+
+information expressing the spatial belief of the query. This
+representation supports the formulation of an information-
+theoretic optimization problem for selecting the next-best
+viewpoint for the high-altitude UAV exploration.
+To validate our approach, we perform extensive Aerial
+ObjectNav experiments in a photorealistic simulator over
+a variety of objects and large environments. Results show
+that SkySearcher improves success rate by over 58% the
+strongest baseline while requiring no cloud connectivity or
+dense metric-semantic reconstructions. To further demon-
+strate the practical feasibility, we deploy SkySearcher
+running fully onboard a quadrotor in a real-world scenario.
+To summarize, the contributions of SkySearcher are:
+• An aerial semantic search strategy from high altitude
+that relies on local VLM reasoning over images and
+frustum projection, exploiting the extensive visibility of
+high vantage viewpoints while running fully onboard.
+• A lightweight probabilistic representation that fuses
+metric and semantic information into a single map, en-
+coding the spatial belief of the query from intermediate
+semantic cues without dense reconstructions.
+• An information-based next-best-viewpoint optimization
+for planning in open-vocabulary semantic search.
+• An open-source implementation of the full system in
+ROS2, deployable both in photorealistic simulation and
+on real hardware, supporting reproducibility and reuse
+by the community.
+II. RELATED WORK
+A. Object Goal Navigation
+Introduced in [13] and [4], Object Goal Navigation is
+a semantically grounded task that requires an autonomous
+agent to navigate to an instance of a specified object category
+within an unknown environment, relying strictly on onboard
+observations without prior maps. Some works previously
+tackled this task via Reinforcement Learning for closed-set
+categories [14], but recent advances in the field of visual and
+semantic reasoning proved that the same task can be carried
+out by leveraging foundation models. For example, VLFM
+[15] uses VLMs to score exploration frontiers on value maps,
+FindAnything [8] grounds open-vocabulary queries into 3D
+scene representations for mapless zero-shot navigation, and
+ApexNav [16] balances semantic reasoning and geometric
+exploration via cue strength. However, prior works mainly
+target small, semantically uniform indoor scenes, where
+structured layouts and consistent semantic hierarchies aid
+object localization. In contrast, we address the aerial domain
+in large-scale outdoor environments (e.g., cities, waterfronts),
+characterized by expansive search spaces, sparse targets in
+unstructured terrain, and weaker semantic priors to guide
+exploration.
+B. Aerial ObjectNav
+Interest in the ObjectNav task has recently expanded
+toward aerial applications, driven by the emergence of pow-
+erful VLMs capable of open-vocabulary semantic reasoning.
+AirHunt [7] decouples slow semantic reasoning from fast
+planning through a shared value map to avoid stop-and-infer
+flight, while See, Point, Fly [12] skips 3D reconstruction
+entirely and predicts waypoints as 2D points directly on the
+image. SkyVLN [17] enforces NMPC-safe navigation for
+urban flight, PRPSearcher [10] leverages multi-modal large
+language models to mimic human three-tier cognition by
+building specialized maps, and LMPath [18] moves semantic
+reasoning outside the flight loop altogether, using an LLM
+to infer likely environmental contexts for a target and a
+vision foundation model to extract corresponding regions
+from satellite imagery, which are then used to generate
+search paths. All of these, however, rely on large, cloud-
+hosted VLMs for semantic reasoning, incurring the latency,
+cost, and connectivity dependence this entails. In contrast,
+SkySearcher pairs a small-scale, fully onboard VLM
+with a lightweight semantic representation, enabling low-
+latency, open-vocabulary object search directly on the flight
+computer, with no recurring API costs and no reliance on
+network connectivity.
+C. Semantic Mapping
+To aid exploration, it is customary to maintain spatial
+memory of what has already been observed and where the
+target is likely to be, though existing approaches differ
+substantially in how much of this memory they retain online.
+RayFronts [5] fuses near-range semantic voxels with far-
+range rays to prune the search space; RAVEN [6] extends this
+representation with a behavior tree for dual-horizon planning.
+HALO [19] instead maintains a dense metric-semantic re-
+construction for high-altitude monocular exploration, trading
+a substantially richer mapping pipeline for more detailed
+geometric and semantic reasoning. Moving toward lighter
+representations, Memory over Maps [20] avoids global 3D
+reconstruction altogether, retrieving and re-ranking posed
+RGB-D keyframes to build a sparse, query-specific estimate
+on demand, while WildOS [21] sits at the memory-light end
+of the spectrum, guiding legged exploration with a sparse
+navigation graph paired with a vision foundation model that
+evaluates traversability, visual frontiers, and object similarity.
+This spectrum reflects a consistent trade-off: denser repre-
+sentations afford richer geometric and semantic reasoning
+at a proportional memory and computational cost, while
+lighter alternatives reduce this overhead at the expense
+of a less explicit global representation of the explored
+space. SkySearcher instead maintains a lightweight map
+representation—a 2D geometric coverage and a probabilis-
+tic semantic map—built and updated online from onboard
+observations alone, providing the spatial memory required
+for long-horizon outdoor search without a dense volumetric
+reconstruction.
+III. PROBLEM AND SOLUTION OVERVIEW
+A. Problem Definition
+Given an aerial robot with a known pose obtained via
+GPS or localization methods, Aerial ObjectNav aims at
+autonomously finding the spatial location of a semantic query
+in a bounded and unknown environment. In this paper, we
+
+
+Target, Semantic Cues, 
+Spatial Relationships
+Concepts Extraction
+Semantic Map
+Geometric Map
+Visual Servoing
+VLM spots target
+Approach target
+Onboard VLM
+Conclude Mission
+Resume Exploration
+or
+Verify Detection
+Find the radio tower
+near the rocks of the
+oasis
+Ground station
+Prior
+Posterior
+Frustum
+Projection
+NBV Optimization
+Generate Candidates 
+Next Best View 
+Onboard Drone
+Onboard VLM
+RGB Image
+Fig. 2.
+System Overview. A ground-station LLM parses the user query Q into the target, semantic cues, and their expected co-occurrence distance,
+and variability. Onboard, the drone maintains a geometric coverage map and a probabilistic semantic map, while a compact VLM detects and verifies
+the target and cues in the RGB stream. NBV optimization fuses this geometric and semantic evidence to select the next viewpoint, until visual servoing
+approaches the target detection and confirms (or rejects) it.
+focus our attention on large-scale outdoor environments. The
+semantic query, denoted as Q, is provided by the user via
+natural language (e.g., “find the rowing boat in the lake”).
+Our objective is to infer the spatial location of the query. In
+this setting, a mission is considered successful if the agent
+arrives within a specified distance of the target location and
+confirms mission termination.
+B. SkySearcher overview
+An overview of how our solution works is illustrated in
+Fig. 2. SkySearcher operates the drone at an arbitrary
+fixed flight altitude with a single onboard camera rigidly
+mounted at a fixed downward pitch. At mission start, we
+extract a list of semantic concepts from the query, including
+a primary target object, a set of related semantic cues, and
+their spatial relationships. This is done in the ground station
+by using a cloud LLM, and it is the only step in our pipeline
+that relies on external connectivity; all subsequent reasoning
+is performed onboard for the remainder of the mission.
+As the drone explores, it takes images at viewpoints and
+combines them in a lightweight map representation of the
+environment and its relationship to the task (Sec. IV): a
+geometric coverage map, built by incrementally projecting
+the onboard camera frustum onto the ground plane, tracks
+explored regions, while a probabilistic semantic map main-
+tains a belief over the presumed target location, updated via
+Bayesian filtering using the predictions given by the compact
+onboard VLM.
+The map drives a high-level planner (Sec. V) that solves
+an information-theoretic next-best-view problem to select the
+drone’s next viewpoint. Once the target is detected with
+sufficient confidence, a visual servoing module takes care
+of a final verification to prevent false positives caused by the
+high-altitude vision.
+IV. LIGHTWEIGHT MAP REPRESENTATION
+To keep the computational burden of SkySearcher
+bounded, we exploit the fact that the drone is flying at
+a high altitude to consider a simplified 2D representation
+of the search space. We define this space as a bounded
+ground domain G ⊂R2, and denote by x ∈G a candidate
+ground location where the target may lie. We denote by
+wt = (xt, yt, ψt) the viewpoint where the drone acquires
+an image at time t, i.e., its position and yaw heading at the
+fixed operating altitude.
+We use the measurements taken at these viewpoints to
+compute two representations. The geometric coverage map,
+Ct ⊆G, maintains a persistent record of previously observed
+ground regions, distinguishing explored from unexplored
+areas of the environment. The probabilistic semantic map
+is modeled via a Bayesian belief, πt(x), representing our
+confidence that the semantic query Q holds true at each
+location x ∈G. Formally, given the query Q, the semantic
+map estimates
+πt(x) := P
+ Qx | Z0:t
+
+,
+Z
+G
+πt(x) dx = 1, πt(x) ≥0,
+(1)
+where Z0:t denotes the history of observations acquired from
+mission start up to time t, and Qx denotes the event that the
+query Q is satisfied at x. Additionally, we store the list of past
+viewpoints, W = {w0, . . . , wt}, to favor novel viewpoints
+during planning.
+A. Geometric Coverage Map Update
+At each viewpoint, wt, where an image is acquired,
+using the camera calibration parameters we intersect the
+camera frustum with the ground to obtain the visible ground
+footprint, Ft ≡F(wt). We fuse the footprints observed at
+each step recursively, keeping track of the full extent of the
+environment explored so far (Fig. 2). In practice, this update
+is carried out via morphological closing with buffer, ϵbuf, to
+eliminate numerical gaps between consecutive footprints,
+Ct =
+h
+(Ct−1 ⊕ϵbuf) ∪(Ft ⊕ϵbuf)
+i
+⊖ϵbuf,
+C0 = ∅, (2)
+where ⊕and ⊖denote the Minkowski sum and differ-
+ence [22], respectively.
+B. Probabilistic Semantic Map Update
+We update πt(x) using recursive Bayes, under the stan-
+dard assumptions of the query not changing over time and
+conditionally independent observations,
+πt(x) = η · πt−1(x) · P(Zt | Qx),
+(3)
+where η is a normalization constant and P(Zt | Qx) is
+the likelihood of the observation acquired at time t. The
+central question is therefore how to model the semantic
+
+
+observations and their likelihood using the onboard VLM.
+In the following, we propose a procedure to approximate
+these quantities for our problem.
+1) VLM Observations: We exploit the ability that VLMs
+have to detect open vocabulary objects in images to develop
+our whole semantic perception pipeline. Prior to the mission,
+we extract from the query Q the concepts of a primary
+target, denoted by Ctarget, a list of associated semantic
+cues C = {ci}n
+i=1, and the spatial relationship expected
+between each cue and the target, captured by an expected
+distance dc and variance σc, c = 1, . . . , n; this decomposition
+is performed once, offline, via a cloud-hosted LLM. For
+instance, for Q = “find the rowing boat in the lake”, one
+may expect the primary target to be Ctarget = boat, the cues
+C = {lake, shore, dock}, and for the lake dc ≈0 and small
+σc, describing that the boat should be somewhere inside the
+lake.
+Then, during the mission, we query the local onboard
+VLM to provide detections of Ctarget and C at each view-
+point. The VLM returns a bounding box and a confidence
+score for each detection, which are the measurements we use
+to update πt(x).
+2) Measurement Likelihood: Each cue detected by the
+VLM from wt provides a positive evidence. Additionally,
+when the primary target is not detected, we introduce a
+dedicated negative-evidence term to penalize the currently
+observed region. Making the simplifying assumption of
+conditional independence among the cues, we can treat their
+likelihoods separately and multiply them
+P(Zt | Qx) ≃P(¬Ztarget
+t
+| Qx)
+n
+Y
+c=1
+P(Zc
+t | Qx).
+(4)
+Positive Evidence. Our model combines two factors: the
+confidence of the VLM detection of c at xc ∈G, denoted
+Kc(xc), and the plausibility of the spatial relationship be-
+tween c located at xc together with the primary target at x,
+denoted by f(x, xc),
+P
+ Zc
+t | Qx
+
+=
+Z
+xc∈G
+α(xc) · Kc(xc) · f(x, xc) · dxc,
+(5)
+where the integral marginalizes over all ground positions xc
+at which cue c may be observed, and α(xc) is a redundancy
+discount that down-weights detections of concepts already
+observed multiple times at xc, e.g., a repeatedly-observed
+lake contributes less to subsequent updates, Fig. 3 (c).
+We model f(x, xc) as a Gaussian centered at expected
+distance given prior to the mission, dc, with variance σc
+(Sec. IV-B.1), Fig. 3 (b). The confidence term Kc(xc)
+translates the bounding box provided by the VLM to spatial
+locations in G. To do this, we project it onto the ground plane
+by casting rays from Monte Carlo-sampled interior points,
+discarding those that fall outside G, and fit the resulting
+ground point cloud to a Gaussian N(µc, Σc) via sample
+mean and covariance, Fig. 3 (a). We capture the resulting
+geometric uncertainty with a Flat-Top Kernel centered at µc,
+Kc(xc) = γc · exp
+
+−dE(xc)2
+2ν2
+
+,
+(6)
+(a)
+(b)
+(c)
+Project rays; fit 
+ 
+ and 
+MC projected
+rays
+Fig. 3.
+Construction of the per-concept likelihood: (a) VLM detections are
+projected to the ground plane and fitted to N(µc, Σc); (b) combining the
+resulting kernel Kc(xc) with the spatial term f(x, xc) yields the concept
+likelihood P
+ Zc
+t | Qx
+
+, shown in (c).
+where γc is the VLM detection confidence of the object and ν
+a decay factor (in meters). The term dE(xc) is the Euclidean
+distance from the boundary of the ellipse, defined as zero
+wherever the Mahalanobis distance DM(xc) ≤1 (via Σc),
+i.e., inside the ellipse, and as the actual boundary distance
+otherwise. This yields uniform confidence γc throughout
+the detection ellipse, decaying only beyond its boundary,
+and avoids the artificial confidence peak at µc that a plain
+Gaussian would place at a single, arbitrarily-chosen point,
+Fig. 3 (b).
+Negative Evidence.
+When cues c ∈C are detected at viewpoint wt, the
+previous term increases the belief of the query at distances
+around dc, regardless of whether the target itself lies within
+the currently observed region Ft. If Ctarget is not visible in
+Ft, then this likelihood must be penalized. We thus define
+the non-observation likelihood, parameterized by β ∈[0, 1),
+as
+P(¬Ztarget
+t
+| Qx) =
+
+
+
+
+
+1 −β
+if x ∈Ft and
+Ctarget is absent
+1.0
+otherwise.
+(7)
+This construction ensures two properties: (i) belief propa-
+gated by contextual cues into the currently observed region
+Ft is immediately down-weighted by (1 −β), preventing
+spurious mass from persisting in already-explored terrain;
+and (ii) for unobserved cells x /∈Ft, the likelihood is not
+penalized, favoring exploration toward yet-unvisited candi-
+date locations.
+V. HIGH-LEVEL PLANNING AND EXPLORATION
+CANDIDATES
+To determine where the drone should move next, we
+introduce a planning strategy built on the lightweight map
+representation of Sec. IV. It operates in two phases: (i) an
+information-based next-best-view (NBV) planner selects, at
+each step, the most informative viewpoint from a set of
+candidates (Sec. V-A); and (ii) once the VLM detects the
+primary target, a visual-servoing phase closes the distance
+to it while repeatedly querying the VLM for verification,
+counteracting false positive detections (Sec. V-B).
+A. Information-based Next-best-viewpoint Optimization
+Our planning approach guides the drone to explore the en-
+vironment while actively gathering semantic evidence related
+
+
+Probabilistic map
+Semantic candidates
+Frontier candidates
+Heading candidates
+Best heading
+(IGgeom, IGsem, IGreobs)
+Geometric coverage
+(0.6, 0.8, 0.2)
+(0.1, 0.2, 0.7)
+(0.3, 0.4, 0.5)
+(0.2, 0.4, 0.5)
+Fig. 4. Example of NBV planning. Candidate viewpoints are sampled based
+on their perspective interest, and each is evaluated using three criteria that
+consider geometric gain, semantic gain, and reobservation gain. The planner
+then selects the candidate that maximizes this overall reward.
+to Q. We formulate this objective as a NBV optimization
+problem:
+w⋆= arg max
+w∈Wt J(w).
+(8)
+Here, Wt = {wi = (xi, yi, ψi)} is a set of candidate
+waypoints evaluated at step t. Our planning pipeline ad-
+dresses this optimization through two core modules: (i) a
+candidate generation mechanism, and (ii) an information-
+theoretic objective function J(·).
+1) Waypoint Generation: At each planning step t, the
+candidate set Wt is formed by combining three complemen-
+tary types of viewpoints (Fig. 4). Frontier candidates are
+uniformly sampled along the boundary ∂Ct, equispaced by
+dfrontier (in meters). At each position, four orientations are
+assigned—aligned with the inward and outward normals and
+both boundary tangents—systematically driving the drone
+to expand the coverage. Semantic candidates are placed
+around the spatial centroids µc of detected cues, clustered
+beforehand to eliminate duplicates. For each cluster, four
+orthogonal viewpoints are positioned at a standoff distance
+dstandoff, facing µc, allowing the drone to inspect promis-
+ing cues from multiple angles. Finally, heading diversity
+candidates consist of in-place yaw rotations evaluated at
+the current drone location, to inspect previously unobserved
+viewing directions, at negligible travel cost.
+2) Objective Function: We evaluate each element w ∈Wt
+with an objective function that trades off the informativeness
+of a waypoint against the cost of reaching it:
+J(w) = IG(w) −γ∥pw −p∥2,
+(9)
+where pw, p ∈R2 denote the positions of the candidate
+viewpoint and the drone, respectively, and γ > 0 weights
+the distance penalty. The total information gain IG(w) com-
+bines geometric exploration, semantic exploitation, and re-
+observation terms,
+IG(w) = IGgeom(w)+λsemIGsem(w)+λreobsIGreobs(w), (10)
+where λsem, λreobs ∈R are free, tunable weights. We describe
+in detail each term of Eq. (10) below.
+Geometric Information Gain, IGgeom(w), rewards pure
+geometric exploration, measuring the unobserved ground
+area the candidate viewpoint covers,
+IGgeom(w) =
+Z
+x∈F(w)\Ct
+π0 dx,
+(11)
+where π0 is the uniform prior probability with which (3)
+is instantiated, accumulating uniform mass over the newly-
+covered region, independent of semantic content.
+Semantic Information Gain, IGsem(w), blends exploration
+and exploitation, rewarding candidates that overlap with
+regions the semantic map already deems more likely than
+the uniform prior to contain the target,
+IGsem(w) =
+Z
+x∈F(w)
+max
+ πt(x) −π0, 0
+
+dx.
+(12)
+The max(·, 0) clips cells whose belief has dropped below π0
+after repeated non-detections, preventing ruled-out regions
+from being rewarded.
+Re-observation Information Gain, IGreobs(w), rewards re-
+visiting high-belief regions from novel perspectives. This is
+not only useful for recovering visibility lost to occlusions—
+comparatively rare at high altitude—but more generally for
+disambiguating borderline VLM detections through repeated
+observation. Reusing the recorded viewpoint history, W,
+stored in the map, we define the angular novelty of observing
+x from a candidate viewpoint wi with heading ψi as
+g(x, wi) = 1
+2
+
+1 −cos
+
+min
+w∈W: x∈F(w) |ψ −ψi|
+
+,
+(13)
+i.e., the deviation of ψi from the heading of the closest past
+viewpoint that already observed x. The angular novelty g is
+maximal (g ≈1) for near-opposing views and vanishes for
+repeated ones. The gain then rewards angularly-novel views
+of already-explored, above-uniform-belief cells:
+IGreobs(w) =
+Z
+x∈F(w)∩Ct
+max (πt(x) −π0, 0) g(x, w) dx.
+(14)
+By explicitly rewarding angular diversity in high-probability
+regions, IGreobs(w) incentivizes the drone to re-examine can-
+didate target locations from complementary viewing direc-
+tions, uncovering occluded terrain behind trees and buildings
+while maintaining computational efficiency.
+B. Visual Servoing and False Positive Recovery
+Upon detection of the primary target, the drone transi-
+tions from global exploration to a target-verification phase.
+Starting from the initial VLM detection, the drone iteratively
+approaches the target. At each step, the VLM confirms
+the target is still present, the drone corrects its bearing to
+recenter the target’s bounding box in the image plane, and
+advances along the camera-to-object ray by a fixed step. This
+loop continues until either a depth-based standoff distance is
+reached or the VLM flags the detection as a false positive.
+Upon reaching the standoff distance, a precise query to
+the local VLM performs a final verification. If verified, the
+mission ends successfully. If verification fails, or the target
+is lost during approach, the target location is added to a
+spatial blacklist and the drone returns to its pre-descent pose.
+Subsequent candidate generation then suppresses viewpoints
+within an exclusion radius of any blacklisted location, pre-
+venting repeated false-positive loops.
+
+
+VI. EXPERIMENTS & RESULTS
+Simulation Environments. We evaluate our system for
+Aerial ObjectNav tasks on Airsim [23], a photorealistic
+drone simulator built on Unreal Engine 4.27. We follow
+the benchmark proposed by UAV-ON [11] using the same
+environments and target queries, extended to incorporate con-
+textual information that guides the search. The benchmark
+includes four diverse, large-scale environments with 107
+target query episodes depicted in Fig. 5. Every benchmark
+episode is constrained to a maximum horizon of 50 decision
+steps, which are the viewpoints suggested by our planner.
+Implementation Details. The simulated drone is equipped
+with an RGB-D camera pitched at −60◦, a resolution of
+736 × 736 px with a square field of view of 80◦. We use its
+depth camera, clipped at 10m, and a resolution of 256×256
+px for the target approach. We use a LiDAR sensor with 20 m
+range for obstacle avoidance. We adapt the ROS2 navigation
+stack [24] for path planning and local navigation. The cruise
+speed of the drone is vm = 2.0 m/s, and the nominal flight
+altitude is z = 15 m, with a minimum altitude during the
+visual servoing phase of zmin = 3 m.
+We use Qwen3-VL-4B [25] as our main VLM during the
+mission for detection and reasoning. This relatively small
+model can run onboard consumer robotic hardware that we
+target for our deployment. Benchmark episodes are executed
+on a desktop AMD Ryzen 9 9950X3D processor, an NVIDIA
+GeForce RTX 5070 Ti GPU with 16 GB of VRAM, and 32
+GB of system RAM.
+For the planner, we set the travel-cost penalty to γ =
+6 × 10−5, the semantic-importance weight to λsem = 15.0,
+and the re-observation reward to λreobs = 10−3. For the
+Bayes filter and mapping components, we use α = β = 0.1,
+a kernel decay of ν = 5 m, and a coverage buffer of ϵbuf = 1
+m. For evaluation, both SR and OSR apply a goal-distance
+threshold of 5 m.
+Metrics. We evaluate common metrics in Aerial Object-
+Nav [10, 11]: (i) Success Rate (SR), denoting task completion
+issued by the drone within a target proximity threshold; (ii)
+Oracle Success Rate (OSR), indicating whether the target
+threshold was achieved at least once during the mission;
+(iii) Success weighted by Path Length (SPL), capturing path
+optimality relative to the ground-truth geodesic distance; (iv)
+Distance to Goal (DTG), measuring residual Euclidean error
+upon episode termination; and (v) Flight Time (FT) measures
+wall-clock time from mission start to termination including
+model inference latency.
+Baselines. We compare our method against representative
+state-of-the-art ObjectNav baselines, using official reposito-
+ries or our own re-implementations. All methods start at
+the same location and are provided with the same user
+query. Importantly, some methods have advantages such as
+additional sensors, access to more powerful cloud-hosted
+VLMs, and multiple dedicated perception models. CLIP-H
+[11] uses a CLIP model to compute cosine similarity between
+embedded multi-view drone images and a textual target
+description, then selects an action towards the most similar
+Motorcycle near the 
+phone booth
+Bronze deer statue in the
+flowerbed planter
+Blue mailbox near the 
+house porch
+Cabinlake
+Neighborhood
+Venice
+Downtown
+19 tasks; 341 067 m2
+36 tasks; 415 294 m2
+25 tasks; 80 209 m2
+27 tasks; 539 063 m2
+Fig. 5.
+Overview of four simulation environments, labeled with the
+task count and the approximate spatial scale of each scene, along with
+representative examples of target queries used for evaluation.
+TABLE I
+BENCHMARK COMPARISON. BEST RESULTS IN
+GREEN
+AND
+SECOND-BEST IN
+CYAN .
+Method
+SR ↑
+OSR ↑
+SPL ↑
+DTG ↓
+FT ↓
+CLIP-H [11]
+5.6
+6.5
+4.9
+42.7
+370.5
+VLFM [15]
+14.0
+24.3
+9.6
+39.1
+316.1
+SPF [12]
+22.5
+31.0
+20.7
+48.7
+332.6
+SkySearcher (ours)
+81.3
+81.3
+52.8
+24.7
+245.5
+image (forward, left, right, descend). It stops when similarity
+exceeds a preset threshold. See-Point-Fly (SPF) [12] uses
+a cloud-hosted VLM to predict 2D pixel coordinates of
+target objects on images and project them to 3D waypoints
+using depth estimation. We use Gemini-2.5-flash as the cloud
+model. VLFM [15] builds occupancy maps from depth to
+detect exploration frontiers and assigns a language-aligned
+relevance score for the image using a VLM to guide the
+frontier selection. Then, they use several object detectors and
+segmentation models for detecting the target.
+A. Benchmark Results
+Benchmark results and comparison are reported in Ta-
+ble I. SkySearcher outperforms all baselines signifi-
+cantly1, raising SR from 22.5% (SPF, the strongest baseline)
+to 81.3%. Notably, OSR does not increase for our method,
+being indicative of our goal-directed strategy. Since we de-
+scend only during the target approach, we do not come within
+the target threshold as opposed to low-altitude strategies. We
+also improve SPL (52.8 vs. 20.7), confirming the success rate
+gains do not come at the cost of path efficiency. Overall, we
+achieve the lowest DTG, even when we end the mission
+at the closest location. Finally, despite the increased initial
+altitude gain and required descent, our search strategy also
+incurs the least mission flight time. CLIP-H evaluates the
+1Our results are also comparable to other methods with similar eval-
+uations [7]. However, we were unable to include them since no code
+implementation nor benchmark details are available at submission time.
+
+
+Spawn
+Forward Heading
+Target
+Success Zone (5m)
+Trajectory
+Waypoints
+Success Stop
+Semantic Hint
+Current Footprint
+Find the bicycle along the driveway of the house in front of the porch.
+driveway, porch
+porch, driveway
+Fig. 6.
+Qualitative results obtained with SkySearcher in the Neigh-
+borhood environment. Left: intermediate mission state and semantic hints
+(house driveway, porch). Right terminal mission state, in which the drone
+reaches the ground-truth target location within the prescribed accuracy.
+TABLE II
+PER-ENVIRONMENT RESULTS.
+Method
+SR ↑
+OSR ↑
+SPL ↑
+DTG ↓
+FT ↓
+Cabinlake
+84.2
+84.2
+66.1
+27.2
+271.6
+Downtown
+86.1
+86.1
+56.4
+16.0
+226.3
+Neighborhood
+85.2
+85.2
+45.1
+18.8
+271.1
+Venice
+68.0
+68.0
+45.8
+44.8
+225.6
+global semantics of images, being unable to discern targets
+in expansive views. VLFM was designed for indoor setups
+where its different semantic modules and depth sensor can
+extract more concrete semantic information. We attribute
+the performance of SPF to the lack of a persistent map. It
+attains the second-best SR but, once the 2D-to-3D waypoint
+prediction drifts, it has no way to recover, resulting in the
+highest DTG.
+We also report per-environment results in Table II. Per-
+formance remains consistent despite environment variability
+and scale, showing the generality of our method. Down-
+town yields the highest SR and lowest DTG, consistent
+with the richer semantics (streets, buildings) that urban
+layouts provide for grounding. Conversely, Venice is the
+most challenging, primarily due to narrow alleys and frequent
+occlusions that break line-of-sight to candidate targets. The
+re-observation reward λreobs mitigates this by incentivizing
+further search on previously uncertain regions. On the other
+hand, Cabinlake, a wide and free environment, achieves the
+best SPL, suggesting that once salient cues are correctly
+identified, the resulting trajectories are highly efficient.
+We show in Fig. 6 a representative mission from our
+system. Given the instruction “Find the bicycle along the
+driveway of the house in front of the porch”, SkySearcher
+explores the nearby roads, identifying driveways and house
+fronts as semantic cues in the environment. The drone
+progressively updates the target likelihood, performing a se-
+mantically guided search as candidate porches and driveways
+are observed and ruled out, until it localizes the bicycle and
+issues a stop within the success threshold. In Fig. 7 we show
+an example of the visual servoing process where the VLM
+validates target detections and recovers from outliers.
+B. Ablation Study
+To quantify the contribution of each term in (10), we
+conduct an ablation study in which individual reward terms
+Step 6/6: CONFIRMED
+Step 1/6: DETECTED
+(a)
+Step 2/6: REJECTED
+Step 1/6: DETECTED
+(b)
+Fig. 7.
+Example of the visual servoing module corresponding to the query
+"Find the bicycle along the driveway of the house in front of the porch":
+(a) the VLM incorrectly detects a bicycle from truck tires, but thanks to a
+closer verification the model recovers from a false positive; (b) the VLM
+correctly spots the query and navigates toward it, verifying its correctness
+and successfully ending the mission.
+TABLE III
+ABLATION STUDY ON IG TERMS.
+Method
+SR ↑
+OSR ↑
+SPL ↑
+DTG ↓
+FT ↓
+Geometric
+29.6
+30.6
+27.4
+144.7
+375.4
+Geometric and Reobservation
+53.3
+54.2
+35.2
+69.3
+331.7
+Geometric and Semantic
+54.2
+56.1
+42.0
+70.2
+352.0
+Full Cost
+81.3
+81.3
+52.8
+24.7
+245.5
+are removed from the planner’s objective, while keeping
+the geometric term IGgeom active in every variant to pre-
+serve basic exploration capability. We evaluate three partial
+configurations—Geometric, Geometric and Reobservation,
+and Geometric and Semantic—against the Full Cost, under
+the same experimental protocol of Sec. VI-A. Results are
+reported in Table III.
+With only IGgeom active, the planner reduces to frontier-
+driven coverage, blind to the query: SR drops to 29.6%
+and DTG rises to 144.7 m, confirming that pure geometric
+exploration is insufficient for semantically-grounded search.
+Adding either IGsem or IGreobs individually nearly doubles
+SR (54.2% and 53.3%, respectively), showing that each term
+captures complementary information missing from coverage
+alone; Semantic contributes marginally more in isolation,
+consistent with its role in directly exploiting the belief map
+rather than only resolving ambiguity in it. Notably, neither
+partial configuration approaches the localization precision
+of the full system. This indicates that the three terms act
+synergistically rather than additively—geometric coverage
+alone cannot localize the target, semantic guidance alone
+cannot resolve occlusions or borderline detections, and re-
+observation alone has nothing to re-examine without seman-
+tic guidance directing it toward promising regions. Only their
+combination in Full Cost yields both high success (81.3%)
+and efficient, low-latency missions (FT of 245.5 s, the lowest
+across all variants), confirming that all three reward terms are
+necessary and mutually reinforcing.
+C. Real-world deployment
+We deploy SkySearcher on a drone to validate that our
+system can run onboard a real robot platform. The drone
+is a quadrotor Holybro X500 frame with a Pixhawk4 flight
+controller. It is equipped with a RealSense D435i RGB-D
+camera pitched at −60◦. As companion computer, it has an
+Nvidia Jetson NX with 16Gb unified RAM, being able to run
+Qwen3-VL-4B VLM, our map, and the planner. This setup
+replicates our simulated sensor and model. To simplify lo-
+calization and navigation and comply with flight regulations,
+
+
+Fig. 8.
+Real deployment of SkySearcher on a drone with representative
+viewpoints and corresponding semantic likelihood maps. The dashed red
+line indicates the search area, grey arrows are viewpoint candidates, yellow
+arrows are the NBV, green blobs are semantic hints, orange and blue
+means high and low target likelihood in the maps. The drone takes off
+and begins exploring geometrically (1) until finding a semantic hint (2).
+Then, it prioritizes exploring the region around the cue (3) until finding the
+target and performing a final approach (4,5).
+the drone is positioned using an RTK-GPS ground station
+and controlled by a human pilot towards the viewpoints
+suggested by our planner. No intervention or human decision
+is involved in the perception and planning.
+We carry out the search mission shown in Fig. 8. The
+environment measures 22 × 20 m. The target was measured
+9.40 m north and 7.25 m west from the starting position of
+the drone. The flight altitude was set to 5 m to avoid the
+drone detecting the target at first glance and requiring explo-
+ration of the environment. The search begins with geometric
+exploration (1), after detecting a hint, the likelihood map is
+updated (2) and the search is directed towards semantically
+relevant regions (3). The mission ends with the location of
+the target (4) and final approach (5), resulting in a final
+target position at 9.25 m north and 7 m west from the initial
+location with an error below one meter.
+VII. CONCLUSION
+This paper introduced SkySearcher, a high-altitude
+aerial system for open-vocabulary semantic search in large-
+scale outdoor environments. Operating at high altitude, our
+solution exploits the wide field of view available from aerial
+platforms to reason efficiently how to explore these environ-
+ments. This is possible thanks to the combination of a small-
+scale Vision-Language Model (VLM) with a lightweight map
+representation and an information-theoretic next-best-view
+planner, also enabling semantic search without relying heav-
+ily on cloud infrastructure. Experiments in high-fidelity sim-
+ulation and a real-world deployment on a custom quadrotor
+demonstrate that SkySearcher consistently outperforms
+existing baselines in outdoor semantic search tasks.
+REFERENCES
+[1] N. Sun, J. Zhao, Q. Shi, C. Liu, and P. Liu, “Moving target tracking
+by unmanned aerial vehicle: A survey and taxonomy,” IEEE Trans. on
+Industrial Informatics, vol. 20, no. 5, pp. 7056–7068, 2024.
+[2] A. A. Abdellatif, A. Elmancy, A. Mohamed, A. Massoud, W. Lebda,
+and K. K. Naji, “PDSR: Efficient UAV deployment for swift and
+accurate post-disaster search and rescue,” IEEE Internet of Things
+Magazine, vol. 8, no. 3, pp. 149–156, 2025.
+[3] T.-N. Phan, H.-H. Nguyen, H.-T. Thai, K.-H. Le, et al., “Deep learning
+models for UAV-assisted bridge inspection: A YOLO benchmark
+analysis,” in Proc. of the Intl. Conf. on Advanced Technologies for
+Communications, 2024, pp. 963–968.
+[4] D. Batra et al., “ObjectNav revisited: On evaluation of embodied
+agents navigating to objects,” arXiv preprint, vol. abs/2006.13171,
+2020.
+[5] O. Alama et al., “RayFronts: Open-set semantic ray frontiers for
+online scene understanding and exploration,” in Proc. of the IEEE/RSJ
+Intl. Conf. on Intelligent Robots and Systems, 2025, pp. 5930–5937.
+[6] S. Kim et al., “RAVEN: Resilient aerial navigation via open-set
+semantic memory and behavior adaptation,” in Proc. of the IEEE
+Intl. Conf. on Robotics & Automation, 2026.
+[7] X. Chen et al., “AirHunt: Bridging VLM semantics and continuous
+planning for efficient aerial object navigation,” IEEE Robotics and
+Automation Letters, 2026.
+[8] S. B. Laina et al., “FindAnything: Open-vocabulary and object-centric
+mapping for robot exploration in any environment,” in Proc. of the
+IEEE Intl. Conf. on Robotics & Automation, 2026.
+[9] P. Chen, T. Ouyang, K. Luo, W. Hong, and X. Chen, “CoDrone:
+Autonomous drone navigation assisted by edge and cloud foundation
+models,” IEEE Internet of Things Journal, 2025.
+[10] Y. Ji et al., “Towards autonomous UAV visual object search in
+city space: Benchmark and agentic methodology,” in Proc. of the
+Conference on Advancements of Artificial Intelligence, 2026.
+[11] J. Xiao et al., “UAV-ON: A benchmark for open-world object goal
+navigation with aerial agents,” in Proc. of the ACM Intl. Conf. on
+Multimedia, 2025.
+[12] C. Y. Hu et al., “See, point, fly: A learning-free VLM framework for
+universal unmanned aerial navigation,” in Proc. of the Conf. on Robot
+Learning, 2025, pp. 4697–4708.
+[13] P. Anderson et al., “On evaluation of embodied navigation agents,”
+arXiv preprint, vol. abs/1807.06757, 2018.
+[14] N. Gireesh, D. S. Kiran, S. Banerjee, M. Sridharan, B. Bhowmick,
+and M. Krishna, “Object goal navigation using data regularized q-
+learning,” in Proc. of the Intl. Conf. on Automation Science and
+Engineering, 2022, pp. 1092–1097.
+[15] N. Yokoyama, S. Ha, D. Batra, J. Wang, and B. Bucher, “VLFM:
+Vision-language frontier maps for zero-shot semantic navigation,” in
+Proc. of the IEEE Intl. Conf. on Robotics & Automation, 2024.
+[16] M. Zhang et al., “ApexNav: An adaptive exploration strategy for
+zero-shot object navigation with target-centric semantic fusion,” IEEE
+Robotics and Automation Letters, 2025.
+[17] T. Li, T. Huai, Z. Li, Y. Gao, H. Li, and X. Zheng, “SkyVLN:
+Vision-and-language navigation and NMPC control for UAVs in urban
+environments,” in Proc. of the IEEE/RSJ Intl. Conf. on Intelligent
+Robots and Systems, 2025, pp. 17 199–17 206.
+[18] J. A. Diller, F. Cladera, C. J. Taylor, and V. Kumar, “LMPath:
+Language-mediated priors and path generation for aerial exploration,”
+arXiv preprint, vol. abs/2605.13782, 2026.
+[19] Y. Tao et al., “HALO: Language-conditioned overhead monocular
+aerial exploration and navigation,” IEEE Robotics and Automation
+Letters, 2026.
+[20] R. Zhou, X. Yap, J. Cao, A. Lau, B. Sun, and M. Pollefeys, “Memory
+over maps: 3D object localization without reconstruction,” in Proc. of
+the IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems, 2026.
+[21] H. Shah et al., “WildOS: Open-vocabulary object search in the wild,”
+arXiv preprint, vol. abs/2602.19308, 2026.
+[22] P. Soille, Morphological Image Analysis: Principles and Applications,
+2nd ed.
+Springer Verlag, 2003.
+
+
+[23] S. Shah, D. Dey, C. Lovett, and A. Kapoor, “AirSim: High-
+fidelity visual and physical simulation for autonomous vehicles,” in
+Intl. Conf. on Field and Service Robotics, 2017, pp. 621–635.
+[24] S. Macenski, F. Martin, R. White, and J. Ginés Clavero, “The marathon
+2: A navigation system,” in Proc. of the IEEE/RSJ Intl. Conf. on
+Intelligent Robots and Systems, 2020.
+[25] S. Bai et al., “Qwen3-VL technical report,” arXiv preprint, vol.
+abs/2511.21631, 2025.

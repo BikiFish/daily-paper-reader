@@ -1,0 +1,1877 @@
+End-to-End Image-Goal Navigation
+for Agile Quadrotors via Recurrent State Distillation
+Simone Nascivera
+Ismail Geles
+Davide Scaramuzza
+Robotics and Perception Group, University of Zurich, Switzerland
+Abstract
+Image-goal navigation asks a robot to reach the viewpoint
+of a target photograph without a map or goal pose.
+In
+three dimensions, this requires not only recognizing the goal
+but also estimating 3D displacement and generating con-
+tinuous control actions to approach and settle at the target
+view. This is difficult because the same visual difference
+between current and goal image can require very different
+actions depending on the robot’s velocity, yet monocular
+images alone reveal neither metric scale nor body motion.
+As a result, existing image-goal policies are limited to pla-
+nar action spaces and rely on a state estimator for flight
+control.
+Policies that map directly from images to low-
+level control commands have been demonstrated for agile
+flight, but not toward goal images in unseen environments.
+We present the first image-goal navigation policy that di-
+rectly commands thrust and angular rates for agile quadro-
+tor flight in unseen 3D environments, without relying on
+state estimation (e.g., SLAM, VO, or SfM) or a separate ve-
+locity controller. We train a recurrent vision-based policy
+through a four-stage pipeline that combines geometric and
+motion supervision with privileged-teacher distillation and
+end-to-end reinforcement learning fine-tuning.
+On 1000
+held-out flights in unseen environments, the policy achieves
+an 82.3% success rate with a mean terminal position error
+of 0.10 m across successful flights. Deployed zero-shot on a
+real quadrotor, the policy reaches an 84% success rate over
+25 trials in an unseen indoor environment.
+1. Introduction
+Human pilots navigate quadrotors through unfamiliar en-
+vironments using only an onboard camera stream, without
+explicitly estimating the vehicle’s position, velocity, or at-
+titude [10]. We investigate whether autonomous flight can
+similarly rely on visual feedback alone: given a goal photo-
+graph, a quadrotor must reach the viewpoint from which it
+was taken as quickly as possible (Fig. 1). The photograph
+specifies a destination without requiring a map or a met-
+ric goal pose. We study how to achieve this with a policy
+a) Real-world deployment
+Start
+2
+3
+4
+Goal
+b) Onboard camera images
+Goal image
+1
+2
+3
+4
+Time
+Start
+End
+1
+Figure 1. A goal image specifies where to fly. Real-world de-
+ployment of our method (a). The quadrotor flies from the starting
+image to the viewpoint goal, only relying on the onboard camera
+frames (b). No explicit state estimation (i.e., SLAM, VO, or SfM)
+is used.
+that maps visual observations and last applied actions di-
+rectly to low-level control commands, without explicit state
+estimation such as Simultaneous Localization and Mapping
+(SLAM), Visual Odometry (VO), or Structure from Motion
+(SfM) [2].
+Extracting the information needed for flight control from
+onboard frames and policy’s past actions is challenging.
+Reaching a goal viewpoint requires translating in three di-
+mensions, aligning the camera, and braking to hover at the
+destination. The appropriate control command depends not
+only on the displacement to the goal but also on the vehi-
+cle’s current motion. However, velocity cannot be directly
+inferred from a single frame, and monocular observations
+leave metric scale ambiguous.
+To address these limitations, we use a recurrent policy
+that integrates visual information over time, allowing it to
+implicitly infer the vehicle’s motion [32]. The previous con-
+1
+arXiv:2611.34046v1  [cs.RO]  25 Nov 2026
+
+
+Stage 1: State teacher
+Privileged state
+st = [Δp, ΔR, v, ω]
+Encoder
+eT
+z
+T
+Policy
+πT(zT, a t−1)
+a
+t
+Simulator
+train with RL (PPO)
+Stage 2: Visual memory pretraining
+onboard
+It−7 … t+31
+goal
+Ig
+DINOv3
+Cross-attn.
+LSTM
+ht
+zV
+Aux. head
+Supervision
+Teacher latent
+zT
+from Stage 1
+Rel. pose
+Δp, ΔR
+Body motion
+vb, ω
+ℒalign
+ℒpose + ℒvel
+sim ground truth
+Stage 3: Imitation
+Student
+Teacher
+It, Ig
+st
+Visual
+encoder
+Encoder
+eT
+zV
+zT
+Policy
+πθ
+Policy
+πT
+aS
+aT
+ℒimit = ‖ aS −aT‖²
+aS
+Simulator
+train with IL
+Stage 4: RL fine-tuning
+Actor
+Critic
+It, Ig
+st
+Visual
+encoder
+Critic
+V(st)
+zV
+Policy
+πθ
+At
+at
+Simulator
+fine-tune with RL (PPO)
+trained
+frozen
+encoder
+policy / critic
+loss / signal
+Figure 2. Four-stage training pipeline. The policy is trained progressively through state-based teacher learning (Stage 1), visual represen-
+tation pretraining (Stage 2), imitation learning (Stage 3), and reinforcement learning fine-tuning (Stage 4). Stage 3 weights are initialized
+with the pretrained visual encoder and the teacher actor’s weights, while Stage 4 fine-tunes the resulting policy for improved flight perfor-
+mance.
+trol command provides additional information about the ve-
+hicle dynamics, helping reduce metric scale ambiguity [21].
+Tilting the vehicle also changes its thrust direction and cam-
+era view together. A visual policy must account for these
+coupled changes over time.
+Recent work, such as SIGN [36], has explored aerial
+image-goal navigation.
+While the authors demonstrate
+image-goal navigation on quadrotors, including real-world
+flight, the method outputs planar velocity commands, rely-
+ing on a separate state-estimation-based controller for flight
+stabilization. In parallel, vision-based policies have demon-
+strated agile flight by directly commanding low-level con-
+trol inputs, without explicit state estimation [10, 11]. Com-
+bining image-goal navigation with such direct flight con-
+trol remains an open challenge, particularly when requiring
+three-dimensional motion, precise settling at the goal, and
+generalization to unseen real-world environments.
+We address this problem through a four-stage training
+pipeline (Fig. 2). First, a state-based teacher learns to fly
+using privileged goal-relative pose and motion information.
+We then train a visual representation from sequences of on-
+board images and a goal photograph, using geometric and
+motion supervision together with alignment to the teacher’s
+latent representation. During the next stage, the student is
+trained through imitation learning using the teacher from
+the first stage. Finally, reinforcement learning fine-tunes
+the student policy in closed loop. At deployment, the policy
+receives only the current image, the goal photograph, and
+its previous command, with no access to position, velocity,
+attitude, or IMU measurements.
+Contributions.
+(1) To our knowledge, we present the first
+image-goal flight policy that directly commands low-level
+control inputs in unfamiliar environments without explicit
+state estimation. (2) We introduce a four-stage training pro-
+cedure that combines geometric and motion supervision, la-
+tent representation alignment, imitation learning, and rein-
+forcement learning to learn a vision-based flight policy. (3)
+We evaluate the policy on 1000 held-out flights in 100 un-
+seen environments, achieving an 82.3% success rate with
+a mean terminal position error of 0.10 m across successful
+flights, and demonstrate zero-shot transfer to a real quadro-
+tor with an 84% success rate over 25 trials in an unseen
+indoor environment.
+2. Related Work
+Aerial image-goal navigation.
+SIGN [36] and Omni-
+IGN [37] demonstrate aerial image-goal navigation with
+planar velocity commands and dedicated flight-control
+loops.
+Their deployed systems use visual-inertial and
+LiDAR-inertial odometry, respectively, for low-level con-
+trol.
+Both address goal discovery and collision avoid-
+ance, with Omni-IGN extending perception to four fisheye
+views. UA-NWM [39] uses a latent world model to score
+candidate trajectories and plan waypoints, while Dream-
+Nav [17] refines relative-motion predictions by generat-
+ing candidate observations.
+Our setting instead focuses
+on reaching and settling at covisible goal viewpoints under
+quadrotor dynamics, including altitude changes. The policy
+directly commands collective thrust and body rates from vi-
+2
+
+
+sual observations and previous commands, without explicit
+vehicle-state inputs or a separate velocity controller.
+Image-goal representations.
+Image-goal navigation has
+been extensively studied in simulated embodied environ-
+ments [16, 35, 40]. FGPrompt [31] emphasizes fine-grained
+goal conditioning, while Monaci et al. [23] analyze visual
+fusion strategies and relate navigation performance to the
+relative geometry recoverable from learned representations.
+DEBiT [1] pretrains a binocular transformer through cross-
+view completion and relative-pose and visibility supervi-
+sion, then integrates its features into a recurrent navigation
+policy. We similarly use current–goal cross-attention, but
+pretrain the recurrent representation on ordered flight se-
+quences with geometric and motion supervision. Comple-
+mentary approaches such as AnyImageNav [7] combine ex-
+ploration with explicit geometric registration of the goal im-
+age using depth and pose observations. Our deployed pol-
+icy instead uses the learned representation directly for flight
+control.
+Visual servoing and relative-pose estimation.
+Classical
+image-based visual servoing (IBVS) [3] computes camera-
+velocity commands from image-feature errors.
+Learned
+representations can improve feature matching, as in ViT-
+VS [28], which combines pretrained DINOv2 correspon-
+dences with an IBVS control law.
+However, avoiding
+explicit pose reconstruction in the visual front end does
+not necessarily eliminate state estimation from the com-
+plete flight-control pipeline.
+In the velocity-command
+IBVS baselines considered here, a separate controller uses
+vehicle-state estimates to track the commanded motion.
+Learned matching and relative-pose methods, including
+MASt3R [15] and Reloc3r [8], provide geometric estimates
+that can likewise support modular navigation systems.
+Our objective is instead to perform image-goal flight
+without explicit vehicle-state estimation or an intermedi-
+ate velocity-control loop. The recurrent policy maps visual
+observations and previous commands directly to collective
+thrust and body rates, learning to account for the coupling
+between vehicle attitude, translation, and camera motion.
+Privileged learning for visual control.
+Teacher–student
+learning transfers privileged training information to deploy-
+able visuomotor policies [4, 13, 18]. Xing et al. [34] com-
+bine state-based teacher training, visual imitation learn-
+ing, and reinforcement learning fine-tuning for agile flight.
+We adopt this progression and introduce a separate vi-
+sual representation-learning stage before action imitation.
+Our latent alignment is related to RMA [14], which pre-
+dicts privileged environment and dynamics embeddings
+from observation–action histories, and perceptive locomo-
+tion methods that learn recurrent representations with privi-
+leged supervision [22]. Here, the visual representation is su-
+pervised by goal-relative pose and body motion and aligned
+with the teacher’s latent space to support reuse of its actor.
+Vision-based low-level flight control.
+Geles et al. [10]
+demonstrate agile flight without explicit state estimation
+using gate-based visual representations, while Dream to
+Fly [26] learns flight control from pixels through model-
+based reinforcement learning. Heeg et al. [11] study differ-
+entiable training of quadrotor controllers from visual fea-
+tures. Gaussian-splatting environments also support visuo-
+motor policy learning through differentiable dynamics [5]
+or imitation of an MPC expert [19], with GRaD-Nav++ [6]
+introducing language conditioning.
+Our work addresses
+image-goal-conditioned flight: the target viewpoint is spec-
+ified by a photograph, and the policy must reach and settle
+at that viewpoint in unseen environments. Training does not
+require gradients through the simulator.
+3. Method
+Figure 2 illustrates the four stages of our training pipeline
+and their main components.
+3.1. Task Definition
+The objective is to fly a quadrotor quickly and precisely
+from an initial stationary pose to a goal viewpoint. The goal
+is specified by an RGB image Ig, captured at a viewpoint
+with partial visual overlap with the initial observation and
+zero roll and pitch. At each time step t, the policy receives
+the current image It, the goal image Ig, and the previous
+normalized control command at−1. The policy is recurrent,
+with hidden state ht−1, and outputs
+at = πθ(It, Ig, at−1; ht−1),
+at ∈[−1, 1]4.
+(1)
+The normalized action is mapped to collective thrust per
+unit mass and three body angular rates. Notably, the pol-
+icy receives no explicit state estimates such as position, ve-
+locity, or attitude. A flight is considered successful when
+the quadrotor reaches the goal viewpoint within specified
+position, orientation, and velocity tolerances defined in sec-
+tion Sec. 4.
+3.2. Quadrotor Simulator
+We simulate the quadrotor dynamics using the standalone
+Warp-based simulator described in [38], derived from the
+Agilicious architecture [9].
+Our custom quadrotor has a
+mass of 0.21 kg, an arm length of 19.4 cm, a propeller ra-
+dius of 3.81 cm, and a thrust-to-weight ratio of 6.8. The
+simulator models calibrated inertia, motor thrust character-
+istics, battery dynamics, aerodynamic effects, and actuation
+delays, with a nominal command delay of 40 ms. The pol-
+icy outputs collective thrust and body-rate (CTBR) com-
+mands, which are converted into motor commands by the
+3
+
+
+Betaflight low-level controller. The dynamics run at 500 Hz,
+while the policy operates at 50 Hz, holding each command
+constant for 10 simulation steps.
+Visual observations are generated using Isaac Lab’s cam-
+era interface and NVIDIA RTX renderer, with the rendered
+pose synchronized to the Warp dynamics. A forward-facing
+monocular camera mounted at the body-frame origin pro-
+duces 224 × 224 images using a calibrated polynomial fish-
+eye model. Depth is additionally rendered for training-data
+validation and reward computation, but is never provided to
+the policy.
+3.3. Stage 1: State-Based Teacher
+We first train a state-based teacher using PPO [29]. Let pt,
+Rt, vt, and ωt denote the position, body-to-world orienta-
+tion, world-frame linear velocity, and body angular veloc-
+ity, respectively. The teacher observes the 12-dimensional
+goal-relative state
+st =
+
+R⊤
+t (pg −pt), log(R⊤
+t Rg)∨,
+R⊤
+t vt, ωt
+
+∈R12.
+(2)
+Here, log denotes the matrix logarithm on SO(3), and (·)∨
+maps a skew-symmetric matrix to its corresponding 3D ro-
+tation vector. A linear layer followed by GELU embeds st
+into a 128-dimensional representation zT
+t
+= eT (st). The
+actor concatenates zT
+t with the previous action at−1 and
+passes them through two 512-unit hidden layers to output
+four normalized commands in [−1, 1]. The privileged critic
+additionally observes the flattened rotation matrix, yielding
+a 25-dimensional input [st, at−1, vec(Rt)].
+The reward combines position progress, attitude align-
+ment, height tracking, control regularization, and terminal
+outcomes:
+rt = rpos
+t
++ ratt
+t
++ rheight
+t
++ rreg
+t
+−0.005 + 10Isuccess
+t
+−20Ifailure
+t
+.
+(3)
+Defining dt = ∥pt −pg∥2 and ∆dt = dt−1 −dt, the task
+rewards are
+rpos
+t
+=
+(
+4∆dt,
+∆dt ≥0,
+20∆dt,
+∆dt < 0,
+ratt
+t
+= 0.125(θt−1 −θt),
+rheight
+t
+= −0.1(pt,z −zref
+t )2.
+(4)
+Here, θt is the geodesic orientation error relative to a look-at
+frame pointing 2 m beyond the goal along its forward axis,
+with roll determined by the goal’s up direction. The refer-
+ence height zref
+t
+follows the linear interpolation between the
+start and goal heights according to horizontal progress. For
+predominantly vertical flights, it instead penalizes motion
+beyond the endpoint heights.
+Control regularization penalizes changes in thrust and
+body-rate commands, as well as excessive angular rates:
+rreg
+t
+= −λℓ
+
+0.3(∆¯uT,t)2
++ 0.05∥∆¯uω,t∥2
+2
++ 0.05∥¯ωxy,t∥2
+2
++ 0.025∥¯uω,t∥2
+2
+
+.
+(5)
+Here, ∆¯ut denotes command differences normalized by
+their respective scales, while ¯ωt and ¯uω,t are normalized by
+the body-rate limits. The curriculum multiplier λℓincreases
+from 0.25 to 1.25.
+We adopt a 20 discrete-steps curriculum that progres-
+sively increases goal displacement, yaw differences, and dy-
+namics perturbations. Advancement requires at least 90%
+success over an assessment window of 1024 completed
+episodes, aggregated across parallel environments.
+Suc-
+cess requires position, velocity, and attitude errors to remain
+within stage-specific tolerances for a prescribed number of
+consecutive control steps. We additionally randomize mass,
+inertia, drag, actuation parameters, and delays. The result-
+ing teacher learns goal-directed flight control from privi-
+leged state observations, providing the target behavior and
+latent representation for subsequent stages.
+3.4. Stage 2: Visual Encoder
+In the second stage, we train a visual encoder to infer the 12-
+dimensional privileged pose-and-motion state st, defined
+in Eq. (2), from the current image It, goal image Ig, and
+previous action at−1. A frozen DINOv3 ViT-S/16 back-
+bone [30] extracts 384-dimensional patch descriptors from
+both images. Similar to [12], we augment each patch with
+its corresponding 3D camera ray. The visual descriptors
+are projected to 256 dimensions and combined by elemen-
+twise addition with ray embeddings produced by a learned
+3 →64 →256 MLP:
+˜fi = Adapter(fi) + MLPray(ri).
+(6)
+The resulting 256-dimensional tokens are processed by two
+bidirectional cross-attention blocks, allowing current and
+goal patches to exchange information. Learned spatial pool-
+ing and fusion of the two streams, their difference, and el-
+ementwise product produce a 128-dimensional pair feature
+xt. The previous normalized command at−1 ∈[−1, 1]4
+is concatenated with this feature before being passed to a
+single-layer LSTM:
+˜xt = [xt; at−1],
+(ht, ct) = LSTM(˜xt, ht−1, ct−1),
+zV
+t = P(ht) ∈R128,
+(7)
+where P is a linear projection followed by GELU. The
+LSTM has a hidden dimension of 256, while the pro-
+jected representation zV
+t has dimension 128, matching the
+4
+
+
+teacher’s latent space. The recurrent state is reset at episode
+boundaries and goal changes. An auxiliary head predicts
+the privileged state ˆst = H(zV
+t ).
+We train the encoder using geometric and motion super-
+vision, together with alignment to the frozen teacher repre-
+sentation:
+Lpre = λp
+
+∥ˆprel −prel∥2
+2
++ dSO(3)( ˆRrel, Rrel)2
++ λv
+3 ∥ˆvb −vb∥2
+2
++ λω
+3 ∥ˆω −ω∥2
+2
++ λz
+128∥zV
+t −sg(zT
+t )∥2
+2.
+(8)
+Here, zT
+t
+= eT (st) is the frozen teacher embedding, sg
+stops gradients, and dSO(3) denotes the geodesic rotation
+error. The predicted rotation vector is converted into ˆRrel
+through the exponential map before computing the rotation
+loss. Position, orientation, linear velocity, and angular ve-
+locity errors use reference scales of 1 m, 1 rad, 1 m/s, and
+1 rad/s, respectively. All loss weights are set to one. The
+teacher encoder and DINOv3 backbone remain frozen.
+Training uses ordered clips from teacher rollouts, with
+eight warm-up steps to initialize the recurrent state without
+gradients, followed by 32 supervised steps. We collect clips
+from teacher curriculum levels {0, 4, 8, 19} and weight their
+contributions equally in the training objective. Losses are
+averaged over valid supervised frames after warm-up. The
+resulting representation is trained to match the teacher’s la-
+tent features, allowing the pretrained actor to be reused in
+the subsequent imitation learning stage.
+3.5. Stage 3: Imitation Learning
+In the third stage, we initialize the student actor with the
+teacher’s weights and replace the teacher’s state-based em-
+bedding zT
+t with the pretrained recurrent visual embedding
+zV
+t . The actor receives zV
+t
+and the previous normalized
+command at−1 ∈[−1, 1]4, without explicit state estimates.
+Following the dataset-aggregation principle of DAg-
+ger [27], the teacher provides action labels at states vis-
+ited during data collection. At each control step, we ex-
+ecute the teacher’s action with probability βk and the stu-
+dent’s action otherwise. The teacher-selection probability
+decreases linearly from 0.5 to zero over 1,000 training iter-
+ations. Teacher supervision continues after the student as-
+sumes full control.
+We use the same 20-level competence-based curricu-
+lum as in Stage 1. Curriculum advancement is suspended
+during teacher-assisted collection. Once assistance ends,
+the curriculum statistics are reset, and advancement re-
+quires a student-only success rate of at least 90% over at
+least 1024 completed episodes. Collected trajectories are
+stored as ordered replay clips, preserving temporal order
+and episode boundaries. Each clip contains 8 burn-in steps,
+processed without gradients to reconstruct recurrent mem-
+ory, followed by 32 supervised steps. The student mini-
+mizes
+Limit = ED
+1
+4
+πθ(zV
+t , at−1) −aT
+t
+2
+2
+
+,
+(9)
+where aT
+t is the teacher’s action at the visited state. The loss
+is averaged over valid supervised frames after burn-in. Gra-
+dients jointly update the visual attention encoder, LSTM,
+projection, and actor, while the DINOv3 backbone re-
+mains frozen. No auxiliary state-prediction or embedding-
+alignment losses are applied during this stage. We disable
+collision detection during imitation learning, as we empiri-
+cally found it to hinder training, and re-enable it during the
+subsequent reinforcement learning stage.
+3.6. Stage 4: Reinforcement Learning
+In the final stage, we initialize the actor and recurrent vi-
+sual encoder from Stage 3, while the privileged critic retains
+the Stage 1 teacher’s weights, unchanged during imitation
+learning. We jointly fine-tune the visual attention encoder,
+LSTM, projection, and actor using PPO, while keeping DI-
+NOv3 frozen. The critic is optimized using privileged sim-
+ulator state. All trainable components, including the critic,
+share a fixed learning rate of 10−5 through a single Adam
+optimizer, without a separate critic warm-up.
+We retain the Stage 1 reward and introduce an additional
+image-reprojection penalty near the goal:
+r(4)
+t
+= r(1)
+t
++ rrepr
+t
+.
+(10)
+The penalty measures image alignment by projecting 3D
+points from the goal image into the current view using
+ground-truth simulator geometry. It combines reprojection
+error and geometric image overlap, activates within 0.5 m
+of the goal, and is bounded by 0.02 per control step. The
+penalty smoothly vanishes at the activation boundary. The
+simulator geometry used to compute this penalty is required
+only during training. We also re-enable collision detection,
+which was disabled during imitation learning. The com-
+plete reward formulation is provided in the supplementary
+material.
+3.7. Training Details
+We precompute approximately 10,000 start-goal pairs per
+HM3D training building, requiring zero tilt, relative yaw
+≤90◦, covisibility ≥20%, valid depth coverage ≥70%,
+and 0.6 m clearance along the straight segment, including
+both endpoints. The Stage 1 curriculum separately allows
+yaw differences up to 180◦. Valid pairs are cached to avoid
+repeated geometric checks during training.
+5
+
+
+All stages are trained on a single NVIDIA RTX 5090
+GPU for 10,000, 10,000, 25,000, and 35,000 iterations, re-
+spectively. Stage 1 uses 2,048 parallel environments with
+24 rollout steps (49,152 transitions per iteration), five PPO
+epochs, four mini-batches, and an adaptive learning rate ini-
+tialized at 10−3 (target KL divergence of 0.02). Stages 2
+to 4 use 256 parallel environments. Stages 2 and 3 opti-
+mize mini-batches of 128 and 1,024 supervised frames, re-
+spectively, using 32-step clips with eight additional burn-in
+steps and masking invalid frames. Both use a fixed learning
+rate of 10−4. Stage 4 collects 6,144 transitions per itera-
+tion, with three PPO epochs, 16 mini-batches, and a fixed
+learning rate of 10−5.
+4. Experiments
+We evaluate our policy’s ability to reach goal viewpoints
+in buildings unseen during training. We compare against
+classical and learning-based methods in simulated environ-
+ments and evaluate zero-shot transfer to a real-world setting.
+Finally, we conduct ablation studies to assess the contribu-
+tion of the main components of our approach.
+4.1. Experimental Setup
+Datasets
+We train on the 800 HM3D training build-
+ings [25] and evaluate on 1,000 fixed flights across the
+100 validation buildings, with 10 flights per building. The
+flights are divided into three goal-distance ranges: 334 at
+0.3-2 m, 333 at 2-5 m, and 333 at 5-10 m. Rather than us-
+ing the trajectories provided by the dataset, we sample our
+own start-goal pairs to satisfy the covisibility requirements
+of our task. Specifically, we require at least 20% visual
+overlap between the initial and goal views, a maximum rela-
+tive yaw of 90 degrees, and zero roll and pitch at both poses.
+We require 0.6 m clearance along the straight start-goal seg-
+ment, endpoints included. This pair filter does not constrain
+the executed flight path. All validation buildings are unseen
+during training. To further assess generalization, we eval-
+uate the policy zero-shot on 1,000 fixed flights across 14
+Gibson [33] buildings, none of which are used for training.
+Finally, we evaluate the policy zero-shot on a physi-
+cal quadrotor using its onboard camera in an indoor flight
+arena. We use 25 start-goal image pairs to assess real-world
+flight performance.
+Baselines.
+To our knowledge, no existing image-goal
+navigation method directly commands collective thrust and
+body rates without explicit state estimation. We therefore
+compare against methods that rely on state estimates for
+low-level flight control, despite the additional information
+available to them.
+We compare against two variants of Image-Based Vi-
+sual Servoing (IBVS) [3].
+Oracle IBVS uses ground-
+truth correspondences between the current and goal images,
+while SIFT IBVS obtains correspondences using SIFT fea-
+tures [20] and brute-force descriptor matching. Both vari-
+ants use ground-truth depth for the current image and noise-
+free state estimates, with Oracle IBVS additionally using
+the goal-image depth. We evaluate both variants with trans-
+lational velocity command limits of 1, 3, and 5 m/s, not-
+ing that the achieved flight speed may exceed these lim-
+its. The resulting camera velocity and yaw-rate commands
+are passed to a geometric velocity and attitude controller,
+which converts them into collective thrust and body-rate
+commands. Both baselines use the same quadrotor, cam-
+era configuration, and low-level controller as our method.
+We also evaluate SIGN [36] using its native camera con-
+figuration and a 1 s decision interval. SIGN outputs forward
+velocity and yaw-rate commands, without vertical control.
+As with the IBVS baselines, we use a geometric controller
+with access to the ground-truth simulator state to convert
+these commands into collective thrust and body rates, ensur-
+ing the same low-level control interface and as our method.
+Evaluation Metrics.
+A flight succeeds when position er-
+ror is below 0.15 m, attitude error below 10 ◦, and speed
+below 0.08 m/s for one control step (0.02 s). Flights that
+neither succeed nor crash within the time limit are counted
+as timeouts. To detect collisions, we sweep a body-centered
+sphere of radius 0.2 m along the executed trajectory, sam-
+pling at intervals of at most 0.05 m, and count contact with
+the building mesh as a crash. We report the success, crash,
+and timeout rates across the evaluation set. For successful
+flights, we additionally report the mean completion time [s],
+final attitude error [◦], and final position error [m].
+4.2. Synthetic Evaluation
+HM3D.
+Table 1 reports the performance of our method
+and the baselines on the HM3D validation set. Our method
+achieves the highest success rate among all baselines, de-
+spite operating without explicit state estimation or a ve-
+locity controller. However, it exhibits longer completion
+times and larger final position errors than the IBVS base-
+lines. Oracle IBVS achieves a significantly higher success
+rate than SIFT IBVS, but also suffers from more collisions.
+In contrast, SIFT IBVS predominantly fails through time-
+outs. Over 99% of these timed-out flights have a terminal
+speed below 0.003 m/s; their median remaining distance to
+the goal is 5 m. This suggests that unreliable feature corre-
+spondences cause the controller to stall before reaching the
+goal. For SIGN, we report both the success rate under our
+criteria and the one presented in the paper itself, which is
+within 1 m and 25 ◦from the target pose. In addition, in
+this secondary success rate we consider a 2D projected dis-
+tance, instead of 3D like all the other baselines, since the
+original paper maintained constant altitude.
+6
+
+
+Table 1. HM3D validation results on 1,000 trajectories across 100 held-out buildings. Our method and IBVS use a 20 s time limit, while
+SIGN uses 500 s to account for its lower maximum velocity. Completion time and final errors are reported only for successful flights. For
+SIGN, we report two success rates, with the value in parentheses computed using the success criterion from the original paper [36]. Bold
+indicates the best results among non-oracle methods.
+Method
+Velocity [m/s]
+Success [%] ↑
+Failures ↓
+Time [s] ↓
+Position error [m] ↓
+Attitude error [◦] ↓
+Limit
+Rate
+Crashes / Timeouts
+Mean / Median
+Mean / Median
+Mean / Median
+Oracle IBVS
+1
+74.6
+252 / 2
+3.7 / 3.3
+0.04 / 0.04
+3.31 / 2.03
+3
+70.1
+299 / 0
+2.4 / 2.3
+0.04 / 0.03
+2.76 / 2.71
+5
+66.7
+333 / 0
+2.3 / 2.3
+0.04 / 0.03
+2.77 / 2.45
+SIFT IBVS
+1
+40.8
+26 / 566
+2.9 / 2.5
+0.04 / 0.04
+3.43 / 3.52
+3
+38.8
+52 / 560
+2.4 / 2.1
+0.04 / 0.03
+2.56 / 2.29
+5
+38.2
+61 / 557
+2.5 / 2.1
+0.04 / 0.03
+2.64 / 2.28
+SIGN
+0.25
+1.1 / (53.0)
+71 / 918
+66.5 / 25.9
+0.12 / 0.14
+7.96 / 9.74
+Ours
+–
+82.3
+89 / 88
+5.1 / 4.7
+0.10 / 0.11
+2.77 / 2.52
+Table 2. Gibson evaluation on 1,000 matched validation flights, with a time limit of 500 s for all methods. Time and error statistics
+summarize successful flights only. For SIGN, we report two success rates, with the value in parentheses computed using the success
+criterion from the original paper [36]. Bold indicates the best results among non-oracle methods.
+Method
+Velocity [m/s]
+Success [%] ↑
+Failures ↓
+Time [s] ↓
+Position error [m] ↓
+Attitude error [◦] ↓
+Limit
+Rate
+Crashes / Timeouts
+Mean / Median
+Mean / Median
+Mean / Median
+Oracle IBVS
+1
+95.7
+42 / 1
+2.6 / 2.3
+0.03 / 0.02
+3.18 / 2.13
+3
+92.0
+79 / 1
+2.1 / 2.0
+0.03 / 0.03
+2.94 / 2.67
+5
+91.5
+84 / 1
+2.1 / 2.0
+0.03 / 0.03
+2.95 / 2.61
+SIFT IBVS
+1
+80.1
+67 / 132
+6.4 / 2.2
+0.03 / 0.02
+3.27 / 2.48
+3
+74.5
+136 / 119
+3.4 / 2.0
+0.03 / 0.03
+2.89 / 2.69
+5
+74.6
+136 / 118
+3.4 / 2.0
+0.03 / 0.03
+2.94 / 2.65
+SIGN
+0.25
+11.7 / (79.0)
+0 / 883
+24.3 / 23.2
+0.10 / 0.11
+7.89 / 9.80
+Ours
+–
+93.0
+53 / 17
+5.4 / 4.0
+0.10 / 0.10
+2.53 / 2.35
+Gibson.
+Our policy demonstrates strong generalization to
+the unseen Gibson dataset, achieving a success rate of 93%.
+As on HM3D, Table 2 shows that collisions are the dom-
+inant failure mode for the Oracle IBVS baseline, becom-
+ing more frequent as the velocity command limit increases.
+SIFT IBVS instead fails due to both collisions and timeouts.
+SIGN achieves a higher success rate than on HM3D. How-
+ever, the trajectories sampled for both synthetic evaluations
+do not enforce the constant-altitude constraint used during
+SIGN’s training. Since SIGN does not command vertical
+motion, we include it as a reference for existing image-goal
+navigation methods rather than a directly comparable solu-
+tion to our three-dimensional navigation task. Finally, our
+method remains the only evaluated policy that does not rely
+on explicit state estimation or a separate velocity controller.
+4.3. Real World Deployment
+We deploy our policy zero-shot in an indoor flight arena,
+following a setup similar to [10, 38].
+We use a modi-
+fied version of Agilicious [9], streaming control commands
+from a workstation to the quadrotor via an RF transmit-
+ter and receiving low-latency video from its onboard cam-
+era. The policy is optimized using NVIDIA TensorRT [24]
+with FP32 precision, achieving a median inference time of
+1.06 ms on an NVIDIA RTX 4090 GPU.
+Figure 3 shows a subset of the 25 start-goal image pairs
+Goal Viewpoint
+Start Viewpoint
+(a) Sequence 0
+(b) Sequence 10
+(c) Sequence 11
+Figure 3. Three examples of the 25 start and goal viewpoints used
+during the real world experiments in the indoor flying arena.
+used in our real-world experiments. We apply the same suc-
+cess criteria as in simulation, while using a motion capture
+system only for recording the resulting performance.
+Our policy achieves a success rate of 84%, with a mean
+final position error of 0.118 m and orientation error of 3.07 ◦
+across successful flights. The initial position and orientation
+differences average 3.02 m and 18.95 ◦, respectively. These
+results demonstrate that the policy transfers to a previously
+unseen real-world environment without fine-tuning, despite
+7
+
+
+variable video transmission delays and substantial frame
+drops. Across the 25 experimental recordings, 30.51% of
+received frames were dropped.
+4.4. Ablations
+We evaluate the contribution of the recurrent visual encoder
+and the importance of each training stage. For the visual
+encoder, we study the effect of previous control commands,
+latent dimension, and recurrence on geometric and motion
+prediction. For the training pipeline, we compare different
+initialization strategies and assess the contribution of each
+training stage.
+Recurrent Visual Encoder.
+We ablate previous control
+commands, recurrence, and LSTM hidden dimension. Fig-
+ure 4 shows training losses smoothed with an exponential
+moving average (decay 0.995), along with the validation
+loss evaluated at iteration 10000. Validation uses 400 held-
+out trajectories from curriculum levels 0, 4, 8, and 19 across
+100 unseen HM3D buildings.
+Removing previous commands increases training and
+validation losses by factors of 3.7 and 4, respectively. Shuf-
+fling command sequences across trajectories, while preserv-
+ing teacher control and supervision, produces losses compa-
+rable to removing commands entirely. This suggests that the
+benefit comes from the temporal correspondence between
+actions and visual observations, rather than command val-
+ues alone.
+Increasing the LSTM hidden dimension from 128 to 256
+and 512 reduces validation loss from 0.078 to 0.066 and
+0.056, respectively. We select 256 to limit computational
+cost, as 512 increases training time by 11%. Finally, re-
+moving recurrence increases validation loss by nearly 12×,
+with angular velocity prediction loss increasing by 23.6×,
+highlighting the importance of visual memory for motion
+inference.
+0
+2.5
+5
+7.5
+10
+·103
+10−1
+100
+101
+Iteration
+Total loss
+LSTM 128
+Feed Forward
+LSTM 256
+No 푎푡−1
+LSTM 512
+Shuﬄed 푎푡−1
+Validation Loss
+Figure 4. Stage 2 visual encoder ablations showing the evolution
+of training loss, along with the final validation loss.
+Staged Training.
+We evaluate the contribution of each
+training stage on the 1,000 held-out HM3D trajectories used
+in our main evaluation. The student after imitation learning
+(Stage 3) achieves a success rate of 64.8%, which increases
+to 82.3% after reinforcement learning fine-tuning (Stage 4).
+To assess the importance of initialization, we train PPO
+directly from scratch, starting at curriculum level 0 with an
+adaptive learning rate initialized at 10−4 and a target KL
+divergence of 0.01. This variant fails to progress beyond
+the initial curriculum level. Initializing PPO from the pre-
+trained visual encoder (Stage 2), without imitation learning,
+allows limited progress but fails to advance beyond the first
+curriculum level. Similarly, training Stage 3 without Stage
+2 visual pretraining fails to progress beyond the initial cur-
+riculum level.
+These results highlight the importance of staged ini-
+tialization: visual pretraining enables imitation learning to
+progress through the curriculum, while imitation provides
+an effective initialization for reinforcement learning, which
+further improves flight success.
+0
+5
+10
+15
+20
+25
+·103
+−1.5
+−1
+−0.5
+0
+Iteration
+Mean step reward
+PPO from Scratch
+PPO from Stage 2
+Full Pipeline
+Curriculum stage
+0
+5
+10
+15
+19
+Curriculum stage
+Figure 5. Stage 4 initialization ablation. The full pipeline pro-
+gresses through the curriculum, while scratch and Stage 2 initial-
+izations stall at early levels.
+5. Conclusion
+We present the first image-goal navigation policy that en-
+ables quadrotors to reach a target viewpoint using onboard
+images and previous control commands, directly outputting
+collective thrust and body rates without explicit state esti-
+mation. Our approach uses a four-stage training pipeline,
+progressing from a state-based teacher to a recurrent vi-
+sual representation learned from foundation model features,
+followed by imitation learning and reinforcement learn-
+ing fine-tuning. Our ablations demonstrate the importance
+of staged training for efficient convergence and successful
+flight. We evaluated the policy on held-out HM3D build-
+ings and demonstrated zero-shot generalization to the Gib-
+son dataset. Finally, we deployed the policy on a physical
+quadrotor, achieving an 84% success rate in a previously
+unseen real-world environment.
+Our current setting assumes partial visual overlap be-
+tween the initial and goal images and does not address ex-
+ploration.
+Future work will investigate how to combine
+goal-directed exploration with direct visual flight control to
+relax this assumption.
+8
+
+
+LLM Usage Statement
+OpenAI’s ChatGPT and Anthropic’s Claude were used to
+assist with language editing, improving manuscript clarity,
+and identifying relevant references.
+OpenAI Codex was
+used to refine figures and assist with code development, de-
+bugging, and refactoring. All AI-assisted content and code
+modifications were reviewed and validated by the authors,
+who retain full responsibility for the scientific content and
+experimental results.
+Acknowledgments
+This work was supported by the European Union’s Horizon
+Europe Research and Innovation Programme under grant
+agreement No.
+101120732 (AUTOASSESS), the Euro-
+pean Research Council (ERC) under grant agreement No.
+864042 (AGILEFLIGHT), and the National University of
+Singapore.
+References
+[1] Guillaume Bono,
+Leonid Antsfeld,
+Boris Chidlovskii,
+Philippe Weinzaepfel, and Christian Wolf.
+End-to-end
+(instance)-image goal navigation through correspondence as
+an emergent phenomenon. In International Conference on
+Learning Representations (ICLR), 2024. 3
+[2] Luca Carlone, Ayoung Kim, Timothy Barfoot, Daniel Cre-
+mers, and Frank Dellaert, editors. SLAM Handbook. From
+Localization and Mapping to Spatial Intelligence.
+Cam-
+bridge University Press, 2026. 1
+[3] Francois Chaumette and Seth Hutchinson. Visual servo con-
+trol, part i: Basic approaches. IEEE Robotics & Automation
+Magazine, 13(4):82–90, 2006. 3, 6
+[4] Dian Chen, Brady Zhou, Vladlen Koltun, and Philipp
+Kr¨ahenb¨uhl. Learning by cheating. In Proceedings of the
+Conference on Robot Learning (CoRL), 2019. 3
+[5] Qianzhong Chen, Jiankai Sun, Naixiang Gao, JunEn Low,
+Timothy Chen, and Mac Schwager.
+GRaD-Nav:
+Effi-
+ciently learning visual drone navigation with gaussian radi-
+ance fields and differentiable dynamics. In Proceedings of
+the IEEE/RSJ International Conference on Intelligent Robots
+and Systems (IROS), pages 7941–7948, 2025. 3
+[6] Qianzhong Chen, Naixiang Gao, Suning Huang, JunEn Low,
+Timothy Chen, Jiankai Sun, and Mac Schwager.
+GRaD-
+Nav++: Vision-language model enabled visual drone nav-
+igation with gaussian radiance fields and differentiable dy-
+namics. IEEE Robotics and Automation Letters, 11(2):1418–
+1425, 2026. 3
+[7] Yijie Deng, Shuaihang Yuan, and Yi Fang. AnyImageNav:
+Any-view geometry for precise last-meter image-goal navi-
+gation. arXiv preprint, 2026. 3
+[8] Siyan Dong, Shuzhe Wang, Shaohui Liu, Lulu Cai, Qing-
+nan Fan, Juho Kannala, and Yanchao Yang. Reloc3r: Large-
+scale training of relative camera pose regression for general-
+izable, fast, and accurate visual localization. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), 2025. 3
+[9] Philipp Foehn, Elia Kaufmann, Angel Romero, Robert
+Penicka, Sihao Sun, Leonard Bauersfeld, Thomas Laengle,
+Giovanni Cioffi, Yunlong Song, Antonio Loquercio, et al.
+Agilicious: Open-source and open-hardware agile quadrotor
+for vision-based flight. Science Robotics, 7(67):eabl6259,
+2022. 3, 7
+[10] Ismail Geles, Leonard Bauersfeld, Angel Romero, Jiaxu
+Xing, and Davide Scaramuzza. Demonstrating agile flight
+from pixels without state estimation. In Robotics: Science
+and Systems (RSS), 2024. 1, 2, 3, 7
+[11] Johannes Heeg, Yunlong Song, and Davide Scaramuzza.
+Learning quadrotor control from visual features using dif-
+ferentiable simulation.
+In Proceedings of the IEEE Inter-
+national Conference on Robotics and Automation (ICRA),
+2025. 2, 3
+[12] Wonbong Jang, Philippe Weinzaepfel, Vincent Leroy, Lour-
+des Agapito, and Jerome Revaud. Pow3r: Empowering un-
+constrained 3d reconstruction with camera and scene priors.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), pages 1071–1081,
+2025. 4
+[13] Elia Kaufmann, Antonio Loquercio, Ren´e Ranftl, Matthias
+M¨uller, Vladlen Koltun, and Davide Scaramuzza.
+Deep
+drone acrobatics. In Robotics: Science and Systems (RSS),
+2020. 3
+[14] Ashish Kumar, Zipeng Fu, Deepak Pathak, and Jitendra Ma-
+lik. RMA: Rapid motor adaptation for legged robots. In
+Robotics: Science and Systems (RSS), 2021. 3
+[15] Vincent Leroy, Yohann Cabon, and J´erˆome Revaud. Ground-
+ing image matching in 3D with MASt3R. In Proceedings
+of the European Conference on Computer Vision (ECCV),
+2024. 3
+[16] Pengna Li, Kangyi Wu, Jingwen Fu, and Sanping Zhou.
+REGNav: Room expert guided image-goal navigation. In
+Proceedings of the AAAI Conference on Artificial Intelli-
+gence, 2025. 3
+[17] Yaxuan Li, Jiarui Zeng, Shaofei Huang, and Zhedong Zheng.
+Last-meter precision navigation for UAVs:
+A diffusion-
+refined aerial visual servoing approach. arXiv preprint, 2026.
+2
+[18] Antonio Loquercio, Elia Kaufmann, Ren´e Ranftl, Matthias
+M¨uller, Vladlen Koltun, and Davide Scaramuzza.
+Learn-
+ing high-speed flight in the wild. Science Robotics, 6(59):
+eabg5810, 2021. 3
+[19] JunEn Low, Maximilian Adang, Javier Yu, Keiko Nagami,
+and Mac Schwager.
+SOUS VIDE: Cooking visual drone
+navigation policies in a gaussian splatting vacuum.
+IEEE
+Robotics and Automation Letters, 10(5):5122–5129, 2025. 3
+[20] David G. Lowe.
+Distinctive image features from scale-
+invariant keypoints. International Journal of Computer Vi-
+sion, 60(2):91–110, 2004. 6
+[21] Mohit Ludhiyani, Vishvendra Rustagi, Ranjan Dasgupta, and
+Arnab Sinha. Multirotor dynamics based online scale esti-
+mation for monocular slam. In Proceedings of the IEEE In-
+ternational Conference on Robotics and Automation (ICRA),
+pages 6475–6481. IEEE, 2019. 2
+[22] Takahiro Miki, Joonho Lee, Jemin Hwangbo, Lorenz Well-
+hausen, Vladlen Koltun, and Marco Hutter. Learning robust
+9
+
+
+perceptive locomotion for quadrupedal robots in the wild.
+Science Robotics, 7(62), 2022. 3
+[23] Gianluca Monaci, Philippe Weinzaepfel, and Christian Wolf.
+What does really matter in image goal navigation?
+In
+Proceedings of the International Conference on 3D Vision
+(3DV), pages 640–651, 2026. 3
+[24] NVIDIA. NVIDIA TensorRT. https://developer.
+nvidia.com/tensorrt, 2026. Accessed: 2026-11-14.
+7
+[25] Santhosh Kumar Ramakrishnan, Aaron Gokaslan, Erik Wi-
+jmans, Oleksandr Maksymets, Alexander Clegg, John M.
+Turner, Eric Undersander, Wojciech Galuba, Andrew West-
+bury, Angel X. Chang, Manolis Savva, Yili Zhao, and
+Dhruv Batra. Habitat-matterport 3D dataset (HM3D): 1000
+large-scale 3D environments for embodied AI. In NeurIPS
+Datasets and Benchmarks Track, 2021. 6
+[26] Angel Romero, Ashwin Shenai, Ismail Geles, Elie Aljalbout,
+and Davide Scaramuzza. Dream to fly: Model-based rein-
+forcement learning for vision-based drone flight. In Proceed-
+ings of the IEEE International Conference on Robotics and
+Automation (ICRA), 2026. 3
+[27] St´ephane Ross, Geoffrey Gordon, and Drew Bagnell.
+A
+reduction of imitation learning and structured prediction to
+no-regret online learning.
+In Proceedings of the Interna-
+tional Conference on Artificial Intelligence and Statistics
+(AISTATS), pages 627–635, 2011. 5
+[28] Alessandro Scherl, Stefan Thalhammer, Bernhard Neu-
+berger, Wilfried W¨ober, and Jos´e Garc´ıa-Rodr´ıguez. ViT-
+VS: On the applicability of pretrained vision transformer fea-
+tures for generalizable visual servoing. In Proceedings of
+the IEEE/RSJ International Conference on Intelligent Robots
+and Systems (IROS), pages 17769–17776, 2025. 3
+[29] John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Rad-
+ford, and Oleg Klimov. Proximal policy optimization algo-
+rithms. arXiv preprint, 2017. 4
+[30] Oriane Sim´eoni, Huy V. Vo, Maximilian Seitzer, Federico
+Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov,
+Marc Szafraniec, Seungeun Yi, Micha¨el Ramamonjisoa,
+Francisco Massa, Daniel Haziza, Luca Wehrstedt, Jianyuan
+Wang, Timoth´ee Darcet, Th´eo Moutakanni, Leonel Sentana,
+Claire Roberts, Andrea Vedaldi, Jamie Tolan, John Brandt,
+Camille Couprie, Julien Mairal, Herv´e J´egou, Patrick La-
+batut, and Piotr Bojanowski. DINOv3. Transactions on Ma-
+chine Learning Research, 2026. 4
+[31] Xinyu Sun, Peihao Chen, Jugang Fan, Thomas H. Li, Jian
+Chen, and Mingkui Tan.
+FGPrompt: Fine-grained goal
+prompting for image-goal navigation. In Advances in Neural
+Information Processing Systems, 2023. 3
+[32] Rui Wang, Stephen M. Pizer, and Jan-Michael Frahm.
+Recurrent neural network for (un-)supervised learning of
+monocular video visual odometry and depth. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition (CVPR), pages 5555–5564, 2019. 1
+[33] Fei Xia, Amir R. Zamir, Zhiyang He, Alexander Sax, Ji-
+tendra Malik, and Silvio Savarese.
+Gibson env:
+Real-
+world perception for embodied agents. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 9068–9079, 2018. 6
+[34] Jiaxu Xing, Angel Romero, Leonard Bauersfeld, and Davide
+Scaramuzza. Bootstrapping reinforcement learning with im-
+itation for vision-based agile flight. In Proceedings of the
+Conference on Robot Learning (CoRL), 2024. 3
+[35] Karmesh
+Yadav,
+Arjun
+Majumdar,
+Ram
+Ramrakhya,
+Naoki Yokoyama, Alexei Baevski, Zsolt Kira, Oleksandr
+Maksymets, and Dhruv Batra. OVRL-V2: A simple state-
+of-art baseline for ImageNav and ObjectNav. arXiv preprint,
+2023. 3
+[36] Zichen Yan, Rui Huang, Lei He, Shao Guo, and Lin Zhao.
+SIGN: Safety-aware image-goal navigation for autonomous
+drones via reinforcement learning. IEEE Robotics and Au-
+tomation Letters, 11(2):1962–1969, 2026. 2, 6, 7
+[37] Zichen Yan, Rui Huang, Shenao Wang, Yucong Wang, Nuth-
+asith Gerdpratoom, and Lin Zhao.
+Omni-IGN: Onboard
+image-goal navigation for drones with omnidirectional vi-
+sion. arXiv preprint, 2026. 2
+[38] Yifan Zhai, Elia Raimondi, Yunfan Ren, Ismail Geles, Yan-
+nick Armati, Jiaxu Xing, and Davide Scaramuzza. Learning
+to throw: Agile and accurate cable-suspended payload de-
+livery with a quadrotor. arXiv preprint arXiv:2606.27603,
+2026. 3, 7
+[39] Deyi Zhu, Haoyu Fan, Yinan Zhu, Weichen Zhang, Shilin
+Ma, Xinlei Chen, and Yansong Tang.
+Uncertainty-aware
+world model for aerial image-goal navigation.
+arXiv
+preprint, 2026. 2
+[40] Yuke Zhu, Roozbeh Mottaghi, Eric Kolve, Joseph J. Lim,
+Abhinav Gupta, Li Fei-Fei, and Ali Farhadi. Target-driven
+visual navigation in indoor scenes using deep reinforcement
+learning. In Proceedings of the IEEE International Confer-
+ence on Robotics and Automation (ICRA), 2017. 3
+10
+
+
+End-to-End Image-Goal Navigation
+for Agile Quadrotors via Recurrent State Distillation
+Supplementary Material
+A. Stage 4 Reprojection Penalty Term
+The additional bounded image-reprojection penalty near the goal introduced in Stage 4 is defined as:
+r(4)
+t
+= r(1)
+t
++ rrepr
+t
+.
+(11)
+Let G denote the set of goal-image pixels with valid simulator depth. Each pixel u ∈G is back-projected into 3D, transformed
+into the current camera frame, and reprojected as
+u′t = Π
+ Rt ←g[Dg(u)rg(u)]
++tt←g
+
+,
+(12)
+where Dg is the distance from the goal camera center, rg is the unit viewing ray, and Π denotes calibrated camera projection.
+The relative camera transform (Rt←g, tt←g) is obtained from simulator poses.
+Let Vt ⊆G contain points whose projections fall inside the current image. For nonempty sets, the mean reprojection error
+and geometric overlap are
+et =
+1
+|Vt|
+X
+u∈Vt
+|u′
+t −u|2, ot
+= |Vt|
+|G| .
+(13)
+We combine them into an alignment score:
+At =
+(
+ot exp
+
+−(et/σ)2
+,
+|Vt| > 0,
+0,
+otherwise,
+(14)
+where σ = 5 pixels. The reprojection penalty is then
+rrepr
+t
+=
+
+
+
+−λrepr
+
+1 −d2
+t
+ρ2
+2
+(1 −At),
+dt<ρ,
+|G|>0,
+0,
+otherwise,
+(15)
+where dt = |pt −pg|2, ρ = 0.5, m, and λrepr = 0.02. The penalty is bounded in [−0.02, 0], vanishes at perfect
+alignment, and smoothly decreases to zero at the activation boundary. When no goal points project into the current image,
+the maximum distance-gated penalty is applied, while missing goal depth produces no penalty.
+Geometric overlap is computed without checking occlusions in the current view. Simulator geometry and camera poses
+are used only for reward computation during training and are not required by the deployed policy.
+B. Real World Deployment
+Table 3 reports detailed information on each individual real world sequence.
+1
+
+
+Table 3. Results for the 25 real-world trials. Errors are measured relative to the saved goal using a motion capture system. Orientation
+error is the shortest full 3D rotation angle. Time runs from policy activation to termination, including warmup and excluding recovery.
+Initial error
+Final error
+Run
+Outcome
+Time (s)
+Position (m)
+Orientation (◦)
+Position (cm)
+Orientation (◦)
+0
+✓
+6.22
+3.09
+39.99
+11.95
+2.55
+1
+✓
+13.65
+3.38
+3.37
+13.00
+4.87
+2
+✓
+10.97
+3.71
+69.41
+7.23
+1.57
+3
+× (crash)
+1.05
+4.24
+23.48
+350.36
+42.08
+4
+✓
+20.20
+3.17
+17.19
+7.47
+5.85
+5
+✓
+6.07
+2.86
+45.06
+10.36
+2.38
+6
+× (crash)
+2.17
+3.53
+4.05
+211.95
+20.33
+7
+✓
+21.27
+2.17
+10.16
+14.90
+3.68
+8
+✓
+7.07
+3.27
+15.84
+8.10
+2.02
+9
+✓
+19.59
+2.45
+5.19
+12.10
+1.90
+10
+✓
+8.21
+2.97
+36.33
+14.88
+4.70
+11
+✓
+6.94
+3.50
+34.69
+13.29
+6.31
+12
+✓
+9.27
+2.96
+28.14
+14.97
+4.10
+13
+✓
+7.01
+2.86
+12.82
+8.48
+1.37
+14
+× (crash)
+1.10
+2.97
+0.94
+228.41
+17.28
+15
+✓
+8.52
+1.88
+3.96
+12.43
+2.50
+16
+× (timeout)
+86.52
+2.71
+20.83
+38.56
+8.32
+17
+✓
+26.66
+2.78
+5.32
+14.66
+3.74
+18
+✓
+6.66
+3.00
+8.82
+10.56
+1.19
+19
+✓
+7.71
+3.05
+2.98
+12.60
+2.66
+20
+✓
+7.33
+2.53
+22.74
+14.92
+1.48
+21
+✓
+11.06
+2.69
+20.04
+12.53
+2.99
+22
+✓
+7.63
+3.04
+15.91
+13.49
+2.42
+23
+✓
+7.56
+3.40
+11.37
+11.74
+3.33
+24
+✓
+7.28
+3.23
+15.15
+8.03
+2.92
+C. Ablations: Stage 3
+We report here the plots comparing Stage 3 trained from scratch, without the visual encoder and actor pretraining, and the
+full pipeline.
+0
+5
+10
+15
+20
+25
+·103
+−0.5
+0
+0.5
+1
+Iteration
+Mean reward
+(a) Mean reward
+Scratch
+Full Pipeline
+0
+5
+10
+15
+20
+25
+·103
+0
+0.5
+1
+Iteration
+Success rate
+(b) Success rate
+0
+5
+10
+15
+20
+25
+·103
+0
+5
+10
+15
+Iteration
+Stage
+(c) Curriculum stage
+Figure 6. Stage 3 initialization ablation. The full pipeline progresses through the curriculum, while freshly initialized run does not pass
+over the first curriculum level.
+D. Cross-Attention Visualization
+To better understand the learned visual representation, we visualize attention weights between current and goal image patches.
+Among the inspected heads, the third head of the first cross-attention layer exhibits spatially localized responses compatible
+2
+
+
+with patch correspondences. Figure 7 compares these attention maps with cosine similarities computed from frozen DINOv3
+features across three HM3D validation sequences.
+For each selected query patch, we visualize its attention weights over the opposite image, using Layer 1, Head 3. The
+attention operates on 14 × 14 patch grids with a head dimension of 64. For comparison, we compute cosine similarities
+between the frozen DINOv3 patch descriptors, before the learned adapter and attention projections. Both maps are indepen-
+dently min-max normalized to [0, 1] for visualization. Attention weights represent learned feature aggregation rather than
+explicit correspondence probabilities.
+Goal query
+Outlined patch i
+queries all 196 patches
+in the other image.
+Frozen DINO similarity
+Frame 1
+Frame 2
+Frame 3
+Frame 4
+Frame 5
+Learned cross-attention
+Frame 1
+Frame 2
+Frame 3
+Frame 4
+Frame 5
+(a)
+Goal query
+Outlined patch i
+queries all 196 patches
+in the other image.
+Frozen DINO similarity
+Frame 1
+Frame 2
+Frame 3
+Frame 4
+Frame 5
+Learned cross-attention
+Frame 1
+Frame 2
+Frame 3
+Frame 4
+Frame 5
+(b)
+3
+
+
+Goal query
+Outlined patch i
+queries all 196 patches
+in the other image.
+Frozen DINO similarity
+Frame 1
+Frame 2
+Frame 3
+Frame 4
+Frame 5
+Learned cross-attention
+Frame 1
+Frame 2
+Frame 3
+Frame 4
+Frame 5
+(c)
+Figure 7. Cross-attention visualization on three HM3D validation sequences. (a)–(c) compare frozen DINOv3 cosine similarity with
+learned cross-attention from Layer 1, Head 3. Heatmaps are independently normalized for visualization.
+E. Trajectory visualizations
+Figures 8 and 9 show the first real-world flight and four HM3D validation trajectories, respectively. Each plot shows the 3D
+trajectory above the goal, initial, and final images and three timestamped intermediate observations.
+0
+1
+2
+3
+x [m]
+0
+1
+2
+y [m]
+0.3
+0.6
+0.9
+1.2
+z [m]
+Goal
+Start
+1
+2
+3
+4
+5
+Goal image
+Start
+End
+1
+0.00 s
+2
+1.07 s
+3
+1.60 s
+4
+2.98 s
+5
+5.97 s
+Trajectory
+Camera frusta
+Goal
+Figure 8. Qualitative result on a real-world flight sequence. The 3D trajectory is shown above, with the goal, initial, final, and three
+timestamped intermediate frames below.
+4
+
+
+-3
+-2
+-1
+0
+1
+x [m]
+-1
+0
+1
+2
+y [m]
+0.0
+0.6
+1.2
+1.8
+z [m]
+Goal
+Start
+1
+2
+3
+4
+5
+Goal image
+Start
+End
+1
+0.00 s
+2
+0.44 s
+3
+0.70 s
+4
+1.04 s
+5
+2.78 s
+Trajectory
+Camera frusta
+Goal
+(a)
+-2
+-1
+0
+1
+x [m]
+-3
+-2
+-1
+0
+y [m]
+0.0
+0.8
+1.6
+2.4
+z [m]
+Goal
+Start
+1
+2
+3
+4
+5
+Goal image
+Start
+End
+1
+0.00 s
+2
+0.44 s
+3
+0.68 s
+4
+0.96 s
+5
+3.14 s
+Trajectory
+Camera frusta
+Goal
+(b)
+Figure 9. Qualitative results on four HM3D validation sequences. Each example shows the 3D trajectory above and the goal, initial, final,
+and three timestamped intermediate frames below.
+5
+
+
+-2
+-1
+0
+1
+x [m]
+-3
+-2
+-1
+0
+y [m]
+5.6
+6.4
+7.2
+8.0
+z [m]
+Goal
+Start
+1
+2
+3
+4
+5
+Goal image
+Start
+End
+1
+0.00 s
+2
+0.54 s
+3
+1.12 s
+4
+1.76 s
+5
+4.34 s
+Trajectory
+Camera frusta
+Goal
+(c)
+-4
+-3
+-2
+-1
+0
+1
+x [m]
+-2
+-1
+0
+1
+2
+y [m]
+0.0
+0.5
+1.0
+1.5
+z [m]
+Goal
+Start
+1
+2
+3
+4
+5
+Goal image
+Start
+End
+1
+0.00 s
+2
+0.46 s
+3
+0.74 s
+4
+1.02 s
+5
+2.60 s
+Trajectory
+Camera frusta
+Goal
+(d)
+Figure 9. HM3D validation sequences (continued).
+6

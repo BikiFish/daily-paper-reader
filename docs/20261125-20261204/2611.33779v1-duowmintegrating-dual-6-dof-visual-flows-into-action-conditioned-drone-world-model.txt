@@ -1,0 +1,1226 @@
+DUOWM: INTEGRATING DUAL 6-DOF VISUAL FLOWS INTO
+ACTION-CONDITIONED DRONE WORLD MODEL
+Zixuan Li1,†, Kangyao Huang2, Meng Xu3, Wan Tian4
+Xiaoyu Tang5, Jinge Sun6, Yingliang Yao7, He Chen8
+Lingzhong Meng9, Yunzhi Xue10, Jingyu Chen11,*
+1University of International Business and Economics (uibe.edu.cn)
+2Tsinghua University (tsinghua.edu.cn)
+3University of International Business and Economics (uibe.edu.cn)
+4Peking University (pku.edu.cn)
+5University of the Chinese Academy of Sciences (ucas.ac.cn)
+6QiYuanLab (qiyuanlab.com)
+7University of International Business and Economics (uibe.edu.cn)
+8Beihang University (buaa.edu.cn)
+9Institute of Software, Chinese Academy of Sciences (iscas.ac.cn)
+10Institute of AI for Industries (iaii.ac.cn)
+11Institute of Software, Chinese Academy of Sciences (iscas.ac.cn)
+†First author.
+*Corresponding author.
+November 26, 2026
+ABSTRACT
+Action-conditioned video world models generate future observations from an initial frame and a
+camera trajectory, but often fail to align camera commands with visual dynamics or represent full
+6-DoF scene transformations. We present DuoWM, a first-person drone video world model with
+two complementary visual conditions. Action flow projects future camera positions and orientations
+into each target frame, while Object flow forward-warps the initial observation and overlays local
+6-DoF transformations to ground the induced scene motion. We further introduce transform-aware
+pretraining, which pairs object appearance with explicit transformation axes before standard RGB
+video training. On Sekai-drone dataset, DuoWM achieves the best results across video quality, 3D
+consistency, and trajectory following. Compared with Captain Safari, the state-of-the-art method, our
+approach reduces real-domain FVD and LPIPS by 17.2% and 21.6%, respectively, while improving
+game-domain AUC@30 from 0.5003 to 0.5719 and AUC@15 from 0.3088 to 0.3747.
+1
+Introduction
+Interactive world models are emerging as a promising training paradigm for embodied agents, enabling them to predict
+visual observations under different action commands [1, 2]. Recent advances in aerial robotics have demonstrated
+increasingly capable navigation and transportation policies [3, 4, 5, 6], motivating high-fidelity training environments
+that capture the visual consequences of complex flight maneuvers. While physics-based simulators rely on manually
+engineered dynamics and environments [7, 8], video world models offer a data-driven alternative by learning visual
+dynamics from videos. Recent aerial world models [9, 10] demonstrate the potential of this approach, yet maintaining
+correspondence between commanded camera trajectories and generated visual dynamics remains challenging.
+The core challenge lies in establishing a reliable correspondence between motion conditions and their visual con-
+sequences. Existing approaches explore several forms of motion conditioning, including learned latent actions,
+image-space controls, and motion representations based on point trajectories of the objects, optical flow, and 3D
+arXiv:2611.33779v1  [cs.CV]  25 Nov 2026
+
+
+A PREPRINT - NOVEMBER 26, 2026
+bounding boxes [11, 12, 13, 14, 15]. However, these approaches typically lack precise frame-wise control over evolv-
+ing video sequences, often relying on initial-frame guidance propagated across subsequent frames. Moreover, their
+motion representations primarily capture 3-DoF translations [16, 17], leaving full 6-DoF (six-degree-of-freedom) rigid
+transformations insufficiently modeled.
+Explicit pose visualization and geometry-aware training already provide useful precedents: EnerVerse-AC renders
+end-effector positions and orientation axes as visual action maps [18], while PoseTraj first reconstructs videos with
+projected 3D bounding boxes and subsequently removes box supervision to refine appearance [19]. These advances
+raise a key question for aerial video generation: how can frame-aligned camera commands and scene transformation
+priors be jointly represented, and how can training align their geometric correspondence with visual appearance?
+We address this question with DuoWM, an action-conditioned drone world model using dual 6-DoF visual flows. Action
+flow renders target camera positions and orientation axes to align commanded trajectories with target frames. Object
+flow combines first-frame forward warping with local transformation axes derived using MoSE3 [20]. MoSE3 supplies
+dense per-pixel SE(3) estimates; DuoWM uses these estimates to construct visual conditions for video generation. We
+further use transform-aware pretraining to connect these visual conditions with reconstruction targets. The model first
+reconstructs RGB frames overlaid with local 6-DoF transformation axes, then switches to unmarked RGB targets while
+both flows remain as conditions. This representation differs from PoseTraj [19], which uses projected object boxes
+only as temporary supervision and then removes them. Our 6-DoF axes encode local rigid motion and are fed to the
+generator through Action flow and Object flow.
+We evaluate DuoWM along three axes: video quality, 3D consistency, and trajectory following. Across these criteria, our
+method consistently outperforms prior camera-controlled video generators on Sekai-game-drone and Sekai-real-drone.
+Table 1 and Table 2 report gains in perceptual quality, geometric consistency, and trajectory accuracy under complex
+flight maneuvers. Compared with Captain Safari, DuoWM reduces real-domain FVD and LPIPS by 17.2% and 21.6%,
+and improves game-domain AUC@30 and AUC@15 by 14.3% and 21.3%. Qualitative comparisons (Figure. 3 and
+Figure. 2) further show stable scene geometry and closer adherence to the commanded camera trajectory.
+In summary, our contributions are:
+• We develop a dual-flow conditioning framework for aerial video generation, combining frame-aligned camera
+commands with local SE(3) cues derived from first-frame-based warped observations.
+• We propose 6-DoF transform-aware pretraining to establish the geometric correspondence between object
+appearances and explicit 6-DoF transformation axes, connecting transform-aware pretraining with the visual
+conditions used during RGB generation.
+• Experimental results show that DuoWM improves visual fidelity and camera trajectory following on the
+Sekai benchmark, demonstrating the effectiveness of dual-flow conditioning and 6-DoF pretraining for action-
+conditioned drone video generation.
+2
+Related Work
+2.1
+Action-Conditioned Video Generation and World Models
+Latent diffusion models and diffusion transformers have substantially advanced high-fidelity image and video synthe-
+sis [21, 22]. Building on these foundations, large-scale video generators such as Sora [23] and Wan [24] demonstrate
+increasingly realistic long-range generation, while Genie [25] and iVideoGPT [1] extend generation toward environ-
+ments that respond to user actions. Autoregressive denoising further carries action-conditioned interaction across longer
+temporal contexts [26]. These interactive generators are now used as world models for embodied navigation [27] and
+visuomotor control and planning [28].
+Existing approaches condition video synthesis on explicit camera trajectories [29], disentangled camera and object
+motion [30, 31], or user-specified object trajectories [11]. These controls are further shaped by 3D pose constraints [19]
+and propagated through latent trajectory guidance [32]. Interactive generation additionally combines camera navigation
+with object manipulation [33]. DualCamCtrl [34] adopts two branches to jointly generate RGB and depth for geometry-
+aware camera control. DuoWM instead retains a pretrained video backbone and supplies two complementary visual
+conditions: Action flow represents the commanded aerial trajectory at each target frame, while Object flow combines
+warped appearance with local SE(3) transformation cues.
+2
+
+
+A PREPRINT - NOVEMBER 26, 2026
+2.2
+Visual Conditioning and 3D Spatial Awareness for World Models
+Visual action representations make control signals spatially compatible with video generators. Existing methods
+encode motion as dense motion fields [35], bounding boxes [15], point trajectories [36], pose trajectories [19], or
+warped observations [37]. For embodied prediction, point tracks [13] and generated flow [14] link visual motion to
+manipulation, while optical flow [38] and projected point motion [39] serve as action interfaces for world modeling and
+control. EnerVerse-AC [18] provides a direct precedent for visual pose encoding: it projects end-effector positions and
+renders orientation axes, with gripper openness encoded by shading. DuoWM adapts this visual representation to aerial
+camera trajectories and combines it with scene-transformation conditions. MoSE3 [20] supplies the dense world-space
+SE(3) estimates underlying those local cues; our contribution concerns their use as generative conditions, rather than a
+new motion estimator.
+Complementary work introduces spatial perception for video generation through 4D scene representations [40], geometry
+grounding [41], pose-aligned 3D memory [42], and occlusion-aware layouts [43]. Other approaches incorporate physics-
+based interaction [44], rigid-body simulation [45], physics-informed embodied modeling [46], or physics-reinforced
+simulation [47]. DuoWM focuses on image-space conditioning: local transformation cues are represented alongside
+scene appearance, and transform-aware pretraining prepares the generator to use these conditions before standard RGB
+training.
+3
+Method
+Given an initial RGB image I0 ∈RH×W ×3, a text prompt y, and a target camera trajectory, DuoWM generates
+a trajectory-conditioned drone video. Here, H and W denote image height and width. The trajectory comprises
+camera-to-world poses Ct ∈SE(3) and intrinsics Kt ∈R3×3 at frame indices t = 0, . . . , T −1, where T is the video
+length. The group SE(3) represents three-dimensional rigid transformations as 4 × 4 matrices.
+DuoWM combines two image-space conditions with a pretrained camera-conditioned video diffusion transformer (DiT).
+Action flow expresses future camera positions and orientations relative to each current target view. Object flow combines
+first-frame forward-warped appearance with local geometric axes and tracks. Transform-aware pretraining associates
+these conditions with appearance through geometry-annotated reconstruction targets, followed by natural RGB video
+training.
+3.1
+Action Flow
+Inspired by the visual pose encoding of EnerVerse-AC [18], Action flow converts camera motion into frame-aligned
+position and orientation markers. We resample the trajectory at video timestamps using constant-body-velocity
+interpolation on SE(3) and linear interpolation of focal lengths and principal points.
+For a future frame index j > t, its pose relative to the current camera is
+Ct→j = C−1
+t
+Cj =
+Rt,j
+dt,j
+0T
+1
+
+,
+(1)
+where Rt,j ∈R3×3 and dt,j ∈R3 are the relative rotation and translation. The reference frame is updated at every
+timestamp, with its positive optical axis defining the current forward direction.
+Let ℓ> 0 denote the rendered axis length and ei ∈R3 the i-th standard basis vector. We represent each future pose by
+its center and three local endpoints, q ∈{0, ℓe1, ℓe2, ℓe3}. Their pixel coordinates are
+pt,j(q) = π(Kt[dt,j + Rt,jq]) ,
+(2)
+where π([a, b, c]T) = (a/c, b/c)T denotes perspective division. The projected center encodes position, while the three
+projected axes convey orientation relative to the current camera.
+Valid centers must have positive depth and lie inside the image; axis segments are clipped at image boundaries. We
+render them on a dark RGB map At ∈[0, 1]H×W ×3. Centers have a fixed 50-pixel radius, and their depth zt,j = eT
+3 dt,j
+determines an 8-bit gray value g(zt,j):
+γ(zt,j) = clip
+log zt,j −log znear
+log zfar −log znear
+, 0, 1
+
+,
+g(zt,j) = 220 −140γ(zt,j).
+(3)
+Here, znear and zfar are the 5th and 99.5th percentiles of the reference depths, and clip bounds its argument to [0, 1].
+Nearer centers are brighter; gray values are divided by 255 for the normalized map. Red, green, and blue segments
+3
+
+
+A PREPRINT - NOVEMBER 26, 2026
+   Wan2.2-Fun-5B DiT
+Time embedding & 
+3D RoPE 
+Self-attention
+Cross-attention
+FFN
+ N x
+LoRA
+LoRA
+LoRA
+VAE
+Dec.
+Prompt
+Input videos
+Camera trajectory
+First frame for tracking
+Action 
+projection
+Text encoder
+Forward
+image
+wrap
+VAE
+Enc.
+MoSE3 Solver
+VAE
+Enc.
+VAE
+Enc.
+Timesteps
+Plucker rays
+Control adapter
+Action flow
+Object flow
+Noisy
+features
+Noise
+6DoF
+Visual  flows
+Generate videos
+Transform-aware Pretraining
+Stage I:   GT RGB + 6Dof Visual Flows
+Stage II:   GT RGB
+Z0
+Z0
+Object map: MoSE3 axes
+Action map
+conditions
+Plucker embedding
+Prompt
+Plucker embedding
+Prompt
+Action map
+Object map: MoSE3 axes + Trails
+conditions
+Load LoRA weights, 
+new patch columns
+Reset optimiser
+Figure 1: Overview of DuoWM. Action Flow renders camera commands in each target view. Object Flow combines
+first-frame forward warping with MoSE3-derived local axes and tracks. A frozen video variational autoencoder encodes
+both flows, which are concatenated with the noisy video and first-frame conditions before patch embedding. Native text
+cross-attention and the Plücker-ray camera adapter are retained. Pretraining reconstructs RGB videos overlaid with
+local axes; subsequent training reconstructs unmarked RGB videos.
+represent the local x, y, and z axes. Longer-horizon poses are drawn first to preserve nearer-term commands where
+markers overlap.
+Repeating this process produces Action flow A = {At}T −1
+t=0 . Frames without valid projected centers contain only the
+background, including pure rotation about a fixed center. The native Plücker-ray pathway remains active for all target
+poses, complementing these visibility-dependent image-space cues.
+3.2
+Object Flow
+Object flow grounds camera commands in the geometry of the initial observation. It combines forward-warped
+appearance, local coordinate axes, and visible tracks estimated using frozen MoSE3 [20].
+Forward-warped appearance.
+MoSE3 predicts initial depth D0 ∈RH×W from the first frame. For source pixel
+p = (u, v)T, define its homogeneous coordinate ep = (u, v, 1)T. Let ¯D0 = sdD0 be the calibrated depth, where sd > 0
+aligns depth with the camera-translation units of dataset domain. Its projection into target view t is
+pt = π
+
+Kt [I3
+0] C−1
+t
+C0
+ ¯D0(p)K−1
+0 ep
+1
+
+,
+(4)
+where I3 is the 3 × 3 identity matrix. The relative transform changes coordinates without normalizing translation
+magnitude.
+We fit one scale per domain using training videos, minimizing Huber reprojection error against tracked static-background
+correspondences under known camera poses. Errors are averaged within videos and then across videos, excluding
+invalid matches, dynamic regions, and clips with insufficient translational parallax. The resulting scale is fixed for
+caching, training, and inference. This calibration assumes consistent translation units within each domain and does not
+use test-video correspondences.
+We forward-splat source colors and retain the nearest valid point at each destination pixel using a depth buffer. This
+produces a warped image Wt ∈RH×W ×3 and a coverage mask Mt ∈{0, 1}H×W . Uncovered regions remain invalid.
+The sequence reflects the initial scene under the prescribed camera motion, without future RGB observations.
+4
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Local geometric markers.
+MoSE3 tracks sampled surface anchors through the warped sequence in its reconstructed
+coordinate system. For anchor index k, let x0,k ∈R3 be its initial position and F0,k ∈R3×3 its local frame, whose
+columns are coordinate axes. The estimated local rotation Rloc
+t,k ∈R3×3 and translation dloc
+t,k ∈R3 yield
+xt,k = Rloc
+t,kx0,k + dloc
+t,k,
+Ft,k = Rloc
+t,kF0,k.
+(5)
+We project these anchors and axes using MoSE3-reconstructed camera-to-world poses bCt ∈SE(3) and intrinsics
+bKt ∈R3×3. Using reconstructed geometry and cameras together keeps rendering in a common coordinate system,
+distinct from the prescribed cameras used for warping.
+We overlay consistently colored axes and short traces of recently visible anchor positions on Wt. Invalid anchors are
+removed, traces stop at visibility gaps, and marks outside Mt are suppressed. The resulting object flow is O = {Ot}T −1
+t=0 ,
+with Ot ∈RH×W ×3. It encodes viewpoint-dependent local geometric correspondences, rather than observed future
+independent object motion.
+3.3
+Transform-Aware Pretraining
+The generator must connect geometric markers with scene appearance to use the two flows. We establish this
+correspondence through geometry-annotated reconstruction before training on unmarked RGB videos.
+Geometry-annotated reconstruction.
+Let I = {It}T −1
+t=0 denote a training RGB video. Frozen MoSE3 supplies local
+transformation axes rendered as an RGB layer Γt ∈RH×W ×3. Its binary support mask Bt ∈{0, 1}H×W identifies
+marker pixels. The pretraining target is
+Igeo
+t
+= (1 −Bt) ⊙It + Bt ⊙Γt,
+(6)
+where ⊙denotes element-wise multiplication and the mask is broadcast over RGB channels. The target sequence
+Igeo = {Igeo
+t
+}T −1
+t=0 preserves appearance outside the markers, placing local geometry and appearance in the same
+reconstruction space.
+Full-clip information is used only to construct these supervised targets. Both flows are constructed from the clean initial
+image and prescribed trajectory, and the native first-frame condition remains unmarked. During pretraining, Object flow
+contains warped appearance and local axes without traces.
+RGB video training.
+We transfer the pretrained parameters, reset the optimizer, and replace Igeo with the unmarked
+target I. Object flow now includes both axes and traces. The architecture and training objective remain unchanged,
+while the generated target and object flow rendering switch together. This stage trains the generator to use geometric
+conditions while producing natural RGB appearance.
+3.4
+Conditional Generation and Optimization
+Condition injection.
+Let E denote the frozen video variational autoencoder, or VAE, encoder. We encode both flows
+and align their latent channel statistics with those of the image-reference latent, obtaining zA and zO. Spatial resizing
+and temporal pooling of the coverage masks produce a one-channel mask m on the VAE grid.
+Let zσ denote the noisy video latent at noise level σ, and let c0 denote the native first-frame condition. The initial
+hidden tokens H(0) are
+H(0) = Pθ([zσ; c0; zA; zO; m]) + Acam(r),
+(7)
+where brackets denote channel-wise concatenation and Pθ is the expanded patch projection. The native camera adapter
+Acam maps the target-camera Plücker-ray representation r to additive token features. A frozen text encoder maps y
+to text features ctxt, supplied through the original cross-attention layers. Thus, both flows enter before Transformer
+processing, while native camera and text conditioning retain their original pathways.
+We train the added patch-projection columns and rank-32 low-rank adaptation, or LoRA, parameters in the attention and
+feed-forward layers. These trainable parameters are denoted collectively by θ. Original backbone parameters, original
+projection columns, the camera adapter, the VAE, and the text encoder remain frozen.
+5
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Training objective.
+Let J denote the target video, equal to Igeo during pretraining and I during RGB training, and
+define z = E(J ). Following flow matching [48, 49], we sample a standard Gaussian tensor ϵ with the same shape as z.
+A noise level σ ∈[0, 1] is sampled using the backbone’s training scheduler. The interpolation and target velocity are
+zσ = (1 −σ)z + σϵ,
+v⋆= ϵ −z.
+(8)
+Let C = {c0, zA, zO, m, r, ctxt} collect the generation conditions. The denoiser vθ predicts velocity under the objective
+L = EJ ,σ,ϵ [w(σ) MSE(vθ(zσ, σ; C), v⋆)] ,
+(9)
+where MSE averages squared errors over latent elements and w(σ) is the scheduler’s loss weight. Both training stages
+use this objective.
+Inference.
+We construct and encode the two flows once from the initial image and target cameras. Starting from
+Gaussian video noise, the backbone sampler integrates the predicted velocity toward the clean latent, which the frozen
+VAE decoder converts to RGB frames. MoSE3 is used only for condition preparation; neither future RGB observations
+nor geometry-annotated targets are required at inference.
+4
+Experiments
+4.1
+Experimental Setup
+Datasets and evaluation.
+We evaluate DuoWM on two datasets [50]: Sekai-game-drone, comprising 5,118 training
+and 474 test videos, and Sekai-real-drone, comprising 4,368 training and 402 test videos. Each test sample consists of
+an initial RGB frame, a text prompt, and a target camera trajectory. We use 121-frame video sequences at a resolution
+of 1280 × 704 and 24 FPS, with camera poses and intrinsics aligned to the corresponding video timestamps. We assess
+video quality using FVD [51] and LPIPS [52], 3D consistency using MEt3R [53], and camera relocation accuracy using
+AUC@30, AUC@15 [54], and trajectory cosine similarity (CosSim). MEt3R is computed between ground-truth and
+generated frames at matched timestamps.
+Evaluation protocol.
+We follow Captain Safari’s evaluation scripts for FVD, LPIPS, and MEt3R. For trajectory
+evaluation, we recover camera poses using HLoc and COLMAP. AUC summarizes relative rotation and translation-
+direction errors at 15◦and 30◦. CosSim compares flattened camera extrinsics after first-frame canonicalization, without
+Sim(3) alignment. Videos without recovered poses are excluded from trajectory averages.
+Baselines.
+We compare DuoWM with Wan2.2-5B base, Wan2.2-Control-Camera, Real-CamI2V [55], CameraC-
+trl [29], MotionCtrl [30], and Captain Safari [42]. These baselines cover diverse paradigms of camera-controlled video
+generation, including video generation base model, camera-conditioned generation and memory-guided world modeling
+with pose-conditioned retrieval.
+Implementation details.
+We use Wan2.2-Fun-5B-Control-Camera [24] as the base DiT, with hidden dimension
+D = 3072, and retain its UMT5 text cross-attention and Plücker-ray camera adapter. The video VAE and text encoder
+remain frozen. Rank-32 LoRA adapters are trained in the attention and feed-forward layers, together with the patch-
+embedding columns appended for the two visual flows, while gradients on the original input columns are masked
+out. We pre-encode the text, video, and image latents together with Action flow and Object flow; caching these latents
+removes the encoders from the training loop, which shortens training and lowers VRAM use. Concatenating these
+two 48-channel latents and the one-channel coverage mask with the native input yields 197 channels. On Sekai-game-
+drone, transform-aware pretraining runs for 300 steps, using RGB frames whose marker pixels are replaced by local
+transformation axes. RGB training then continues for 5 epochs from those weights, with the optimizer reset and the
+target returned to unmarked video. DuoWM w/o pretrain skips the 300-step stage. The game-domain run uses a learning
+rate of 10−4 and a global batch size of 16. Real-domain models are trained for two RGB epochs. Inference generates
+the 121-frame clips with 50 denoising steps, guidance scale 1, and seed 1.
+4.2
+Camera-Controlled Video Generation
+Video quality
+As shown in Table 1, DuoWM attains the best video quality on Sekai-game-drone. Relative to
+Wan2.2-Control-Camera, it achieves a substantially lower FVD (65.9881 vs. 75.6100), a 12.7% reduction, and a lower
+LPIPS (0.2593 vs. 0.2711). Compared with Captain Safari, the strongest prior model on these two metrics, DuoWM
+further lowers FVD (65.9881 vs. 69.8325) and slightly improves LPIPS (0.2593 vs. 0.2606), indicating more stable
+temporal dynamics and sharper frames. The same ordering holds on Sekai-real-drone (Table 2), where DuoWM lowers
+6
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Table 1: Camera-controlled video generation on Sekai-game-drone. All methods are evaluated on the same 474
+test videos. All methods undergo 5 epochs of RGB training on the training split, except the Wan2.2-5B base; DuoWM
+additionally uses 300 pretraining steps, whereas DuoWM w/o pretrain skips this stage. The best, second-best, and
+third-best results in each metric are highlighted in blue, yellow, and purple, respectively; the best results are also shown
+in bold.
+Model
+Year
+Venue
+Video Quality
+3D Consistency
+Trajectory Following
+FVD ↓
+LPIPS ↓
+MEt3R ↓
+AUC@30 ↑
+AUC@15 ↑
+CosSim ↑
+MotionCtrl
+2024
+SIGGRAPH
+200.8430
+0.3560
+0.3583
+0.2402
+0.0956
+0.2599
+Wan2.2-5B base
+2025
+–
+298.3193
+0.3054
+0.3121
+0.3763
+0.1699
+0.2841
+Wan2.2-Control-Camera
+2025
+–
+75.6100
+0.2711
+0.3106
+0.5116
+0.3232
+0.3199
+Real-CamI2V
+2025
+ICCV
+139.1300
+0.3148
+0.3733
+0.3303
+0.1643
+0.2042
+CameraCtrl
+2025
+ICLR
+221.8947
+0.3254
+0.3691
+0.3333
+0.1639
+0.2841
+Captain Safari
+2026
+CVPR
+69.8325
+0.2606
+0.3000
+0.5003
+0.3088
+0.3325
+DuoWM
+2026
+–
+65.9881
+0.2593
+0.2994
+0.5719
+0.3747
+0.3595
+DuoWM w/o pretrain
+2026
+–
+70.3296
+0.2596
+0.3017
+0.5537
+0.3522
+0.3580
+Table 2: Benchmark camera-controlled video generation on Sekai-real-drone. All methods are evaluated on the 402
+test videos. All methods undergo 2 epochs of RGB training on the training split, except the Wan2.2-5B base. DuoWM
+additionally uses pretraining, whereas DuoWM w/o pretrain skips this stage.
+Model
+Year
+Venue
+Video Quality
+3D Consistency
+Trajectory Following
+FVD ↓
+LPIPS ↓
+MEt3R ↓
+AUC@30 ↑
+AUC@15 ↑
+CosSim ↑
+Wan2.2-5B base
+2025
+–
+299.6678
+0.1843
+0.1175
+0.2173
+0.1147
+0.2655
+Wan2.2-Control-Camera
+2025
+–
+213.0338
+0.1422
+0.1084
+0.4856
+0.3125
+0.2949
+Captain Safari
+2026
+CVPR
+231.6737
+0.1594
+0.1255
+0.5218
+0.3521
+0.2675
+DuoWM
+–
+–
+191.7696
+0.1250
+0.1044
+0.5409
+0.3709
+0.3110
+DuoWM w/o pretrain
+–
+–
+202.0693
+0.1267
+0.1086
+0.5248
+0.3508
+0.3014
+FVD (191.7696 vs. 231.6737) and LPIPS (0.1250 vs. 0.1594) relative to Captain Safari, reductions of 17.2% and 21.6%.
+DuoWM w/o pretrain also lowers FVD on Sekai-real-drone (202.0693 vs. 231.6737), but on Sekai-game-drone its FVD
+is slightly higher than Captain Safari (70.3296 vs. 69.8325).
+3D consistency.
+DuoWM also gives the lowest MEt3R on both benchmarks. On Sekai-game-drone, its score of
+0.2994 is slightly lower than Captain Safari (0.3000) and Wan2.2-Control-Camera (0.3106). On Sekai-real-drone,
+MEt3R falls to 0.1044, below Wan2.2-Control-Camera (0.1084) and Captain Safari (0.1255), indicating more consistent
+cross-view geometry. Without pretraining, MEt3R remains lower than Captain Safari on Sekai-real-drone (0.1086 vs.
+0.1255) but is slightly higher on Sekai-game-drone (0.3017 vs. 0.3000).
+Trajectory following.
+DuoWM delivers the most accurate trajectory following on both benchmarks. As shown in
+Table 1, on Sekai-game-drone it achieves the highest AUC@30 (0.5719) and AUC@15 (0.3747), along with the best
+cosine similarity (0.3595), exceeding Wan2.2-Control-Camera (0.5116, 0.3232, and 0.3199) and Captain Safari (0.5003,
+0.3088, and 0.3325). On Sekai-real-drone it again leads, with AUC@30 of 0.5409, AUC@15 of 0.3709, and cosine
+similarity of 0.3110. Figure. 3 shows the corresponding visual advantage: the generated views stay on the commanded
+viewpoint instead of drifting toward a nearby but incorrect direction. Figure. 2 makes the same point in the recovered
+geometry, where the SfM trajectories of DuoWM remain closer to the ground-truth path than those of Wan2.2-5B and
+Captain Safari. Without pretraining, both AUC thresholds on Sekai-game-drone still exceed Captain Safari (0.5537
+vs. 0.5003 and 0.3522 vs. 0.3088). On Sekai-real-drone, AUC@30 remains slightly higher (0.5248 vs. 0.5218), while
+AUC@15 falls just short (0.3508 vs. 0.3521). With the same first-frame-and-trajectory Object flow, the gains in visual
+fidelity, geometry, and camera control appear on both datasets.
+4.3
+Ablation Studies
+Table 3 evaluates individual design choices. Component ablations use five RGB training epochs, with 300 pretraining
+steps for full DuoWM. Warping and pretraining-strategy comparisons use one RGB epoch and, when enabled, 60
+pretraining steps. Real-domain comparisons use two RGB epochs.
+7
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Table 3: Ablation studies on Sekai-game-drone. All variants are evaluated on the same 474 test videos. Left:
+component ablations with five RGB training epochs; full DuoWM additionally uses 300 pretraining steps. Right:
+warping and pretraining comparisons with one RGB training epoch; the three pretrained variants use 60 pretraining steps.
+Variants marked w/o PT omit pretraining. Each within-group comparison changes one factor, keeping other settings
+fixed. PT: pretraining; OF/AF: Object/Action Flow; WW: WorldWarp-based construction with 500 Gaussian-fitting
+steps per video; TP/RP: trajectory-/RGB-aware pretraining. Best and second-best results within each block are bold and
+underlined, respectively.
+Variant
+Video Quality
+3D Cons.
+Trajectory Following
+FVD ↓LPIPS ↓MEt3R ↓AUC@30 ↑AUC@15 ↑CosSim ↑
+Component Ablation
+DuoWM
+65.9881
+0.2593
+0.2994
+0.5719
+0.3747
+0.3595
+w/o PT
+70.3296
+0.2596
+0.3017
+0.5537
+0.3522
+0.3580
+w/o PT, w/o OF
+76.0832
+0.2642
+0.3028
+0.5324
+0.3361
+0.3550
+w/o PT, w/o OF, w/o AF 75.6100
+0.2711
+0.3106
+0.5116
+0.3232
+0.3199
+Variant
+Video Quality
+3D Cons.
+Trajectory Following
+FVD ↓
+LPIPS ↓MEt3R ↓AUC@30 ↑AUC@15 ↑CosSim ↑
+Warping strategy
+DuoWM
+89.5135
+0.2828
+0.3197
+0.4720
+0.2547
+0.3240
+WW
+94.1659
+0.2867
+0.3217
+0.4190
+0.2308
+0.3181
+Pretraining Strategy
+DuoWM
+89.5135
+0.2828
+0.3197
+0.4720
+0.2547
+0.3240
+DuoWM w/o PT
+91.3989
+0.2826
+0.3198
+0.4668
+0.2572
+0.3314
+TP
+103.7779
+0.2869
+0.3224
+0.4131
+0.2014
+0.3062
+RP
+96.6638
+0.2845
+0.3201
+0.4644
+0.2462
+0.3187
+Figure 2: Qualitative comparison of 3D reconstructions and camera trajectories. Ground truth is compared with
+DuoWM, DuoWM without pretraining, Wan2.2-5B, and Captain Safari. In the SfM insets, gray lines denote ground-
+truth trajectories, red points denote reconstructed relative camera positions, and blue lines connect these positions.
+Action Flow and Object Flow.
+The two visual flows improve appearance and camera control together (Table 3).
+Adding Action flow to Wan2.2-Control-Camera, still without pretraining, raises AUC@30 by 4.1% (0.5324 vs. 0.5116)
+and CosSim by 11.0% (0.3550 vs. 0.3199), and lowers LPIPS and MEt3R by 2.5%, with only a 0.6% increase in FVD
+(76.0832 vs. 75.6100). Adding Object flow then improves all six metrics. FVD falls from 76.0832 to 70.3296, a 7.6%
+reduction, and AUC@30 and AUC@15 rise from 0.5324 and 0.3361 to 0.5537 and 0.3522. Action flow places the
+camera command in each frame, while Object flow binds that motion to the observed surfaces. Removing either one
+leaves part of this geometric prior unused.
+Effect of transform-aware pretraining.
+At the full training budget, pretraining improves all six metrics on both
+datasets. On Sekai-game-drone it lowers FVD from 70.3296 to 65.9881, a 6.2% reduction, and MEt3R from 0.3017 to
+0.2994, with gains in LPIPS and all three trajectory metrics. On Sekai-real-drone, FVD decreases by 5.1% (191.7696 vs.
+202.0693) and MEt3R by 3.9% (0.1044 vs. 0.1086), while AUC@30, AUC@15, and CosSim improve by 3.1%, 5.7%,
+and 3.2%. Figure. 3 and Figure. 2 show the same effect. With pretraining, the cabin and the tower stay aligned with the
+8
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Figure 3: DuoWM keeps the commanded viewpoint and scene structure. Qualitative results on Sekai-game-drone
+and Sekai-real-drone at 1.25 s, 2.50 s, and 3.75 s. Rows compare Wan2.2-5B base, Captain Safari, DuoWM, DuoWM
+without pretraining, and the ground truth.
+ground truth. Without it, the viewpoint and the recovered trajectory drift. The shorter budget of 60 pretraining steps and
+one RGB epoch has not yet resolved this trade-off. Removing pretraining slightly improves LPIPS (0.2826 vs. 0.2828),
+AUC@15 (0.2572 vs. 0.2547), and CosSim (0.3314 vs. 0.3240), but raises FVD from 89.5135 to 91.3989 and lowers
+AUC@30 from 0.4720 to 0.4668. Only the full schedule turns the geometric prior into gains on every reported metric.
+Object Flow construction.
+Replacing forward warping with WorldWarp degrades all six metrics. WorldWarp fits
+a Gaussian scene for 500 steps per video and renders the object maps from that fit. After one RGB epoch, forward
+warping lowers FVD from 94.1659 to 89.5135, a 4.9% reduction, and raises AUC@30 from 0.4190 to 0.4720 and
+AUC@15 from 0.2308 to 0.2547. The initial-frame warp therefore supplies a stronger geometric condition, without a
+separate per-video Gaussian optimization.
+Choice of pretraining representation.
+The pretraining target should carry the same geometry as the Object flow
+condition. Among local transformation axes, trajectories, and RGB appearance, the axis formulation is best on all six
+metrics. Its FVD of 89.5135 is 7.4% lower than RGB-aware pretraining (96.6638) and 13.7% lower than trajectory-
+aware pretraining (103.7779), with corresponding gains in MEt3R and trajectory following. Explicit axes give the
+denoiser a visible link between surface appearance and rigid motion. Trajectory traces and RGB targets leave that link
+weaker.
+5
+Conclusion
+We introduced DuoWM, a first-person drone world model that generates camera-controlled video from an initial
+frame and a target trajectory. It is guided by two complementary visual flows, Action flow and Object flow, with
+transform-aware pretraining that ties these geometric cues to appearance. On both game and real drone benchmarks,
+DuoWM improves video quality, 3D consistency, and trajectory following over prior camera-controlled world models.
+Future work will explore longer-horizon autoregressive generation and closed-loop interaction with flight policies. We
+hope DuoWM encourages further research on explicit 6-DoF guidance for persistent, controllable first-person drone
+world models.
+Acknowledgements
+The authors would like to acknowledge the support provided by the Beijing Key Laboratory of UAV Integrated
+Intelligent Control Advanced Technology.
+9
+
+
+A PREPRINT - NOVEMBER 26, 2026
+References
+[1] Jialong Wu, Shaofeng Yin, Ningya Feng, Xu He, Dong Li, Jianye Hao, and Mingsheng Long. ivideogpt: Interactive
+videogpts are scalable world models. Advances in Neural Information Processing Systems, 37:68082–68119,
+2024.
+[2] Hong-Xing Yu, Haoyi Duan, Charles Herrmann, William T Freeman, and Jiajun Wu. Wonderworld: Interactive 3d
+scene generation from a single image. In 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 5916–5926. IEEE, 2025.
+[3] Jingyu Chen, Ruidong Ma, and John Oyekan.
+A deep multi-agent reinforcement learning framework for
+autonomous aerial navigation to grasping points on loads. Robotics and Autonomous Systems, 167:104489, 2023.
+[4] Kangyao Huang, Jingyu Chen, and John Oyekan. Decentralised aerial swarm for adaptive and energy efficient
+transport of unknown loads. Swarm and Evolutionary Computation, 67:100957, 2021.
+[5] Jingyu Chen and John Oyekan. Behavioural swarm optimisation for stable slung-load aerial transportation. In
+2023 IEEE Congress on Evolutionary Computation (CEC), pages 1–8. IEEE, 2023.
+[6] Jingyu Chen, Ruidong Ma, Meng Xu, Fethi Candan, Lyudmila Mihaylova, and John Oyekan. A meta-reinforcement
+learning method for adaptive payload transportation with variations. Neurocomputing, 638:130032, 2025.
+[7] Kangyao Huang, Hao Wang, Jingyu Chen, Jintao Chen, Yu Luo, Di Guo, Xiangkui Zhang, Xiangyang Ji, and
+Huaping Liu. Airgym: A full-stack platform for aerial robot reinforcement learning and sim-to-real transfer. IEEE
+Robotics and Automation Practice, 2026.
+[8] Zhefan Xu, Xinming Han, Haoyu Shen, Hanyu Jin, and Kenji Shimada. Navrl: Learning safe flight in dynamic
+environments. IEEE Robotics and Automation Letters, 10(4):3668–3675, 2025.
+[9] Baining Zhao, Rongze Tang, Mingyuan Jia, Ziyou Wang, Fanhang Man, Xin Zhang, Yu Shang, Weichen Zhang,
+Wei Wu, Chen Gao, et al. Airscape: An aerial generative world model with motion controllability. In Proceedings
+of the 33rd ACM International Conference on Multimedia, pages 12519–12528, 2025.
+[10] Valerii Serpiva, Artem Lykov, Faryal Batool, Vladislav Kozlovskiy, Miguel Altamirano Cabrera, and Dzmitry
+Tsetserukou. Flightdiffusion: Revolutionizing autonomous drone training with diffusion model generating fpv
+video. In 2026 IEEE International Conference on Robotics and Automation (ICRA), pages 10211–10218. IEEE,
+2026.
+[11] Daniel Geng, Charles Herrmann, Junhwa Hur, Forrester Cole, Serena Zhang, Tobias Pfaff, Tatiana Lopez-Guevara,
+Yusuf Aytar, Michael Rubinstein, Chen Sun, et al. Motion prompting: Controlling video generation with motion
+trajectories. In 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 1–12.
+IEEE, 2025.
+[12] Angtian Wang, Haibin Huang, Jacob Zhiyuan Fang, Yiding Yang, and Chongyang Ma. Ati: Any trajectory
+instruction for controllable video generation. arXiv preprint arXiv:2505.22944, 2025.
+[13] Homanga Bharadhwaj, Roozbeh Mottaghi, Abhinav Gupta, and Shubham Tulsiani. Track2act: Predicting point
+tracks from internet videos enables generalizable robot manipulation. In European Conference on Computer
+Vision, pages 306–324. Springer, 2024.
+[14] Hongyu Li, Lingfeng Sun, Yafei Hu, Duy Ta, Jennifer Barry, George Konidaris, and Jiahui Fu. Novaflow:
+Zero-shot manipulation via actionable flow from generated videos. In 2026 IEEE International Conference on
+Robotics and Automation (ICRA), pages 17177–17184. IEEE, 2026.
+[15] Jiawei Wang, Yuchen Zhang, Jiaxin Zou, Yan Zeng, Guoqiang Wei, Liping Yuan, and Hang Li. Boximator:
+Generating rich and controllable motions for video synthesis. arXiv preprint arXiv:2402.01566, 2024.
+[16] Adam W Harley, Yang You, Xinglong Sun, Yang Zheng, Nikhil Raghuraman, Yunqi Gu, Sheldon Liang, Wen-
+Hsuan Chu, Achal Dave, Suya You, et al. Alltracker: Efficient dense point tracking at high resolution. In 2025
+IEEE/CVF International Conference on Computer Vision (ICCV), pages 5253–5262. IEEE, 2025.
+[17] Nikita Karaev, Yuri Makarov, Jianyuan Wang, Natalia Neverova, Andrea Vedaldi, and Christian Rupprecht.
+Cotracker3: Simpler and better point tracking by pseudo-labeling real videos. In 2025 IEEE/CVF International
+Conference on Computer Vision (ICCV), pages 1–10. IEEE, 2025.
+[18] Yuxin Jiang, Shengcong Chen, Siyuan Huang, Liliang Chen, Pengfei Zhou, Yue Liao, Xindong HE, Chiming Liu,
+Hongsheng Li, Maoqing Yao, et al. Enerverse-ac: Envisioning embodied environments with action condition. In
+NeurIPS 2025 Workshop on Embodied World Models for Decision Making, 2025.
+10
+
+
+A PREPRINT - NOVEMBER 26, 2026
+[19] Longbin Ji, Lei Zhong, Pengfei Wei, and Changjian Li. Posetraj: Pose-aware trajectory control in video diffusion.
+In 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 22776–22785. IEEE,
+2025.
+[20] Jiahuan Cheng, Zhiyi Li, Tian Xia, Ruojin Cai, Yilun Du, and Qianqian Wang. Mose3: Learning world-space se
+(3) at every pixel. arXiv preprint arXiv:2610.03716, 2026.
+[21] Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer. High-resolution image
+synthesis with latent diffusion models. In Proceedings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, pages 10684–10695, 2022.
+[22] William Peebles and Saining Xie. Scalable diffusion models with transformers. In Proceedings of the IEEE/CVF
+international conference on computer vision, pages 4195–4205, 2023.
+[23] OpenAI. Sora system card. https://openai.com/index/sora-system-card/, Dec. 2024. Accessed:
+2026-01-31.
+[24] Team Wan, Ang Wang, Baole Ai, Bin Wen, Chaojie Mao, Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianx-
+iao Yang, et al. Wan: Open and advanced large-scale video generative models. arXiv preprint arXiv:2503.20314,
+2025.
+[25] Jake Bruce, Michael D Dennis, Ashley Edwards, Jack Parker-Holder, Yuge Shi, Edward Hughes, Matthew Lai,
+Aditi Mavalankar, Richie Steigerwald, Chris Apps, et al. Genie: Generative interactive environments. In Forty-first
+international conference on machine learning, 2024.
+[26] Yixuan Zhu, Jiaqi Feng, Wenzhao Zheng, Yuan Gao, Xin Tao, Pengfei Wan, Jiwen Lu, and Jie Zhou. Astra: General
+interactive world model with autoregressive denoising. In International Conference on Learning Representations,
+volume 2026, pages 79167–79184, 2026.
+[27] Amir Bar, Gaoyue Zhou, Danny Tran, Trevor Darrell, and Yann LeCun. Navigation world models. In Proceedings
+of the Computer Vision and Pattern Recognition Conference, pages 15791–15801, 2025.
+[28] Moo Jin Kim, Yihuai Gao, Tsung-Yi Lin, Yen-Chen Lin, Yunhao Ge, Grace Lam, Percy Liang, Shuran Song,
+Ming-Yu Liu, Chelsea Finn, et al. Cosmos policy: Fine-tuning video models for visuomotor control and planning.
+arXiv preprint arXiv:2601.16163, 2026.
+[29] Hao He, Yinghao Xu, Yuwei Guo, Gordon Wetzstein, Bo Dai, Hongsheng Li, and Ceyuan Yang. Cameractrl:
+Enabling camera control for text-to-video generation. arXiv preprint arXiv:2404.02101, 2024.
+[30] Zhouxia Wang, Ziyang Yuan, Xintao Wang, Yaowei Li, Tianshui Chen, Menghan Xia, Ping Luo, and Ying Shan.
+Motionctrl: A unified and flexible motion controller for video generation. In ACM SIGGRAPH 2024 Conference
+Papers, pages 1–11, 2024.
+[31] Xiaoyu Shi, Zhaoyang Huang, Fu-Yun Wang, Weikang Bian, Dasong Li, Yi Zhang, Manyuan Zhang, Ka Chun
+Cheung, Simon See, Hongwei Qin, et al. Motion-i2v: Consistent and controllable image-to-video generation with
+explicit motion modeling. In ACM SIGGRAPH 2024 Conference Papers, pages 1–11, 2024.
+[32] Ruihang Chu, Yefei He, Zhekai Chen, Shiwei Zhang, Xiaogang Xu, Dingdong WANG, Hongwei Yi, Xihui Liu,
+Hengshuang Zhao, Yu Liu, et al. Wan-move: Motion-controllable video generation via latent trajectory guidance.
+Advances in Neural Information Processing Systems, 38:404–432, 2026.
+[33] Bohai Gu et al. WorldCraft: From Camera Navigation to Object Manipulation in Interactive Video World Models,
+2026.
+[34] Hongfei Zhang, Kanghao Chen, Zixin Zhang, Harold H Chen, Yuanhuiyi Lyu, Kun Zhou, Yuqi Zhang, Shuai
+Yang, and Ying-cong Chen. Dualcamctrl: Dual-branch diffusion model for geometry-aware camera-controlled
+video generation. In European Conference on Computer Vision, pages 655–678. Springer, 2026.
+[35] Muyao Niu, Xiaodong Cun, Xintao Wang, Yong Zhang, Ying Shan, and Yinqiang Zheng. Mofa-video: Controllable
+image animation via generative motion field adaptions in frozen image-to-video diffusion model. In European
+conference on computer vision, pages 111–128. Springer, 2024.
+[36] Haitao Zhou, Chuang Wang, Rui Nie, Jinlin Liu, Dongdong Yu, Qian Yu, and Changhu Wang. Trackgo: A flexible
+and efficient method for controllable video generation. In Proceedings of the AAAI Conference on Artificial
+Intelligence, volume 39, pages 10743–10751, 2025.
+[37] Hanyang Kong, Xingyi Yang, Xiaoxu Zheng, and Xinchao Wang. Worldwarp: Propagating 3d geometry with
+asynchronous video diffusion. arXiv preprint arXiv:2512.19678, 2025.
+[38] Yixiang Chen, Peiyan Li, Yuan Xu, Qisen Ma, Jiabing Yang, Kai Wang, Jianhua Yang, Dong An, He Guan,
+Gaoteng Liu, et al. Flowwam: Optical flow as a unified action representation for world action models. arXiv
+preprint arXiv:2607.13017, 2026.
+11
+
+
+A PREPRINT - NOVEMBER 26, 2026
+[39] Hongyu Li, Bowen Wen, Xinghao Zhu, Yixuan Wang, Yilun Du, Yunzhu Li, George Konidaris, Stan Birchfield,
+Soha Pouya, Chenran Li, et al. Hydra-0: Action flow for generalist world modeling and control. arXiv preprint
+arXiv:2608.18077, 2026.
+[40] Haoyu Zhen, Qiao Sun, Hongxin Zhang, Junyan Li, Siyuan Zhou, Yilun Du, and Chuang Gan. Tesseract: learning
+4d embodied world models. arXiv preprint arXiv:2504.20995, 2025.
+[41] Haibo Yang, Yang Chen, Yingwei Pan, Zhineng Chen, Ting Yao, and Tao Mei. Dreamworld: Geometry-grounded
+video diffusion for 3d-consistent world modeling. In European Conference on Computer Vision, pages 337–355.
+Springer, 2026.
+[42] Yu-Cheng Chou, Xingrui Wang, Yitong Li, Jiahao Wang, Hanting Liu, Cihang Xie, Alan Yuille, and Junfei Xiao.
+Captain safari: A world engine with pose-aligned 3d memory. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, pages 25347–25357, 2026.
+[43] Vaibhav Agrawal, Rishubh Parihar, Pradhaan S Bhat, Ravi Kiran Sarvadevabhatla, and Venkatesh Babu Radhakr-
+ishnan. Seethrough3d: Occlusion aware 3d control in text-to-image generation. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition, pages 25403–25414, 2026.
+[44] Tianyuan Zhang, Hong-Xing Yu, Rundi Wu, Brandon Y Feng, Changxi Zheng, Noah Snavely, Jiajun Wu, and
+William T Freeman. Physdreamer: Physics-based interaction with 3d objects via video generation. In European
+Conference on Computer Vision, pages 388–406. Springer, 2024.
+[45] Shaowei Liu, Zhongzheng Ren, Saurabh Gupta, and Shenlong Wang. Physgen: Rigid-body physics-grounded
+image-to-video generation. In European Conference on Computer Vision, pages 360–378. Springer, 2024.
+[46] Yu Shang, Xin Zhang, Yinzhou Tang, Lei Jin, Chen Gao, Wei Wu, and Yong Li. Roboscape: Physics-informed
+embodied world model. Advances in Neural Information Processing Systems, 38:63674–63698, 2026.
+[47] Peiwen Zhang, Yufan Deng, Shangkun Sun, Juncheng Ma, Duomin Wang, Jonas Du, Zilin Pan, Ye Huang, Hao
+Liang, Songyan Huang, et al. Physisforcing: Physics reinforced world simulator for robotic manipulation. arXiv
+preprint arXiv:2606.28128, 2026.
+[48] Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le. Flow matching for generative
+modeling. In International Conference on Learning Representations, 2023.
+[49] Patrick Esser, Sumith Kulal, Andreas Blattmann, Rahim Entezari, Jonas Müller, Harry Saini, Yam Levi, Dominik
+Lorenz, Axel Sauer, Frederic Boesel, Dustin Podell, Tim Dockhorn, Zion English, and Robin Rombach. Scaling
+rectified flow transformers for high-resolution image synthesis. In International Conference on Machine Learning,
+2024.
+[50] Zhen Li, Chuanhao Li, Xiaofeng Mao, Shaoheng Lin, Ming Li, Shitian Zhao, Zhaopan Xu, Xinyue Li, Yukang
+Feng, Jianwen Sun, Zizhen Li, Fanrui Zhang, Jiaxin Ai, Zhixiang Wang, Yuwei Wu, Tong He, Yunde Jia, and
+Kaipeng Zhang. Sekai: A video dataset towards world exploration. In Advances in Neural Information Processing
+Systems, volume 38, 2025.
+[51] Thomas Unterthiner, Sjoerd Van Steenkiste, Karol Kurach, Raphael Marinier, Marcin Michalski, and Sylvain Gelly.
+Towards accurate generative models of video: A new metric & challenges. arXiv preprint arXiv:1812.01717,
+2018.
+[52] Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shechtman, and Oliver Wang. The unreasonable effectiveness of
+deep features as a perceptual metric. In 2018 IEEE/CVF conference on computer vision and pattern recognition,
+pages 586–595. IEEE, 2018.
+[53] Mohammad Asim, Christopher Wewer, Thomas Wimmer, Bernt Schiele, and Jan Eric Lenssen. Met3r: Measuring
+multi-view consistency in generated images. In 2025 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 6034–6044. IEEE, 2025.
+[54] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny.
+Vggt: Visual geometry grounded transformer. In 2025 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 5294–5306. IEEE, 2025.
+[55] Guangcong Zheng, Teng Li, Rui Jiang, Yehao Lu, Tao Wu, and Xi Li. Cami2v: Camera-controlled image-to-video
+diffusion model. arXiv preprint arXiv:2410.15957, 2024.
+[56] Paul-Edouard Sarlin, Cesar Cadena, Roland Siegwart, and Marcin Dymczyk. From coarse to fine: Robust
+hierarchical localization at large scale. In 2019 IEEE/CVF conference on computer vision and pattern recognition
+(CVPR), pages 12708–12717. IEEE, 2019.
+[57] Johannes L Schonberger and Jan-Michael Frahm. Structure-from-motion revisited. In Proceedings of the IEEE
+conference on computer vision and pattern recognition, pages 4104–4113, 2016.
+12
+
+
+A PREPRINT - NOVEMBER 26, 2026
+6
+Additional Implementation Details
+Data and training schedules.
+We use 5,118 training and 474 test videos from Sekai-game-drone [50]. For the
+real-domain experiments, we select a subset of 4,368 training and 402 test videos as our real-domain dataset from the
+Sekai-real-drone dataset. All generated clips comprise 121 frames at a resolution of 1280 × 704 and 24 FPS. DuoWM
+undergoes 300 steps of transform-aware pretraining followed by 5 epochs of RGB training on the game domain, and
+receives 2 epochs of RGB training on the real domain. The supplementary ablations are conducted on Sekai-game-drone
+using 60 pretraining steps followed by one RGB training epoch and are evaluated on the same 474-video test set.
+Optimization and sampling.
+All main experiments are conducted on 8 NVIDIA A100 GPUs, each with 80 GB of
+memory. DuoWM retains the text-conditioning and Plücker-ray pathways of Wan2.2-Fun-5B-Control-Camera while
+keeping the video VAE, text encoder, camera adapter, and original backbone parameters frozen. We optimize only
+the rank-32 LoRA adapters in the attention and feed-forward layers, together with the newly added patch-embedding
+columns. Each visual flow contributes a 48-channel latent; together with the coverage mask and native inputs, these
+conditions expand the model input to 197 channels. All encoder outputs are cached before training. The main game-
+domain run uses a learning rate of 10−4 and a global batch size of 16. The RGB-training stage is initialized from
+the transform-aware pretrained weights, with the optimizer reinitialized. At inference, we use 50 denoising steps, a
+guidance scale of 1, and seed 1.
+Information available to the generator.
+Across both domains, DuoWM constructs action flow and object flow from
+the initial image and the supplied camera trajectory; representative conditions are shown in Figure. 4. To construct
+object flow, DuoWM first forward-warps the initial appearance and then applies frozen MoSE3 to estimate local
+geometric cues from the warped sequence. The depth scale is calibrated using training videos and then held fixed at
+inference; no test-video correspondences are used. Full training clips are used only to construct supervision, including
+the geometry-annotated pretraining targets, and are never supplied to the conditioning branches. Consequently, the
+local cues encode correspondences inferred from the initial observation under the requested camera motion, rather than
+measurements of future independent object motion.
+Pretraining representations.
+The pretraining ablation compares three paired target-condition representations.
+Transform-aware pretraining overlays local transformation axes on RGB appearance, trajectory-aware pretraining
+uses positional traces without orientation axes, and RGB-aware pretraining uses unmarked RGB appearance. Every
+pretraining experiment consists of two stages: a pretraining stage followed by an RGB-training stage. For each variant,
+the same representation is used in both the reconstruction target and the corresponding object flow condition, thereby
+testing the paired representation rather than the reconstruction target alone. In the default transform-aware configuration,
+object flow contains warped appearance and local axes during the pretraining stage; the retained local axes, added
+positional traces, and warped appearance together form the object flow condition for the subsequent RGB training stage
+and inference. Across all variants, the reconstruction target in the RGB-training stage is unmarked RGB video. Because
+of limited computational resources, the short-budget comparison reported in the main paper trains each pretrained
+variant for 60 pretraining steps followed by one RGB epoch, whereas the variant without pretraining receives only the
+RGB epoch.
+Evaluation and interpretation.
+We follow the same evaluation procedure as the main paper. FVD measures
+distributional similarity between generated and reference videos, and LPIPS measures perceptual differences from
+the reference frames. Following the evaluation scripts of Captain Safari [42], we compute MEt3R between each
+generated frame and the ground-truth frame at the same timestamp. We interpret this score as reference-based geometric
+agreement; it does not directly measure consistency across different frames of a generated video. For trajectory
+evaluation, camera poses are recovered with HLoc [56] and COLMAP [57]. AUC@15 and AUC@30 summarize
+relative rotation and translation-direction errors at 15◦and 30◦, respectively. CosSim compares flattened camera
+extrinsics after first-frame canonicalization, without Sim(3) alignment. Videos whose poses cannot be recovered are
+excluded from the trajectory averages, which therefore describe only the successfully reconstructed subset.
+7
+Supplementary Ablation Studies
+These experiments examine the information encoded by object flow, the orientation and depth cues in action flow, and
+the number of future camera-trajectory points drawn in action flow. Within each comparison, only the indicated design
+factor is varied, while all other training and sampling settings remain fixed. The complete configuration uses the same
+default setting in all three tables.
+1
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Table 4: Components of object flow. All variants retain action flow and the same coverage mask, and use 60 pretraining
+steps followed by one RGB epoch on Sekai-game-drone. The best and second-best results in each column are bold and
+underlined, respectively.
+Variant
+FVD ↓
+LPIPS ↓
+MEt3R ↓
+AUC@30 ↑
+AUC@15 ↑
+CosSim ↑
+Warp only
+94.0281
+0.2960
+0.3392
+0.4497
+0.2356
+0.3092
+Warp + local axes
+92.7087
+0.2835
+0.3237
+0.4654
+0.2432
+0.3164
+Warp + traces
+91.3831
+0.2893
+0.3218
+0.4733
+0.2480
+0.3178
+Warp + axes + traces
+89.5135
+0.2828
+0.3197
+0.4720
+0.2547
+0.3240
+Axes only, without RGB warp
+101.1071
+0.3025
+0.3373
+0.4464
+0.2285
+0.3024
+Table 5: Orientation and depth cues in action flow. All configurations use five requested pose markers and the same
+short-budget training schedule. “Depth” denotes depth-dependent marker brightness. The best and second-best results
+in each column are bold and underlined, respectively.
+Configuration
+Axes
+Depth
+FVD ↓
+LPIPS ↓
+MEt3R ↓
+AUC@30 ↑
+AUC@15 ↑
+CosSim ↑
+Position markers + axes
+Yes
+No
+91.7185
+0.29099
+0.32080
+0.4669
+0.2459
+0.3096
+Position markers + depth
+No
+Yes
+88.6680
+0.29524
+0.32850
+0.4362
+0.2144
+0.3006
+Complete Action Flow
+Yes
+Yes
+89.5135
+0.28280
+0.31970
+0.4720
+0.2547
+0.3240
+7.1
+Components of Object Flow
+The third row of Figure. 4 shows the object flow conditions, aligned with the reference RGB frames above. We compare
+five object flow variants: warped appearance alone, warped appearance with local axes, warped appearance with traces,
+the complete representation, and local axes without warped appearance. Action flow is held fixed. All variants share the
+same source warp, coverage mask, anchors, visibility rules, and input capacity. The axes-only variant renders the same
+projected axes on a dark background while retaining the coverage mask.
+Table 4 shows that adding local axes to warped appearance improves all six metrics, lowering FVD from 94.0281 to
+92.7087 and raising AUC@30 from 0.4497 to 0.4654. Adding traces instead of axes also improves all six metrics over
+warp only and gives the highest AUC@30, 0.4733. The complete representation, combining the warp, local axes, and
+traces, achieves the best FVD, LPIPS, MEt3R, AUC@15, and CosSim. Its FVD of 89.5135 is 4.8% lower than that of
+warp only, while its AUC@30 of 0.4720 is just below the trace-only addition. Removing the warped appearance and
+retaining only the projected axes lowers every metric relative to warp plus axes, so the geometric markers are most
+effective together with the observed surface appearance.
+7.2
+Orientation and Depth Cues in Action Flow
+The second row of Figure. 4 shows the action flow conditions, aligned with the reference RGB frames above. We
+compare three configurations that each draw five future camera-trajectory points: orientation axes with constant marker
+brightness, depth-dependent brightness without axes, and the complete representation containing both. The projected
+centers, marker radius, object flow, and current-camera reference update remain fixed.
+Table 5 shows that adding depth-dependent brightness to the axis-bearing markers improves all six metrics. Starting
+from depth-dependent markers, adding orientation axes improves LPIPS, MEt3R, and all three trajectory metrics:
+AUC@30 rises from 0.4362 to 0.4720, and AUC@15 rises from 0.2144 to 0.2547. The complete representation
+achieves the best LPIPS, MEt3R, AUC@30, AUC@15, and CosSim. Its FVD of 89.5135 is slightly above the 88.6680
+obtained by depth-dependent markers without axes. Orientation axes and depth-dependent brightness are therefore
+complementary: together they give the strongest perceptual agreement, reference-based geometric agreement, and
+camera-trajectory following among the tested configurations.
+7.3
+Number of Requested Pose Markers
+We study how the density of future camera-pose markers affects Action Flow. The requested marker count, denoted
+by N, takes values in {1, 3, 5, 7}, while rendering parameters and training settings remain fixed. All variants retain
+orientation axes and depth-dependent brightness.
+2
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Table 6: Number of requested action flow markers. All variants use 60 pretraining steps and one RGB epoch. Counts
+denote the number of future camera-trajectory points drawn in action flow, before visibility filtering. The best and
+second-best results in each column are bold and underlined, respectively.
+Requested markers
+FVD ↓
+LPIPS ↓
+MEt3R ↓
+AUC@30 ↑
+AUC@15 ↑
+CosSim ↑
+1
+90.9860
+0.28537
+0.32673
+0.4661
+0.2464
+0.3093
+3
+89.8170
+0.29209
+0.31931
+0.4689
+0.2485
+0.3270
+5 (default)
+89.5135
+0.28280
+0.31970
+0.4720
+0.2547
+0.3240
+7
+91.3680
+0.28760
+0.32041
+0.4696
+0.2505
+0.3139
+0.00 s
+2.50 s
+5.00 s
+Video 1
+RGB
+Action
+Flow
+Object
+Flow
+Figure 4: RGB, action flow, and object flow examples. Each group shows reference RGB frames and corresponding
+visual conditions from one Sekai-game-drone video at 0.00, 2.50, and 5.00 seconds. Green outlines mark the starting
+RGB frames. The final action flow map is empty because no future camera pose remains.
+Let T denote the total number of video frames and t the current frame index, ranging from 0 to T −1. We denote the
+number of remaining future frames by rt:
+rt = T −1 −t.
+(10)
+If no future frame remains, the Action Flow map contains only the background and sampling stops.
+Otherwise, let at and bt denote the inclusive starting and ending frame indices of the sampling interval. The nominal
+window spans 6–36 frames ahead of the current frame. Its endpoint is capped at the final video frame; when fewer than
+six future frames remain, the interval includes all remaining future frames:
+at =
+t + 6,
+rt ≥6,
+t + 1,
+1 ≤rt < 6,
+bt = min(t + 36, T −1).
+(11)
+For multiple markers, we divide this interval into N −1 equal segments and sample the segment boundaries, including
+both endpoints. For a single marker, we select the temporal midpoint. Let k ∈{0, . . . , N −1} index the requested
+samples, and let jt,k denote the corresponding future frame index. Using round to select the nearest integer, we obtain
+jt,k =
+
+
+
+
+
+
+
+round
+at + bt
+2
+
+,
+N = 1,
+round
+
+at + k(bt −at)
+N −1
+
+,
+N > 1.
+(12)
+3
+
+
+A PREPRINT - NOVEMBER 26, 2026
+Duplicate indices are removed after rounding. If only one future frame remains, all requested samples reduce to that
+frame.
+We then project the selected camera poses into the current camera view using its pose and intrinsics. Following the
+visibility criteria in Section 3.1, we retain markers whose centers have positive depth and lie inside the image, and clip
+their axis segments at the image boundary. Rejected markers are not replaced. The number of rendered markers can
+therefore be smaller than the requested count because of limited remaining frames or visibility. If no marker survives,
+the map contains only the background. This procedure is repeated at every frame, updating both the sampling interval
+and the reference viewpoint.
+Table 6 shows that the default of five points achieves the lowest FVD and LPIPS and the highest AUC@30 and
+AUC@15. Three points achieve the lowest MEt3R, 0.31931, and the highest CosSim, 0.3270. Increasing the count from
+five to seven worsens every reported metric. Five points therefore give the strongest combination of video quality and
+angular pose accuracy among the tested settings, while three points remain slightly better on reference-based geometric
+agreement and extrinsic cosine similarity.
+8
+Summary
+The supplementary experiments provide component-level evidence for DuoWM’s dual-flow design. In object flow,
+adding either local axes or traces improves every metric over warped appearance alone, and retaining the warped
+appearance improves every metric over axes alone. In action flow, orientation axes and depth-dependent brightness
+together give the best LPIPS, MEt3R, and trajectory scores among the tested configurations, while depth-dependent
+markers without axes retain a slightly lower FVD. The marker-count comparison supports the five-point default, which
+achieves the lowest FVD and LPIPS and the highest AUC@30 and AUC@15. Together with the main benchmark,
+these component results support representing camera commands and local scene geometry as complementary visual
+conditions for drone video generation.
+9
+Examples
+Figure 5 presents generated video examples by our proposed DuoWM, with successive frames illustrating how scene
+appearance evolves along the supplied camera trajectories. Figure 4 shows RGB frames together with the corresponding
+action flow and object flow for a single game-domain video. Action flow visualizes future camera poses in the current
+camera view, while object flow combines warped appearance with local coordinate axes and traces. Green outlines
+mark the starting RGB frames; the final action flow map is empty because no future camera pose remains.
+4
+
+
+A PREPRINT - NOVEMBER 26, 2026
+0.00 s
+1.67 s
+3.33 s
+5.00 s
+Video 1
+Video 2
+Video 3
+Video 4
+Video 5
+Video 6
+Video 7
+Video 8
+Figure 5: Generated video examples. Videos 1–4 show Sekai-real-drone, and Videos 5–8 show Sekai-game-drone.
+Each row presents frames 0, 40, 80, and 120 from one generated video at 24 FPS. Green outlines mark the starting
+frames.
+5
