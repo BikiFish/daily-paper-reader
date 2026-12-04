@@ -1,0 +1,201 @@
+{
+  "date": "20261204",
+  "date_label": "",
+  "generated_at": "2026-12-04 19:57:01 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.03092v1",
+      "route": "202612/04/2612.03092v1-when-vision-falters-vision-language-action-control-for-indoor-uavs",
+      "title": "When Vision Falters: Vision-Language-Action Control for Indoor UAVs",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "视觉退化下用跨帧对应预测增强室内无人机VLA控制",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.05193v1",
+      "route": "202612/04/2612.05193v1-palmev-edge-ai-for-confined-space-navigation-on-a-palm-sized-drone-using-monocular-embedded-event-based-vision",
+      "title": "PalmEV: Edge AI for Confined-Space Navigation on a Palm-Sized Drone Using Monocular Embedded Event-Based Vision",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "掌上四旋翼上完全自主的单目事件相机视觉导航",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.03878v1",
+      "route": "202612/04/2612.03878v1-sure-dual-source-uncertainty-aware-historical-memory-for-aerial-vision-language-navigation",
+      "title": "SURE: Dual-Source Uncertainty-Aware Historical Memory for Aerial Vision-Language Navigation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "空中视觉语言导航与不确定性感知视觉记忆",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.01672v1",
+      "route": "202612/04/2612.01672v1-aeroocc-geometry-aware-4d-occupancy-generation-for-aerial-world-modeling",
+      "title": "AeroOcc: Geometry-Aware 4D Occupancy Generation for Aerial World Modeling",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向无人机运动规划场景理解的航空4D占据生成",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2611.39475v1",
+      "route": "202612/04/2611.39475v1-logo-look-to-go-via-task-aware-active-perception-for-end-to-end-legged-mobility",
+      "title": "LoGo: Look-to-Go via Task-Aware Active Perception for End-to-End Legged Mobility",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向主动视觉感知与目标导航的端到端强化学习",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2611.40566v1",
+      "route": "202612/04/2611.40566v1-aeroskill-from-composable-skills-to-long-horizon-aerial-autonomy",
+      "title": "AeroSkill: From Composable Skills to Long-Horizon Aerial Autonomy",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向长时程语言引导无人机自主的分层技能执行",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2611.41562v1",
+      "route": "202612/04/2611.41562v1-ranger-learning-socially-aware-visual-navigation-skills-via-guided-exploration-and-refinement",
+      "title": "RANGER: Learning Socially Aware Visual Navigation Skills via Guided Exploration and Refinement",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "以引导式强化后训练结合交互示范预训练学习视觉导航策略",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.01651v1",
+      "route": "202612/04/2612.01651v1-world-models-on-segmentation-features-enable-mask-guided-planning",
+      "title": "World Models on Segmentation Features enable Mask-Guided Planning",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "以掩码目标替代RGB目标的动作条件世界模型用于视觉规划",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.04066v1",
+      "route": "202612/04/2612.04066v1-from-symbols-to-scenes-navigation-policy-transfer-across-extreme-visual-gaps",
+      "title": "From Symbols to Scenes: Navigation Policy Transfer Across Extreme Visual Gaps",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "跨越极端视觉差异的视觉导航策略迁移",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.04261v2",
+      "route": "202612/04/2612.04261v2-orthoslam-aerial-localization-and-mapping-without-a-surface-model",
+      "title": "OrthoSLAM: Aerial Localization and Mapping without a Surface Model",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向无人机导航的视觉定位与建图，无需卫星定位",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.04982v1",
+      "route": "202612/04/2612.04982v1-learning-spatial-representations-with-distance-fields-for-diffusion-based-local-navigation",
+      "title": "Learning Spatial Representations with Distance Fields for Diffusion-Based Local Navigation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "引入距离场空间条件的扩散式视觉局部规划与避障",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    },
+    {
+      "paper_id": "2612.05977v1",
+      "route": "202612/04/2612.05977v1-beyond-joint-generation-learning-visual--action-consistency-in-world-action-models-for-cross-embodiment-navigation",
+      "title": "Beyond Joint Generation: Learning Visual--Action Consistency in World Action Models for Cross-Embodiment Navigation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "结合强化学习后训练的视觉动作导航世界模型",
+      "first_seen_at": "2026-12-04 19:57:01 UTC",
+      "updated_at": "2026-12-04 19:57:01 UTC"
+    }
+  ]
+}

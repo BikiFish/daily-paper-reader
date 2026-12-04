@@ -1,0 +1,2892 @@
+OrthoSLAM: Aerial Localization and Mapping without a Surface Model
+Oussema Dhaouadi1,2*
+Dominik Muhle1,2*
+Nick Alexander Hübner1
+Markus Gross1,2
+Daniel Cremers1,2
+1Technical University of Munich
+2Munich Center for Machine Learning
+Abstract
+Accurate six-degree-of-freedom localization is essential for
+unmanned aerial vehicle navigation when satellite po-
+sitioning is unreliable.
+Prior work has addressed this
+problem by matching live images against geographically
+referenced orthophotos.
+Co-registered digital surface
+models (DSMs) provide height-aligned 3D anchor po-
+sitions that enable perspective-n-point camera localiza-
+tion. Misaligned, coarse, inaccurate, or out-of-date DSM
+data can corrupt this camera localization.
+We propose
+OrthoBA, a sliding-window bundle adjustment estimator
+that jointly estimates georeferenced camera poses and land-
+mark heights without a DSM. We examine weak tilt con-
+straints on flat ground and show how inertial and rel-
+ative altitude measurements can constrain both orienta-
+tion and vertical drift.
+We then build OrthoSLAM on
+top of this back end and sensor constraints to enable
+online localization and sparse mapping, using the or-
+thophoto as the sole reference map.
+With an approxi-
+mate initial pose, the system achieves near-meter horizon-
+tal accuracy and higher joint pose recall than all base-
+lines without a DSM input across 10 synthetic and 26 real
+flights. With OrthoSLAM, we extend aerial localization and
+sparse mapping to areas without a high-resolution surface
+model. Code: https://github.com/tum-vision/OrthoSLAM
+1. Introduction
+Unmanned aerial vehicles (UAVs) require reliable six-
+degree-of-freedom (6-DoF) localization for mapping, in-
+spection, and navigation [1, 2, 5], with global position
+typically obtained via a global navigation satellite system
+(GNSS). When GNSS is unavailable, other sources of lo-
+calization become necessary.
+Visual simultaneous local-
+ization and mapping (SLAM) is able to provide accurate
+poses from video(-inertial) data, but only relative to a local
+coordinate system. To obtain georeferenced poses, match-
+ing image data to known georeferenced digital orthophotos
+*equal contribution
+Video
+OrthoSLAM
+Onboard sensors
+IMU
+Relative
+altitude
+Figure 1. OrthoSLAM jointly estimates georeferenced poses and
+scene heights from UAV video, an orthophoto and onboard sen-
+sors, without requiring a surface model.
+(DOPs) has become popular [6, 7, 38]. However, orthopho-
+tos do not provide the surface height at each pixel. Or-
+thoLoC [6] and AnyVisLoc [38] use a digital surface model
+(DSM) to lift matched DOP points to georeferenced 3D co-
+ordinates. OrthoTrack [7] then propagates matched anchor
+keypoints across a video to localize the UAV pose. This re-
+quires a co-registered surface model with sufficient detail
+and proper alignment with the orthophoto.
+We build on work that aligns UAV trajectories using or-
+thophotos alone. Prior work integrates map matches with
+known XY coordinates through visual-inertial odometry
+(VIO) [25], structure-from-motion (SfM) alignment [18],
+Kalman filters [33], or offline map-constrained bundle ad-
+justment (BA) [17]. In this work, we tightly integrate or-
+thophoto matches into the online reconstruction to constrain
+shared scene points, supporting georeferenced pose estima-
+tion and 3D reconstruction.
+An orthophoto match places a feature on a vertical line
+at known horizontal coordinates (see Fig. 1).
+Multiple
+images viewing that landmark must all agree on a single
+height along the line. The map anchors it in the horizon-
+tal plane, while motion provides the information needed to
+1
+arXiv:2612.04261v2  [cs.CV]  3 Dec 2026
+
+
+complete the third dimension. We present OrthoBA, an on-
+line sliding-window BA formulation that jointly estimates
+georeferenced camera poses and shared landmark heights
+as UAV frames arrive. It anchors the growing reconstruc-
+tion to the DOP without a precomputed scene model.
+However, over near-flat terrain, camera tilt and horizon-
+tal position are very poorly separated.
+We explain how
+terrain relief and inertial measurements help constrain tilt.
+Relative-altitude measurements constrain vertical drift and,
+with sufficient horizontal motion, also constrain tilt.
+We then build OrthoSLAM with OrthoBA as its opti-
+mization back end and a front end for feature tracking,
+keyframe selection, and map matching. Its inputs are cal-
+ibrated monocular video, a georeferenced orthophoto, iner-
+tial measurement unit (IMU) readings, and relative-altitude
+cues, such as barometer readings.
+For flights without a
+known starting pose, we use an image retrieval initializer
+to find and validate candidate map regions.
+We evaluate OrthoSLAM on 36 flights from rendered
+MovingDrone [7] and real UAVScenes [20, 37], Multi-
+Fly [14] (all with different sensor inputs).
+With an ap-
+proximate initial pose and inertial and relative altitude mea-
+surements, OrthoSLAM achieves near-meter horizontal ac-
+curacy on all three datasets. It also achieves higher pose
+recall than the baselines without a surface model on all
+the datasets.
+We evaluate height recovery from shared
+landmarks and quantify the effects of inertial and relative-
+altitude measurements through sensor ablations. When a
+DSM is available, the same system can use the elevation
+data to further improve accuracy.
+In summary, our contributions are:
+• We propose OrthoBA, a sliding-window BA back end that
+jointly refines UAV poses and shared landmark heights
+using DOP matches (no DSM required).
+• We analyze weak tilt constraints on flat ground and show
+how inertial and relative-altitude measurements constrain
+tilt and vertical drift.
+• We build OrthoSLAM on this back end and assess local-
+ization, height recovery, and map- and sensor-dependence
+across three datasets. Among the evaluated methods, we
+achieve the highest pose recall in DSM-free localization.
+2. Related Work
+We summarize in Tab. 1 how orthophoto matches constrain
+the reconstructed geometry and camera motion.
+Reconstruction alignment and pose fusion.
+SfM and
+visual-inertial odometry recover camera motion and scene
+structure in a local frame [27, 30]. Orthophoto matches
+can then place that estimate in geographic coordinates. For
+a complete reconstruction, Larsson et al. [18] model the
+cameras as a single general camera and align it to an or-
+Table 1.
+Localization and mapping using orthophotos. Or-
+thoSLAM is a method that combines joint map-constrained bundle
+adjustment with online reconstruction and requires neither a DSM
+nor pre-computed SfM points.
+Approach
+Venue
+Supplied
+geometry
+Georef.
+method
+Joint
+BA Online
+Single image
+Sekii et al. [32]
+TCVA’13
+–
+Vertical lines
+×
+×
+Larsson et al. [18] ICCV’21
+–
+OP epipolar
+×
+×
+OrthoLoC [6]
+NeurIPS’25 DSM
+PnP
+×
+×
+Li et al. [21]
+Meas.’26
+–
+AH-epipolar
+×
+×
+AnyVisLoc [38]
+CVPR-F’26 DSM
+PnP
+×
+×
+Ye et al. [39]
+arXiv’26
+–
+LDVP
+×
+×
+Image collection
+Zhuo et al. [40]
+RS’17
+DSM
+XYZ BA
+✓
+×
+Video
+Kume et al. [17]
+CVIU’15
+SfM points
+XY BA
+✓
+×
+Kinnari et al. [16] ICAR’21
+VIO points
+Particle filter
+×
+✓
+Mao et al. [25]
+IROS’22
+VIO points
+Pose graph
+×
+✓
+OrthoTrack [7]
+ECCV’26
+DSM
+PnP + flow
+×
+✓
+NGPS [33]
+IROS’26
+Terrain (opt.) UKF + PGO
+×
+✓
+OrthoSLAM
+–
+–
+OrthoBA
+✓
+✓
+thophoto via a similarity transform. During flight, Kinnari
+et al. [16] correct odometry via map matches using a par-
+ticle filter and rectify the images with a plane fitted to lo-
+cal landmarks. Mao et al. [25] register the points recon-
+structed by VINS-Mono [27] to a georeferenced 2D map
+and fuse the resulting poses in a pose graph. NGPS [33]
+fuses satellite-map matches with VIO and IMU data via an
+unscented Kalman filter (UKF) and pose graph optimization
+(PGO). It builds a georeferenced image map by projecting
+the UAV frames onto an altitude-defined ground plane (op-
+tionally using terrain data). These approaches reconstruct
+or update the poses, but constraining scene points during re-
+construction also requires accounting for unknown heights.
+Localization with a DSM.
+A DSM provides these
+heights directly, turning the orthophoto matches into 3D
+anchors.
+OrthoLoC [6] and AnyVisLoc [38] then esti-
+mate camera pose from these anchors via perspective-n-
+point (PnP). OrthoTrack [7] carries the anchors through the
+video via optical flow. To constrain a reconstruction, Zhuo
+et al. [40] use a georeferenced aerial or satellite reference to
+anchor the offline BA over the UAV image blocks. These
+methods therefore require scene heights that are aligned
+with the reference imagery.
+Localization without a DSM.
+When such heights are
+unavailable, an orthophoto match still fixes the point’s
+easting and northing and places it on a vertical line.
+Orthographic-perspective (OP) geometry describes the re-
+lationship between this map observation and a perspective
+2
+
+
+image ray [18]. Sekii et al. [32] use vertical lines for single-
+image pose and then recover relative point heights. Lars-
+son et al. [18] remove depth in this geometry to arrive at
+pose solvers, one of which has a known vertical.
+This
+single image approach requires neither a DSM nor a pre-
+computed reconstruction. Li et al. [21] estimate UAV pose
+using antisymmetric-homography (AH) epipolar geometry.
+Ye et al. [39] eliminate unknown point depths via latent
+depth variable projection (LDVP) and examine weak tilt
+constraints over very flat terrain. For multiple views, Kume
+et al. [17] refine poses and shared 3D points in offline bun-
+dle adjustment using aerial image XY constraints. Their
+pipeline starts with SfM and uses approximate positions
+and gravity to obtain map matches. We instead constrain
+the growing reconstruction within a sliding window as UAV
+frames come in, with no pre-computed SfM. We use iner-
+tial and relative altitude measurements to further constrain
+pose and relative height. These onboard sensors are typi-
+cally available on each UAV.
+3. OrthoBA
+OrthoBA jointly refines camera poses and shared landmark
+heights without a DSM. As the optimization back end, it
+fuses the orthophoto, image, and sensor constraints within
+a sliding window of selected video frames (keyframes).
+3.1. Map constraints and shared landmarks
+An exact image-to-orthophoto match fixes a landmark’s
+horizontal map coordinates but leaves its height unknown.
+Observations of a landmark across different images con-
+strain its metric height with respect to the camera poses.
+We index N camera views by i and landmarks by j, in
+a metric world frame with vertical axis e3 = (0, 0, 1)T. An
+orthophoto match gives qj = (Xj, Yj)T = APj, where
+A selects the horizontal coordinates of landmark Pj ∈R3.
+An exact match places it on a vertical line,
+Pj = ¯qj + zje3,
+¯qj = (Xj, Yj, 0)T,
+(1)
+where only its height zj is unknown.
+View i observes
+landmark j at pixel uij. For camera-to-world rotation Ri,
+world-frame camera position Ci and known intrinsic matrix
+Ki, the predicted pixel location is
+ˆuij = π
+ KiRT
+i (Pj −Ci)
+
+,
+(2)
+where π((x, y, z)T) = (x/z, y/z)T performs the perspec-
+tive division. Sharing zj across views couples height and
+pose through a single 3D point.
+To account for map and matching errors, we allow a hor-
+izontal correction δj ∈R2, shared across views:
+Pj =
+
+qj + δj
+zj
+
+,
+Eo = 1
+2
+X
+j∈M
+∥δj∥2
+σ2o
+.
+(3)
+(a) Altitude shift
+Fix initial height
+(b) Flat-terrain tilt
+Gravity constrains tilt
+αe3
+ω
+Figure 2. Height reference and tilt sensitivity. (a) A common
+vertical shift preserves image and map projections. (b) Over flat
+terrain, coordinated changes in camera poses and landmark heights
+preserve them to first order under tilt. Blue and dashed orange
+show the original and perturbed configurations.
+Here M indexes the map-matched landmarks and σo = 1 m
+sets their horizontal uncertainty scale.
+3.2. Height reference and tilt sensitivity
+Height reference.
+Without a global reference height, the
+solution retains a vertical translation ambiguity (Fig. 2a).
+We use the first camera as our height origin. Its geographic
+elevation is needed only to convert relative heights to ge-
+ographic elevations. Height above ground level (AGL) in-
+stead measures camera height relative to the local ground
+and is unchanged by this offset.
+Shifting every Ci and
+Pj by αe3 leaves both projections unchanged [18], since
+Pj −Ci is unchanged and Ae3 = 0.
+Tilt on flat terrain.
+We consider landmarks on a horizon-
+tal plane z = 0. Tilting the cameras and landmarks together
+maintains their relative viewing geometry. For a small tilt,
+the landmarks only move vertically to first order, so their
+fixed map coordinates cannot detect that change (Fig. 2b).
+For a small rotation ω = (ωx, ωy, 0)T about the horizontal
+axes, the corresponding first-order changes are
+∆Ri = [ω]×Ri,
+∆Ci = ω × Ci,
+∆zj = ωxYj −ωyXj.
+(4)
+Here ∆denotes a first-order increment and [ω]× the matrix
+satisfying [ω]×v = ω×v for any v ∈R3. The effect on the
+predicted measurements is only at second order, so small
+tilts are not easily detectable. The supplement proves this
+first-order invariance. At camera height H above the plane,
+a shared tilt error of δθ radians can result in a horizontal
+error of scale H|δθ|. Fixing the height origin does not solve
+these weak tilt constraints.
+With terrain relief (i.e., height variation), the same tilt
+will move landmarks at different heights by different hor-
+izontal amounts. A common translation cannot eliminate
+all of these shifts, so DOP matches become sensitive to
+3
+
+
+(a) Front end
+Video
+Track
+features
+Select
+keyframes
+Match
+to DOP
+DOP
+IMU +
+Relative
+altitude
+Refined geometry
+(b) OrthoBA back end
+Sliding window
+DOP: XY anchors, shared landmark heights
+Joint pose + height refinement
+(c) Outputs
+Georeferenced poses
+Reconstructed 3D landmarks
+Figure 3. OrthoSLAM pipeline. (a) We track features and match keyframes to the orthophoto. (b) OrthoBA jointly refines poses and
+heights from map matches and onboard sensors. (c) OrthoSLAM outputs georeferenced camera poses and sparse landmark heights.
+tilt. This sensitivity depends on landmark heights and dis-
+tribution, as well as camera motion and noise. This links
+the single-view coupling between tilt and translation [39] to
+shared reconstruction and motivates sensor constraints over
+flat terrain.
+3.3. Inertial and relative-altitude constraints
+Inertial and relative-altitude measurements provide comple-
+mentary constraints on the coupled tilt and height ambigu-
+ity.
+Altitude.
+We write camera i’s height as Ciz = eT
+3 Ci. An
+initial Gaussian prior on C1z, with mean zref = 0 and stan-
+dard deviation 0.1 cm, fixes the height origin and is carried
+by the marginalization prior. We constrain the vertical drift
+via the altitude changes ˜ai relative to the first reading, which
+can be obtained from an onboard barometer. With assumed
+standard deviation σa in meters, their cost is
+Ea = 1
+2
+N
+X
+i=1
+(Ciz −zref −˜ai)2
+σ2a
+.
+(5)
+Tilting an estimated trajectory will change its vertical dis-
+placements as the camera moves horizontally.
+Relative-
+altitude measurements therefore also constrain tilt. For dis-
+placement di = Ci −C1, with horizontal components dix
+and diy, Eq. (4) gives
+∆(Ciz −C1z) = diyωx −dixωy.
+(6)
+Relative altitude provides no tilt constraint in hover.
+Straight-line motion constrains one tilt direction, while mo-
+tion spanning the horizontal plane constrains both. The sup-
+plement provides the derivation and numerical checks.
+Tilt.
+Gravity constrains both tilt directions but leaves
+heading unconstrained in visual-inertial odometry [27]. The
+inertial cost EIMU couples poses, velocities, and sensor bi-
+ases through covariance-weighted IMU preintegration [12]
+and bias random-walk penalties.
+A shared attitude or
+camera-IMU calibration error will bias this reference across
+frames, so more views will not necessarily eliminate the er-
+ror.
+3.4. Joint estimation
+Free landmarks lack map matches. We triangulate and opti-
+mize their 3D positions without Eo to support relative mo-
+tion when map matching fails. All landmarks use reprojec-
+tion residuals rij = ˆuij −uij.
+We fit horizontal position and orientation (5 DoF) to
+keyframe orthophoto matches, with soft inertial tilt guid-
+ance when available and a fixed-tilt fallback. We use the
+accepted map-based estimates of rotation ˜Ri and horizon-
+tal position ˜ci to regularize the joint BA:
+Epose = 1
+2
+X
+i∈F
+ 
+∥Log(Ri ˜RT
+i )∥2
+σ2
+R,i
++ ∥ACi −˜ci∥2
+σ2
+xy,i
+!
++ 1
+2
+X
+i∈F0
+(Ciz −ˆCiz)2
+σ2
+xy,i
+.
+(7)
+Here F indexes these keyframes, F0 those without altitude
+input, and ˆCiz the height estimate stored at acceptance. Log
+returns a rotation vector, and σR,i and σxy,i weaken regular-
+ization at low relief. The stored-height term uses the same
+positional regularization scale σxy,i. These estimates reuse
+map matches and are not independent measurements.
+Combining image, map and sensor constraints gives
+EBA =
+1
+2σ2px
+X
+(i,j)∈O
+ρ(∥rij∥2) + Eo + EIMU
++ Ea + Epose + Emarg.
+(8)
+Here O indexes map-matched and free observations,
+σpx = 1 pixel, and ρ is the Huber loss with a 2-pixel transi-
+4
+
+
+tion. We jointly optimize poses, landmarks, velocities, and
+IMU biases.
+We retain up to eight keyframes and marginalize old
+states [19, 36]. The quadratic Emarg carries this informa-
+tion and initial height, velocity, and bias priors.
+A DSM adds EDSM =
+1
+2σ2
+DSM
+P
+j∈M(zj −˜zj)2, us-
+ing heights ˜zj in the same height reference.
+We set
+σo = σDSM = 0.1 cm to effectively fix the 3D anchors.
+4. OrthoSLAM
+OrthoSLAM combines a tracking and map-matching front
+end with OrthoBA as its optimization back end. Tracking,
+map updates, and recovery anchor the trajectory (Fig. 3).
+Initialization.
+By default, we use an approximate pose
+and AGL to project image rays onto an assumed horizon-
+tal ground plane. Their footprint selects a heading-aligned
+crop, enlarged for prior uncertainty. The plane imposes no
+landmark-height constraint. FlexGlue [22] matches the first
+image to this crop. An orthographic fit guided by gravity es-
+timates horizontal position and orientation. We accept valid
+fits within 35 m of the position prior. Heading only orients
+the crop. The first camera defines zero height, as in Sec. 3.3.
+Tracking and map updates.
+From the first accepted
+pose and orthophoto matches, we initialize sparse land-
+marks with heights estimated from image rays.
+As new
+frames arrive, Basalt’s image-patch tracker [36] follows
+map-matched and free landmarks while we refine the cur-
+rent pose with their positions fixed (Fig. 4).
+We select a new keyframe when map-associated tracks
+become scarce or the maximum frame interval is reached.
+Its estimated pose and scene height guide the next DOP
+crop, whose matches add or update horizontal landmark ob-
+servations. The single-image fit in Sec. 3.4 supplies Epose
+when accepted. Keyframes without an accepted fit still con-
+tribute tracked-landmark observations and inertial factors.
+OrthoBA then jointly refines all window poses and land-
+marks, feeding the updated geometry back into tracking.
+Intermediate frames retain their relative transforms to a ref-
+erence keyframe and follow its later pose updates.
+If map matching becomes unreliable, we track relative
+motion using free landmarks and inertial measurements. We
+expand the orthophoto search and accept a fix when matches
+support the pose and estimates agree across frames.
+Initialization without a pose prior.
+Without an approx-
+imate pose or measured AGL, we use AnyLoc-style re-
+trieval [15] to propose overlapping tiles at preset ground
+scales and orientations within the supplied DOP extent. We
+match candidates with RoMa v2 [9] and verify them with
+robust homography fits, which determine the crop location,
+Frame
+Keyframe
+Time
+(a) Tracking
+Pose only
+…
+…
+…
+fi
+fj
+fk
+fk+1 fk+2 fk+3
+ft
+Fixed map
+(b) OrthoBA
+Joint update
+…
+…
+…
+fi
+fj
+fk
+fk+1 fk+2 fk+3
+ft
+Poses + landmarks
+Causal
+At first processing
+Later window updates
+Final
+Last estimate
+Figure 4. Pose estimation and evaluation. We first estimate the
+pose of the incoming frame ft against fixed landmarks (a). If se-
+lected as a keyframe, it enters OrthoBA with retained poses and
+landmarks (b). Causal scores use the pose reported when each
+frame is first processed, before refinement from later frames. Final
+scores use the latest pose after completing local window updates.
+orientation and scale. We then rematch the selected crop
+and estimate horizontal position and full orientation with an
+image-only orthographic solver. The matched map coordi-
+nates anchor the same tracking and optimization cycle, with
+the first camera again defining zero height. During ambigu-
+ous starts, local VIO estimates relative motion and inertial
+states while we query each new keyframe for initialization.
+For delayed starts, FlexGlue [22] supplies matches. We an-
+chor once map-pose estimates agree across two keyframes.
+5. Experiments
+We evaluate localization, height recovery, sensor contri-
+butions, map changes, and initialization. The supplement
+provides additional details, experiments, qualitative results,
+and a runtime analysis.
+5.1. Experimental setup
+Datasets.
+Our 36 flights cover both real and rendered
+scenes and include near-nadir and oblique views (see
+Tab. 2). UAVScenes [20, 37] mostly comprises nadir video
+with poses refined using light detection and ranging (Li-
+DAR). We exclude two flights lacking the required sensors.
+MovingDrone [7] provides rendered (mostly oblique) video
+with exact poses. MultiFly [14] adds real suburban flights
+at 30/50 m with an approximately 45◦camera tilt and refer-
+ence poses from real-time kinematic (RTK) GNSS and an
+inertial navigation system (INS). UAVScenes maps are de-
+rived from its released LiDAR mesh. The other datasets use
+separately surveyed public maps.
+For the sensor constraints in Sec. 3.3, UAVScenes pro-
+vides the recorded IMU and DJI-fused altitude [8]. Mul-
+tiFly provides a bias-compensated OxTS IMU. Moving-
+Drone and MultiFly lack barometer recordings, so we sim-
+ulate altitude from reference motion with Gaussian reading
+noise (σ = 0.5 m) and a 0.05 m/√s bias walk, then subtract
+the first reading. MovingDrone also uses a simulated IMU.
+5
+
+
+200 m
+20 m
+100 m
+5 m
+Water
+0
+2.5
+≥5 m
+Video / XY trajectory
+OrthoSLAM reconstruction
+Height error
+18.8 min / 4.36 km / 1113 × 596 m
+11.0 min / 1.99 km / 345 × 588 m
+COLMAP [30]
+VGGT-SLAM 2.0 [24]
+OrthoSLAM w/o DSM
+OrthoSLAM w/ DSM
+Ground truth
+(a) AMvalley01
+XY (m):
+1.57 / 27.32 / 0.79 / 0.58
+ATE (m):
+2.82 / 45.88 / 1.09 / 0.98
+eh (m): 0.51
+(b) HKisland01
+XY (m):
+0.66 / 9.48 / 0.60 / 0.35
+ATE (m):
+2.36 / 25.55 / 1.82 / 1.01
+eh (m): 1.18
+Figure 5. Localization and sparse reconstruction on UAVScenes [37]. Trajectories use the results in Tab. 3, with causal poses for
+OrthoSLAM. Height errors are computed against reference heights.
+Table 2.
+Evaluation datasets.
+Input frame rates and native
+DOP/DSM spacing. Flight duration, horizontal path and speed
+are averaged across flights.
+Dataset
+Flights
+Input
+(fps)
+Duration
+(min)
+Path
+(km)
+Speed
+(m/s)
+DOP/DSM
+(m)
+UAVScenes [37]
+18
+∼10
+9.8
+2.68
+4.9
+0.10/0.10
+MovingDrone [7]
+10
+30
+0.8
+0.59
+16.0
+0.20/0.20
+MultiFly [14]
+8
+∼10
+11.2
+1.61
+2.4
+0.20/1.00
+Implementation.
+We use FlexGlue [22] for the image-
+to-orthophoto matches in Sec. 4 at 640-pixel resolution.
+Basalt [36] tracks patches at half resolution.
+Additional
+corners supply free landmarks. The default crop uses Gaus-
+sian prior standard deviations of 10 m per horizontal axis
+and 10◦in heading. The AGL estimate used to select the
+map crop is nominally 30/50 m on MultiFly and reference-
+derived with 20 % relative Gaussian standard deviation else-
+where. The first crop uses reference tilt. Pose fitting uses
+recorded acceleration on UAVScenes/MultiFly and refer-
+ence tilt biased by 0.3◦on MovingDrone. Altitude residual
+scales are 0.3 m on UAVScenes and 0.5 m otherwise.
+Baselines.
+We compare the reconstruction alignment,
+pose fusion, and joint estimation approaches discussed in
+Sec. 2. Among methods without a DSM, COLMAP [30],
+VGGT-SLAM 2.0 [24], and VidMap [26] first reconstruct
+the flight, which we then post hoc align to DOP matches
+using a Sim(3) similarity transform. ORB-SLAM3 [4] also
+incorporates the IMU and maintains metric scale through
+SE(3) rigid alignment. These alignments use prior-guided
+crops and one reference camera height to establish the ver-
+tical origin.
+On the same COLMAP reconstruction, we
+evaluate Larsson et al.’s generalized camera alignment [18]
+and Kume et al.’s DOP-constrained BA [17]. The latter re-
+ceives gravity and simulated XYZ positions with indepen-
+dent Gaussian noise (σ = 10 m per axis). Mao et al. [25]
+fuse VINS-Mono, map matching, and heading measure-
+ments in a pose graph.
+To compare with methods that take in scene heights,
+we lift the matches to 3D using a DSM. COLMAP uses
+them as ground control points (GCPs). OrthoTrack [7] uses
+its Precise matching configuration and initializes through
+global map search without a starting-pose prior. We also
+match video keyframes to DOP with RoMa v2 Turbo to
+get the pose anchors for the completed DROID-SLAM [34]
+and DPVO [35] trajectories. COLMAP-based methods and
+VGGT-SLAM 2.0 use 1 Hz images with poses interpolated
+to input timestamps. Others use native-rate video.
+Evaluation protocol.
+All OrthoSLAM result tables use
+the starting-pose prior, except the initialization study in
+Tab. 7.
+The prior guides map matching.
+The first
+pose is estimated from the matches.
+We evaluate each
+method at the same recorded timestamps (frame 0 on
+UAVScenes/MovingDrone and frame 50 (∼5 s) on Multi-
+Fly) right through to the end of the flight. For OrthoSLAM,
+we report causal and final poses (Fig. 4). An initial refer-
+ence camera elevation supplies the common vertical offset
+6
+
+
+Table 3. Georeferenced localization results. XY/ATE (m), SR/R@5/AUC10 (%). Blue shades: best, second, third per metric, dataset
+and DSM group. Post-hoc alignment georeferences precomputed trajectories or reconstructions. Inertial: IMU or gravity. ∗Fixed initial
+tilt. †Noisy XYZ positions and gravity. ‡Heading measurements.
+UAVScenes [37]
+MovingDrone [7]
+MultiFly [14]
+Method
+Post-hoc
+align.
+Inertial SR↑R@5↑AUC10 ↑XY↓ATE↓
+SR↑R@5↑AUC10 ↑XY↓ATE↓
+SR↑R@5↑AUC10 ↑XY↓ATE↓
+Without a DSM
+Kume et al. [17] (SIFT)
+✓
+✓†
+100.0
+88.6
+80.1 1.01
+2.71
+0.0
+0.0
+0.0
+–
+–
+50.0
+24.6
+26.6 6.60 18.69
+Kume et al. [17] (FlexGlue)
+✓
+✓†
+100.0
+93.2
+82.6 0.88
+2.10
+90.0
+18.2
+22.7 6.71 10.95 100.0
+23.1
+33.4 3.56 12.99
+COLMAP [30]
+✓
+×
+100.0
+89.9
+78.6 1.05
+2.40
+90.0
+53.3
+49.2 3.77
+5.46
+87.5
+60.2
+52.7 6.96 13.36
+COLMAP + Larsson [18]
+✓
+×
+100.0
+84.9
+74.6 1.70
+3.36
+90.0
+48.3
+44.2 6.03
+8.45 100.0
+35.4
+36.8 2.35 14.43
+ORB-SLAM3 [4]
+✓
+✓
+11.1
+0.3
+0.410.97 32.25
+10.0
+1.1
+2.720.08 34.08
+0.0
+0.0
+0.0
+–
+–
+VGGT-SLAM 2.0 [24]
+✓
+×
+94.4
+3.3
+5.616.08 34.10
+80.0
+1.6
+2.819.45 34.74
+75.0
+0.0
+5.911.88 22.72
+VidMap [26]∗
+✓
+×
+72.2
+66.5
+62.4 0.81
+2.32 100.0
+82.4
+73.7 1.77
+6.84
+75.0
+67.7
+61.7 1.11
+2.00
+Mao et al. [25]
+×
+✓‡
+16.7
+6.3
+11.5 1.99 48.52
+0.0
+0.9
+1.4
+–
+–
+0.0
+2.6
+5.0
+–
+–
+OrthoSLAM (causal)
+×
+✓
+100.0
+97.3
+81.1 1.08
+2.28 100.0
+97.6
+82.5 1.31
+2.14 100.0
+97.3
+78.2 1.03
+3.28
+OrthoSLAM (final)
+×
+✓
+100.0
+97.6
+81.9 1.03
+2.15 100.0
+97.5
+83.6 1.22
+2.00 100.0
+97.3
+78.7 1.06
+3.23
+With a DSM
+COLMAP [30] + GCP
+✓
+×
+100.0
+94.3
+81.4 0.98
+2.04
+90.0
+88.9
+86.1 0.22
+0.35 100.0
+71.6
+62.6 0.49 11.42
+DROID-SLAM [34]
+✓
+×
+88.9
+81.6
+71.7 1.09
+6.18 100.0
+96.9
+86.6 0.68
+5.42
+12.5
+32.6
+30.7 0.50 22.20
+DPVO [35]
+✓
+×
+88.9
+84.1
+73.5 0.66
+5.15 100.0
+93.7
+83.1 0.83
+7.52
+12.5
+33.0
+31.1 0.52 27.64
+OrthoTrack [7]
+×
+×
+100.0
+99.4
+85.5 0.63
+3.31 100.0
+99.6
+94.0 0.32
+0.84
+25.0
+39.1
+35.5 0.80 54.41
+OrthoSLAM (causal)
+×
+✓
+100.0
+99.3
+88.9 0.52
+1.22 100.0
+99.7
+93.4 0.44
+0.82 100.0
+95.1
+85.3 0.68
+3.29
+OrthoSLAM (final)
+×
+✓
+100.0
+98.7
+89.1 0.52
+1.21 100.0
+99.4
+93.6 0.42
+0.79 100.0
+95.7
+85.8 0.66
+3.20
+Table 4. Reconstruction accuracy and coverage. eh (m), C1
+(%). Blue shades as in Tab. 3.
+UAVScenes [37] MovingDrone [7] MultiFly [14]
+Surface source
+eh ↓
+C1 ↑eh ↓
+C1 ↑
+eh ↓
+C1 ↑
+OrthoSLAM sparse
+2.01
+1.4
+1.88
+0.7
+1.95
+1.0
+OrthoSLAM + MVS 1.31
+16.0
+1.50
+5.6
+2.42
+2.7
+COLMAP + MVS
+1.88
+17.3
+3.83
+3.7 14.98
+17.2
+for geographic evaluation.
+Metrics.
+We report localization and reconstruction met-
+rics [7, 26]. R@5 is the percentage of frames with 3D posi-
+tion error and rotation error below 5 m and 5◦, respectively.
+AUC10 is the normalized area under the translation recall
+curve up to 10 m, in percent. We average both equally over
+all flights, counting missing poses as zero. We also report
+median horizontal error (XY) and absolute trajectory error
+(ATE), the RMSE of 3D position in map coordinates, both
+in meters. We average XY/ATE over flights with at least
+80 % pose coverage and ATE at most 100 m. Sequence suc-
+cess rate (SR) is the percentage meeting both criteria. This
+broad success criterion allows substantial errors. XY/ATE
+can summarize different flight subsets across methods. Re-
+construction uses a common 0.25 m grid of valid reference
+heights projecting into at least two evaluation images. At
+each location, we take the highest reconstructed point. For
+each flight, eh (m) is the median absolute height error where
+reconstruction is present. C1 is the percentage of evalu-
+ated grid locations reconstructed within 1 m of the reference
+Table 5. Sensor contributions. Default: absolute scores. Others:
+changes (SR/R@5 in percentage points, XY in m). Red/green:
+worse/better. Darker shades show larger changes from Default
+within each column.
+UAVScenes [37]
+MovingDrone [7]
+MultiFly [14]
+Sensors
+SR↑XY↓R@5↑
+SR↑XY↓R@5↑
+SR↑XY↓R@5↑
+Default
+100.0
+1.08
+97.3 100.0
+1.31
+97.6
+100.0
+1.03
+97.3
+IMU only
+0.0
+0.00
+-44.9
+0.0 +0.38
+-9.2
+0.0 +0.32
+-59.6
+Altitude only -38.9 -0.17
+-19.7
+0.0 -0.09
++1.8
+-62.5 +5.62
+-74.0
+Neither
+-33.3 +0.17
+-45.0
+0.0 +0.25
+-1.8 -100.0
+–
+-88.4
+height, counting missing predictions as failures. We average
+eh over flights with reconstructed heights in the evaluation
+area and C1 over all flights.
+5.2. Georeferenced localization
+Table 3 compares complete systems with their respective
+matchers and sensor inputs.
+Across all three datasets,
+OrthoSLAM achieves the highest R@5 among methods
+without a DSM, with near-meter XY errors. SR reaches
+100 % on all three datasets.
+Compared with COLMAP,
+we obtain substantially lower XY and ATE on Moving-
+Drone and MultiFly, while accuracy on UAVScenes is com-
+parable. Our higher MultiFly R@5 than VidMap further
+demonstrates stronger joint position and orientation accu-
+racy across all flights. Our non-causal final poses improve
+ATE and AUC10 across datasets, with a small increase in
+MultiFly XY from 1.03 to 1.06 m.
+The same estimator also benefits from DSM heights,
+7
+
+
+Table 6. DOP date and resolution ablations on MultiFly [14].
+Defaults:
+Tab. 3’s causal results.
+Matched map footprints.
+SR/R@5 colors as in Tab. 5. XY (m), rates (%). Successful sub-
+sets can differ.
+DOP age
+Resolution
+DOP year
+SR↑XY↓R@5↑
+m/pixel
+SR↑XY↓R@5↑
+2026
+100.0 1.03
+97.3
+0.20
+100.0 1.03
+97.3
+2022
+87.5 1.12
+82.5
+0.50
+87.5 1.18
+91.1
+2016
+50.0 9.50
+32.8
+1.50
+62.5 2.13
+65.5
+achieving submeter XY errors and 100 % SR on every
+dataset.
+With the stated sensor and initialization inputs,
+we outperform OrthoTrack in XY, ATE and AUC10 on
+UAVScenes and MultiFly, while achieving comparable
+R@5 and ATE on MovingDrone. MultiFly SR is 100 %
+versus 25 % for OrthoTrack. OrthoSLAM provides accu-
+rate online localization without a DSM, while incorporating
+DSM heights further improves horizontal accuracy across
+all three datasets.
+5.3. Geometry estimation
+We evaluate sparse reconstruction and offline multi-view
+stereo (MVS) [31] using Tab. 3’s settings, initialization, and
+final poses. COLMAP uses identical MVS images, settings,
+and evaluation areas.
+OrthoSLAM reconstructs sparse geometry with approx-
+imately 2 m height error across all three datasets (Tab. 4
+and Fig. 5).
+Densification improves height accuracy
+on UAVScenes and MovingDrone and increases coverage
+within 1 m on all three datasets. On MultiFly, height er-
+ror increases slightly, potentially reflecting its larger pose
+errors. Nevertheless, OrthoSLAM + MVS achieves lower
+height error than COLMAP + MVS across all datasets, par-
+ticularly MultiFly (2.42 versus 14.98 m), consistent with
+its more accurate poses (Tab. 3). COLMAP + MVS has
+higher coverage within 1 m on UAVScenes and MultiFly,
+but higher median height errors over reconstructed loca-
+tions.
+5.4. Sensor ablations
+We remove continuing inertial or relative-altitude inputs, or
+both, after the same estimated initialization as Tab. 3. With-
+out altitude input, Eq. (7) keeps each keyframe’s height near
+the estimate stored when its map-based pose was accepted.
+Table 5 shows that using both cues gives the highest re-
+call on UAVScenes and MultiFly. Without relative altitude,
+UAVScenes recall drops by 44.9 percentage points despite
+similar XY error. This is consistent with its role in con-
+straining vertical drift and tilt. On MultiFly, removing ei-
+ther cue sharply reduces recall, and removing both yields
+zero SR. On MovingDrone, altitude alone gives a small im-
+provement in XY and recall. Thus, the two cues provide
+Table 7.
+Prior-assisted and retrieval-based initialization.
+IR@5s (%): flights reaching a causal pose with XY < 5 m and
+rotation error < 5◦within 5 s of the requested video start. XY
+(m), R@5 (%). Blue rate ranks as in Tab. 3.
+UAVScenes [37]
+MovingDrone [7]
+MultiFly [14]
+Initialization IR@5s↑XY↓R@5↑IR@5s↑XY↓R@5↑IR@5s↑XY↓R@5↑
+Prior-assisted
+100.0 1.08
+97.3
+90.0 1.31
+97.6
+87.5 1.03
+97.3
+Retrieval
+100.0 1.03
+93.4
+70.0 4.56
+71.3
+62.5 1.06
+90.5
+complementary benefits on the real datasets.
+5.5. Map and initialization sensitivity
+Changing the orthophoto.
+On MultiFly, we vary DOP
+date and resolution. Downsampling keeps scene content
+fixed. Both studies reuse Tab. 3’s default runs, estimated
+initial poses, map matches, and landmarks, varying only
+the DOP for subsequent matching. Table 6 shows poorer
+localization with older DOPs, especially 2016.
+Coarser
+DOPs reduce SR, but successful flights retain XY errors of
+1.18 m and 2.13 m at 0.50 and 1.50 m/pixel, respectively.
+These trends are consistent with weaker matches under
+scene changes or coarser sampling, which also limits an-
+chor precision. Date comparisons reflect changes in scene
+semantics, seasonal appearance, and image production.
+Initialization strategies.
+Retrieval-based startup searches
+the supplied maps without position, heading, or AGL pri-
+ors (Sec. 4), using MovingDrone’s first frame and VIO
+keyframes on UAVScenes and MultiFly.
+Without a pose prior, all UAVScenes flights initialize
+correctly within 5 s of video, compared with 70.0 % on
+MovingDrone and 62.5 % on MultiFly (Tab. 7). Delayed
+retrieval also recovers MultiFly flights beyond this window.
+The largest full-flight recall drop occurs on MovingDrone,
+where first-frame retrieval leaves ambiguous starts.
+Runtime.
+OrthoSLAM timing on MovingDrone yields
+13.3/27.3 frames/s
+synchronously/asynchronously
+(A40,
+four CPU cores, initialization excluded). The supplement
+details the time analysis.
+5.6. Limitations
+OrthoSLAM depends on reliable image-to-map correspon-
+dences, a common requirement in orthophoto-based local-
+ization [6, 7]. Changes in scene semantics or appearance
+can prevent reliable map matching. Initialization can fail or
+accept incorrect matches, making a starting-pose prior es-
+pecially useful early in a flight. Replacing the pre-trained
+matcher with SIFT [23] could reduce GPU dependence.
+6. Conclusion
+In this work, we show how an orthophoto alone can anchor a
+growing UAV reconstruction while video recovers the miss-
+8
+
+
+ing scene heights. With OrthoSLAM, we realize this joint
+estimation online and achieve near-meter horizontal accu-
+racy across three datasets. We couple observations across
+views using shared landmark heights and analyze how ter-
+rain relief, gravity, and relative altitude measurements help
+constrain tilt. Accurate GNSS-free localization for UAVs
+is an important step toward autonomous systems, provid-
+ing a much-needed positioning backup when GNSS is un-
+available. Relying on as little external information enables
+widespread use across the globe.
+LLM Usage Statement
+The authors developed the research ideas. ChatGPT helped
+improve the manuscript’s clarity and conciseness. Claude
+assisted in developing the code through iterative reviews,
+while Codex helped generate the experiments with assis-
+tance. The authors designed the figures and used coding
+assistance to produce them. The authors reviewed all AI-
+assisted work and take full responsibility for the paper and
+its findings.
+References
+[1] Abraham Bachrach,
+Samuel Prentice,
+Ruijie He,
+and
+Nicholas Roy. RANGE: Robust autonomous navigation in
+GPS-denied environments. Journal of Field Robotics, 28(5):
+644–666, 2011.
+[2] Diego Benjumea, Alfonso Alcántara, Agustin Ramos, Ar-
+turo Torres-González,
+Pedro J. Sanchez-Cuevas,
+Jesús
+Capitán, Guillermo Heredia, and Aníbal Ollero. Localiza-
+tion system for lightweight unmanned aerial vehicles in in-
+spection tasks. Sensors, 21(17):5937, 2021.
+[3] Michael Burri, Janosch Nikolic, Pascal Gohl, Thomas
+Schneider, Joern Rehder, Sammy Omari, Markus W. Achte-
+lik, and Roland Siegwart. The EuRoC micro aerial vehicle
+datasets. The International Journal of Robotics Research,
+2016.
+[4] Carlos Campos, Richard Elvira, Juan J. Gómez Rodríguez,
+José M. M. Montiel, and Juan D. Tardós. ORB-SLAM3: An
+accurate open-source library for visual, visual-inertial, and
+multimap SLAM. IEEE Transactions on Robotics, 37(6):
+1874–1890, 2021.
+[5] Ismael Colomina and Pere Molina. Unmanned aerial systems
+for photogrammetry and remote sensing: A review. ISPRS
+Journal of Photogrammetry and Remote Sensing, 92:79–97,
+2014.
+[6] Oussema Dhaouadi,
+Riccardo Marin,
+Johannes Meier,
+Jacques Kaiser, and Daniel Cremers.
+OrthoLoC: UAV 6-
+DoF localization and calibration using orthographic geo-
+data. In Advances in Neural Information Processing Systems
+(NeurIPS), Datasets and Benchmarks Track, 2025.
+[7] Oussema Dhaouadi, Zuria Bauer, Johannes Michael Meier,
+Olaf Wysocki, Marc Pollefeys, and Daniel Cremers.
+Or-
+thoTrack: Continuous 6-DoF UAV trajectory estimation an-
+chored in public orthophotos. In European Conference on
+Computer Vision (ECCV), pages 55–73, 2026.
+[8] DJI. Onboard SDK: Telemetry topics. Developer documen-
+tation, n.d.
+[9] Johan Edstedt, David Nordström, Yushan Zhang, Georg
+Bökman, Jonathan Astermark, Viktor Larsson, Anders Hey-
+den, Fredrik Kahl, Mårten Wadenbäck, and Michael Fels-
+berg. RoMa v2: Harder better faster denser feature matching.
+arXiv preprint arXiv:2511.15706, 2025.
+[10] Jakob Engel, Jürgen Sturm, and Daniel Cremers.
+Scale-
+aware navigation of a low-cost quadrocopter with a monoc-
+ular camera.
+Robotics and Autonomous Systems, 62(11):
+1646–1656, 2014.
+[11] Martin A. Fischler and Robert C. Bolles. Random sample
+consensus: A paradigm for model fitting with applications to
+image analysis and automated cartography. Communications
+of the ACM, 24(6):381–395, 1981.
+[12] Christian Forster, Luca Carlone, Frank Dellaert, and Da-
+vide Scaramuzza. On-manifold preintegration for real-time
+visual–inertial odometry. IEEE Transactions on Robotics, 33
+(1):1–21, 2017.
+[13] Patrick Geneva, Kevin Eckenhoff, Woosik Lee, Yulin Yang,
+and Guoquan Huang. OpenVINS: A research platform for
+visual-inertial estimation.
+In IEEE International Confer-
+ence on Robotics and Automation (ICRA), pages 4666–4672,
+2020.
+[14] Markus Gross, Andreas Greiner, Taehyoung Kim, Siva-
+subiramaniam Subbiah, Tomaž Cotiˇc, Conrad Christoph,
+Oussema Dhaouadi, Simon Zieher, Surya Vijaya Kumar,
+Gordon Elger, Henri Meeß, Olaf Wysocki, Paul Span-
+naus, and Daniel Cremers.
+MultiFly: A real-world mul-
+timodal aerial dataset with annotation-efficient label trans-
+fer and cross-modal semantic consistency.
+arXiv preprint
+arXiv:2610.10359, 2026.
+[15] Nikhil
+Keetha,
+Avneesh
+Mishra,
+Jay
+Karhade,
+Kr-
+ishna Murthy Jatavallabhula, Sebastian Scherer, Madhava
+Krishna, and Sourav Garg. AnyLoc: Towards universal vi-
+sual place recognition. IEEE Robotics and Automation Let-
+ters, 9(2):1286–1293, 2024.
+[16] Jouko Kinnari, Francesco Verdoja, and Ville Kyrki. GNSS-
+denied geolocalization of UAVs by visual matching of on-
+board camera images with orthophotos.
+In International
+Conference on Advanced Robotics (ICAR), pages 555–562,
+2021.
+[17] Hideyuki Kume, Tomokazu Sato, and Naokazu Yokoya.
+Bundle adjustment using aerial images with two-stage geo-
+metric verification. Computer Vision and Image Understand-
+ing, 138:74–84, 2015.
+[18] Viktor Larsson, Marc Pollefeys, and Magnus Oskarsson.
+Orthographic-perspective epipolar geometry.
+In Interna-
+tional Conference on Computer Vision (ICCV), pages 5570–
+5578, 2021.
+[19] Stefan Leutenegger.
+OKVIS2: Realtime scalable visual-
+inertial
+SLAM
+with
+loop
+closure.
+arXiv
+preprint
+arXiv:2202.09199, 2022.
+[20] Haotian Li, Yuying Zou, Nan Chen, Jiarong Lin, Xiyuan Liu,
+Wei Xu, Chunran Zheng, Rundong Li, Dongjiao He, Fanze
+Kong, Yixi Cai, Zheng Liu, Shunbo Zhou, Kaiwen Xue,
+and Fu Zhang. MARS-LVIG dataset: A multi-sensor aerial
+9
+
+
+robots SLAM dataset for LiDAR-visual-inertial-GNSS fu-
+sion. The International Journal of Robotics Research, 43
+(8):1114–1127, 2024.
+[21] Yineng Li, Qinghua Zeng, Ziqi Jin, Yuqi An, and Rong-
+bing Li.
+Monocular visual localization method based on
+antisymmetric-homography epipolar constraint theory. Mea-
+surement, 266:120502, 2026.
+[22] Philipp Lindenberger, Paul-Edouard Sarlin, Ondrej Mik-
+sik, and Marc Pollefeys.
+FlexGlue: Sparse-to-dense fea-
+ture matching and visual disambiguation.
+arXiv preprint
+arXiv:2610.32976, 2026.
+[23] David G. Lowe.
+Distinctive image features from scale-
+invariant keypoints. International Journal of Computer Vi-
+sion, 60:91–110, 2004.
+[24] Dominic Rosario Maggio and Luca Carlone. VGGT-SLAM
+2.0: Real-time dense feed-forward scene reconstruction. In
+Proceedings of Robotics: Science and Systems, 2026.
+[25] Jun Mao, Lilian Zhang, Xiaofeng He, Hao Qu, and Xiaop-
+ing Hu. A 2D georeferenced map aided visual-inertial sys-
+tem for precise UAV localization. In IEEE/RSJ International
+Conference on Intelligent Robots and Systems (IROS), pages
+4455–4462, 2022.
+[26] Zador Pataki, Paul-Edouard Sarlin, and Marc Pollefeys.
+VidMap:
+Exploiting temporal structure for video-based
+structure-from-motion.
+In European Conference on Com-
+puter Vision (ECCV), 2026.
+[27] Tong Qin, Peiliang Li, and Shaojie Shen. VINS-Mono: A
+robust and versatile monocular visual-inertial state estimator.
+IEEE Transactions on Robotics, 34(4):1004–1020, 2018.
+[28] Robot Perception and Navigation Group. OpenVINS: Eu-
+RoC MAV inertial sensor configuration. https://gith
+ub.com/rpng/open_vins/blob/3ae57920799b4
+d997584c442ad1448869db5659f/config/euroc
+_mav/kalibr_imu_chain.yaml, 2023.
+[29] Edward Rosten and Tom Drummond. Machine learning for
+high-speed corner detection.
+In European Conference on
+Computer Vision (ECCV), pages 430–443, 2006.
+[30] Johannes
+Lutz
+Schönberger
+and
+Jan-Michael
+Frahm.
+Structure-from-motion revisited.
+In IEEE Conference on
+Computer Vision and Pattern Recognition (CVPR), pages
+4104–4113, 2016.
+[31] Johannes Lutz Schönberger, Enliang Zheng, Jan-Michael
+Frahm, and Marc Pollefeys.
+Pixelwise view selection for
+unstructured multi-view stereo. In European Conference on
+Computer Vision (ECCV), pages 501–518, 2016.
+[32] Taiki Sekii, Tomokazu Sato, Hideyuki Kume, and Naokazu
+Yokoya.
+6-DOF camera pose estimation using reference
+points on an aerial image without altitude information. IPSJ
+Transactions on Computer Vision and Applications, 5:134–
+142, 2013.
+[33] Sanket Sharma. NGPS: GPS-denied aerial geo-localization
+and 2.5D reconstruction via deep satellite image matching
+and multi-rate sensor fusion.
+In IEEE/RSJ International
+Conference on Intelligent Robots and Systems (IROS), 2026.
+[34] Zachary Teed and Jia Deng. DROID-SLAM: Deep visual
+SLAM for monocular, stereo, and RGB-D cameras. In Ad-
+vances in Neural Information Processing Systems (NeurIPS),
+2021.
+[35] Zachary Teed, Lahav Lipson, and Jia Deng. Deep patch vi-
+sual odometry. In Advances in Neural Information Process-
+ing Systems (NeurIPS), 2023.
+[36] Vladyslav Usenko, Nikolaus Demmel, David Schubert, Jörg
+Stückler, and Daniel Cremers. Visual-inertial mapping with
+non-linear factor recovery. IEEE Robotics and Automation
+Letters, 5(2):422–429, 2020.
+[37] Sijie Wang, Siqi Li, Yawei Zhang, Shangshu Yu, Shenghai
+Yuan, Rui She, Quanjiang Guo, JinXuan Zheng, Ong Kang
+Howe, Leonrich Chandra, Shrivarshann Srijeyan, Aditya
+Sivadas, Toshan Aggarwal, Heyuan Liu, Hongming Zhang,
+Chujie Chen, Junyu Jiang, Lihua Xie, and Wee Peng Tay.
+UAVScenes: A multi-modal dataset for UAVs. In Proceed-
+ings of the IEEE/CVF International Conference on Com-
+puter Vision (ICCV), pages 28946–28958, 2025.
+[38] Yibin Ye, Xichao Teng, Shuo Chen, Leqi Liu, Kun Wang, Xi-
+aokai Song, and Zhang Li. Exploring the best way for UAV
+visual localization under low-altitude multi-view observation
+condition: A benchmark. In Findings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+1731–1741, 2026.
+[39] Yibin Ye, Xichao Teng, Shuo Chen, Xiaokai Song, Yuli Sun,
+Qifeng Yu, and Zhang Li. DSM-free UAV visual localization
+via latent-depth variable projection and structure-adaptive
+coupling. arXiv preprint arXiv:2610.14945, 2026.
+[40] Xiangyu Zhuo, Tobias Koch, Franz Kurz, Friedrich Fraun-
+dorfer, and Peter Reinartz.
+Automatic UAV image geo-
+registration by matching UAV images to georeferenced im-
+age data. Remote Sensing, 9(4):376, 2017.
+10
+
+
+OrthoSLAM: Aerial Localization and Mapping without a Surface Model
+Supplementary Material
+Section A gives the shared-height and tilt derivations,
+and Sec. B provides implementation details. Section C re-
+ports additional results for localization and reconstruction.
+Section D presents further ablations, and Sec. E examines
+the effect of orthophoto date. Section F compares runtime
+across methods and processing modes, and Sec. G shows
+drift during landing.
+Supplementary video.
+In the accompanying video, we
+explain the method and show results on all three datasets.
+A. Shared Heights and Tilt Derivations
+View i has rotation Ri from camera to world and position
+Ci. The DOP gives the horizontal coordinates qj of land-
+mark Pj. The matrix A = [I2 0] selects horizontal coor-
+dinates, and e3 points up. We assume calibrated cameras,
+fixed matches, and points in front of the cameras.
+A.1. Shared heights
+In Eq. (3) of the main paper, each view sees the same point
+Pj = ((qj + δj)T, zj)T. Exact map coordinates set δj to
+zero, so BA keeps the horizontal coordinates fixed. For un-
+certain coordinates, Eo penalizes the horizontal correction
+δj. It uses the residual of Kume et al. [17, Eq. (8)] with a
+different weight.
+We fix the camera poses and the horizontal coordinates
+of landmark j. Write h = ∆zj for a trial height update.
+We ask how much the reprojection cost increases when all
+views share one update.
+1. Approximate the residual. At height z, the residual
+in view i is the predicted pixel minus the observed pixel,
+rij(z) = ˆuij(z) −uij (main-paper Sec. 3.4). The slope of
+the Huber loss in main-paper Eq. (8) gives the local weight
+wi = ρ′(∥rij(zj)∥2)/σ2
+px. We hold wi fixed and take a Tay-
+lor approximation at zj. Up to a constant and the common
+factor 1/2, the quadratic approximation to the image cost is
+wi∥rij∥2.
+√wirij(zj + h) ≈ei + gih,
+ei = √wirij(zj),
+gi = √wir′
+ij(zj).
+(S1a)
+Here r′
+ij is the derivative with respect to landmark height.
+2. Solve for one view. The local cost ∥ei + gih∥2 has
+derivative 2gT
+i (ei + gih). For κi = ∥gi∥2 > 0, setting the
+derivative to zero gives the best update ˆhi for view i.
+gT
+i (ei + giˆhi) = 0 =⇒ˆhi = −gT
+i ei
+κi
+.
+(S1b)
+If κi = 0, the linearized cost is constant in height and we
+set ˆhi = 0 by convention.
+3. Solve for the shared update. At the best update ˆhi,
+the linearized residual in view i is bi = ei + giˆhi. Moving
+from ˆhi to h adds gi(h −ˆhi) to that residual. Squaring
+the sum gives the cross term 2(h −ˆhi)gT
+i bi. It vanishes
+because gT
+i bi = 0 by Eq. (S1b). The cost is the minimum
+∥bi∥2 plus κi(h −ˆhi)2. If P
+i κi > 0, set the derivative of
+the total cost to zero to find the shared update ¯h.
+X
+i
+κi(¯h −ˆhi) = 0 =⇒¯h =
+P
+i κiˆhi
+P
+i κi
+.
+(S1c)
+Substituting this shared update gives
+min
+h
+X
+i
+∥ei+gih∥2 =
+X
+i
+∥bi∥2+
+X
+i
+κi(¯h−ˆhi)2. (S1d)
+This identity assumes undamped least squares without
+height priors or bounds.
+In Eq. (S1d), the first sum on
+the right gives the cost if each view picks its own update.
+The second gives the extra cost of sharing one update. In
+Eq. (S1c), larger κi gives a view more influence on the
+shared update.
+A.2. Flat-scene tilt and relief
+We now let camera poses and landmark heights vary to-
+gether. Over flat ground, one height change per landmark,
+shared across its views, can compensate for a small com-
+mon tilt of the camera poses. The map coordinates stay
+fixed, and the predicted pixels stay the same to first order.
+1. Keep the map coordinates fixed. Take the ground plane
+as z = 0, so Pj = (Xj, Yj, 0)T. We tilt about a hori-
+zontal axis through the world origin. The rotation vector
+is εω, with ω = (ωx, ωy, 0)T. Define the skew-symmetric
+matrix Ω= [ω]× so that Ωv = ω × v. Near zero, first-
+order terms scale with ε and second-order terms with ε2.
+The full rotation expands as Q(ε) = I + εΩ+ O(ε2).
+For ground landmarks, ΩPj = (0, 0, ωxYj −ωyXj)T is
+vertical. We therefore rotate the camera orientations and
+centers while updating only the landmark heights.
+Q(ε) = exp(εΩ),
+Ri(ε) = Q(ε)Ri,
+Ci(ε) = Q(ε)Ci,
+Pj(ε) = Pj + εΩPj.
+(S2)
+The linear terms in Eq. (S2) give main-paper Eq. (4) for
+rotation vector εω.
+2.
+Check the image projections.
+Dots denote deriva-
+tives with respect to ε at zero.
+The expansion gives
+11
+
+
+˙Q = Ω. Transposing Eq. (S2) gives Ri(ε)T = RT
+i Q(ε)T.
+Its derivative is −RT
+i Ωbecause ΩT = −Ω. The product
+rule then gives the derivative of the camera-frame point
+vij = RT
+i (Pj −Ci).
+˙vij = −RT
+i Ω(Pj −Ci)
++ RT
+i (ΩPj −ΩCi) = 0.
+(S3)
+The predicted pixel ˆuij = π(Kivij) depends on the tilt
+through vij. Since ˙vij = 0, the chain rule gives zero first-
+order change in the pixel. This cancellation holds for any
+landmark under the joint tilt. For landmarks on the plane,
+the displacement is vertical to first order, so map XY also
+stays fixed. A joint change of poses and heights that leaves
+all pixels fixed to first order is a null direction of the repro-
+jection Jacobian.
+A full rotation would move the landmark to Q(ε)Pj. To
+keep its map coordinates fixed, Eq. (S2) uses only the linear
+displacement from this rotation. The omitted terms are of
+order ε2, so the pixels can still change at that order.
+3. Compute the camera shift. Shift all cameras and land-
+marks vertically until the first camera returns to its origi-
+nal height (main-paper Sec. 3.3). This shift cancels from
+Pj −Ci and keeps the map coordinates fixed. Let H be
+the camera height above the plane. Before the vertical shift,
+˙Ci = ΩCi. Its first two components give the horizontal
+shift derivative.
+A ˙Ci = (Hωy, −Hωx)T,
+∥A ˙Ci∥= |H|∥ω∥.
+(S4)
+Multiply the norm in Eq. (S4) by |ε| to get the shift magni-
+tude to first order. The angle is |δθ| = |ε|∥ω∥in radians, so
+the shift is H|δθ|. At H = 100 m, a 1◦tilt corresponds to
+about 1.7 m of shift.
+Relief.
+With landmarks at different heights, the same rigid
+tilt gives different horizontal displacements. Subtracting the
+horizontal displacement derivatives of landmarks j and k
+gives
+AΩ(Pj −Pk) = (zj −zk)(ωy, −ωx)T.
+(S5)
+A common shift cancels in Eq. (S5). The tilt gives a first-
+order mismatch with the map. With uncertain matches, the
+horizontal corrections δj can absorb some of the difference.
+The map cost Eo penalizes those corrections (main-paper
+Eq. (3)). Landmarks at different heights, such as on roofs
+and on the ground, help distinguish tilt from a horizontal
+shift.
+A.3. Gravity and relative altitude
+We apply the same tilt to the camera poses to see which
+changes the sensors detect.
+Gravity.
+Gravity supplies an up-direction cue RT
+i e3 in
+camera coordinates (main-paper Sec. 3.3). Along Eq. (S2),
+its derivative is −RT
+i Ωe3. Since Ωe3 = (ωy, −ωx, 0)T,
+either horizontal tilt component changes this cue, even in
+hover. A turn about the vertical axis leaves the up direction
+unchanged. In stationary hover, a horizontal accelerometer
+bias can mimic the change in the gravity cue caused by a
+small tilt.
+1. Find the relative-altitude response.
+Fix the first cam-
+era at the reference height. The predicted altitude change in
+main-paper Eq. (5) is then Ciz −C1z. Let di = Ci −C1.
+The common vertical shift cancels in this difference. Along
+Eq. (S2), di(ε) = Q(ε)di.
+The derivative is ˙di = Ωdi,
+with vertical component
+˙Ciz −˙C1z = eT
+3 Ωdi = diyωx −dixωy.
+(S6)
+The measured change is fixed, so this is also the residual
+derivative. Multiplying by ε gives main-paper Eq. (6) for
+the small tilt εω.
+2. Stack and square the responses.
+Assume indepen-
+dent errors with standard deviation σa.
+Divide Eq. (S6)
+by σa to weight the response. Its coefficients give a row
+(diy, −dix)/σa per reading after the first. Stack the rows to
+form the Jacobian Ja. Let ωxy = (ωx, ωy)T. The squared
+response ∥Jaωxy∥2 equals ωT
+xyJT
+aJaωxy. To form JT
+aJa,
+multiply each row’s transpose by that row and sum.
+Ha,tilt = JT
+aJa = 1
+σ2a
+X
+i>1
+ diy
+−dix
+ 
+diy
+−dix
+
+.
+(S7)
+3. Count the detectable tilt directions.
+The rank of Ja
+counts independent tilt directions that affect relative altitude
+to first order. In hover, all rows are zero, giving rank zero.
+For straight flight along x, each row is (0, −dix)/σa. The
+zero first entry means tilt about x leaves the relative heights
+unchanged to first order. Tilt about y tips the path up or
+down, giving rank one. Motion in two independent horizon-
+tal directions gives rank two and constrains both tilt angles.
+With a positive-definite covariance for correlated readings,
+a nonzero response still has positive cost. The rank there-
+fore stays the same. For straight flight at constant speed
+along x, a steady drift in altitude readings can mimic tilt
+about y. The altitude cost in main-paper Eq. (5) treats this
+as measurement error.
+Numerical checks.
+Figure S1(a,b) illustrates main-paper
+Eq. (4) using finite tilts. A full rigid tilt preserves the image
+projections, so panel (a) measures how far it shifts the map
+coordinates. The mismatch starts at second order on flat
+ground and at first order with relief, as in Eq. (S5). Panel
+12
+
+
+0
+2.5
+5
+0.0
+0.5
+1.0
+Map mismatch (m)
+(a) Effect of relief
+Flat
+With relief
+0
+2.5
+5
+0
+5
+10
+Horizontal shift (m)
+(b) Camera shift
+First-order
+Rotation
+1–4
+(c) Hover
+0
+90
+180
+0.0
+0.2
+0.4
+RMS change (m)
+1 2 3 4
+(d) Straight
+0
+90
+180
+1
+2
+3
+4
+(e) 2D path
+0
+90
+180
+Tilt angle (deg)
+Tilt axis (deg from x)
+First-order prediction
+Rotated cameras
+Figure S1. Tilt sensitivity in simulation. (a,b) We vary tilt about
+y from 0◦to 5◦. (a) We compare a flat scene with one whose
+heights have a 10 m standard deviation. We measure root-mean-
+square (RMS) map mismatch after aligning the landmarks by a sin-
+gle horizontal translation. (b) We measure the horizontal shift of a
+camera initially 100 m above the origin. (c–e) The numbers label
+four camera poses along each path, initially at 100 m. Each trial
+rotates the whole path by 1◦about a different horizontal axis. We
+measure RMS height changes relative to the first pose. In (b–e),
+circles show the results of the full rotation and curves show the
+first-order predictions.
+(b) checks the camera shift in Eq. (S4). A separate deriva-
+tive check uses 20 random seeds, three camera paths, and
+two map models (exact and soft XY). On flat ground, all
+120 cases give zero first-order change in the image and map
+coordinates to numerical precision.
+Figure S1(c–e) compares the first-order relative-height
+changes from Eq. (S6) with the simulated ones. In hover
+the curve stays at zero. For the straight flight along x in
+Fig. S1(d), the curve is zero at 0◦and 180◦, when the tilt
+axis is parallel to the flight path. It peaks at 90◦, when the
+axis is perpendicular to the path. The 2D path responds at
+every axis shown. Main-paper Tab. 5 tests the sensor cues in
+flight, and Sec. D examines how landmark height variation
+relates to tilt error in real flights.
+B. Implementation Details
+For the main localization runs, we use the same geometric
+thresholds across all three datasets.
+Tracking and keyframes.
+We track patches in grayscale
+at half the original width and height.
+The tracking im-
+ages are 1224 × 1024 pixels for UAVScenes, 960 × 540 for
+MovingDrone, and 1024 × 768 for MultiFly. We create a
+keyframe after 20 frames or as early as three frames when
+fewer than 200 tracked landmarks have DOP matches. We
+use the Features from Accelerated Segment Test (FAST)
+corner detector [29] to select at most one corner per
+50 × 50-pixel cell without an existing landmark observa-
+tion, adding up to 150 free landmarks per keyframe.
+Map crops.
+Using the estimated keyframe pose, we
+project image rays onto a horizontal plane at the estimated
+scene height. We enclose the footprint in a heading-aligned
+rectangle, scale its dimensions by 1.3, and add 10 m of
+padding per side.
+To handle viewpoint and appearance
+differences between UAV images and orthophotos [6], we
+match the keyframe image to the crop with FlexGlue [22] at
+640 × 640 pixels.
+Pose fitting.
+We fit a pose to identify geometrically con-
+sistent map matches. An accepted fit also supplies the pose
+constraint in main-paper Eq. (7).
+Random sample con-
+sensus (RANSAC) [11] uses an eight-point orthographic-
+perspective solver to estimate horizontal position and all
+three rotation angles (5 DoF). We use 500 iterations. A
+match is an inlier if its UAV feature lies less than four pixels
+from the epipolar line predicted by the map point, measured
+at the original image resolution. Adding a map-based pose
+constraint requires at least 150 inliers.
+We predict tilt by propagating the last SLAM orienta-
+tion with bias-corrected gyroscope readings. When avail-
+able, this prediction guides pose refinement through a soft
+tilt prior (σ = 0.1◦). If the fit fails or its tilt differs from
+the prediction by more than 3◦, we retry with the predicted
+tilt fixed.
+The three-point solver of Larsson et al. [18,
+Suppl. Sec. 7.2] then estimates XY and yaw (3 DoF). With a
+DSM, we use the same pose fit. The DSM heights initialize
+map landmarks and constrain them in BA.
+Recovery.
+When fewer than 30 landmarks are tracked, we
+search a wider crop around the predicted pose to regain map
+constraints. The padding grows from 40 m to at most 150 m
+as time since the last tracked frame increases. A fit needs
+at least 60 inliers. Its horizontal position must be within the
+padding distance of the prediction. Its height above ground
+must agree with recent estimates. We add an accepted fit as
+a keyframe with map constraints.
+Adaptive pose weights.
+We use the triangulated inlier
+heights to weight the fitted pose in main-paper Eq. (7). The
+camera height above their median is H. We measure land-
+mark height spread with r, defined as 1.4826 times the me-
+dian absolute deviation of the inlier heights plus 0.1 cm.
+13
+
+
+XY (m): 1.28 / 35.88 / 0.91 / 0.60
+ATE (m): 2.41 / 61.18 / 1.96 / 1.10
+20 m
+200 m
+XY (m): 0.68 / 6.31 / 0.92 / 0.40
+ATE (m): 1.70 / 12.86 / 1.96 / 1.00
+10 m
+100 m
+XY (m): 3.17 / 16.67 / 1.04 / 0.31
+ATE (m): 4.54 / 32.33 / 1.54 / 0.40
+2 m
+50 m
+XY (m): — / 11.32 / 1.17 / 0.46
+ATE (m): — / 30.47 / 1.45 / 1.13
+2 m
+100 m
+XY (m): 58.74 / 33.45 / 1.02 / 0.38
+ATE (m): 142.99 / 41.04 / 1.94 / 0.92
+2 m
+50 m
+XY (m): 0.87 / 7.60 / 1.16 / 0.35
+ATE (m): 1.81 / 10.75 / 2.16 / 0.65
+5 m
+50 m
+(a) AMvalley02 (UAVScenes)
+(b) HKisland02 (UAVScenes)
+(c) kiefholzstrasse (MovingDrone)
+(d) industrial9 (MovingDrone)
+(e) scene_2_50m (MultiFly)
+(f) scene_4_50m (MultiFly)
+COLMAP
+VGGT-SLAM 2.0
+OrthoSLAM w/o DSM
+OrthoSLAM w/ DSM
+Ground truth
+Figure S2. Georeferenced localization comparison. We show two flights per dataset, using causal poses for OrthoSLAM.
+This offset keeps r positive even when all inlier heights
+are equal. By Eq. (S5), a small tilt moves landmarks rel-
+ative to one another by about r|δθ|. A matching error of
+size σmatch can hide tilt on the scale of σmatch/r. Equa-
+tion (S4) turns that tilt into the horizontal shift scale D.
+We set σmatch = 1 m.
+D = σmatchH/r,
+σxy = max(0.1D, 0.1 m),
+σR = max
+
+0.1D
+max(H, 1 m), 0.05◦
+
+.
+(S8)
+Similar landmark heights, as on flat terrain, give a small
+r and a larger D. The larger scales reduce the map-pose
+weight once they exceed their lower bounds. We use σR
+in radians. Without altitude input, σxy also downweights
+stored heights on flatter terrain. A large horizontal correc-
+tion requires a similar correction from a second keyframe.
+Inertial simulation and weights.
+The default first-
+keyframe prior standard deviations are the same on all three
+datasets.
+We use 0.1 cm for height, 10 m/s for velocity,
+0.01 rad/s for gyroscope bias, and 0.2 m/s2 for accelerom-
+eter bias. These priors weight the initial state, and iner-
+tial updates use recorded IMU readings on UAVScenes and
+MultiFly and simulated readings on MovingDrone.
+We simulate 200 Hz IMU readings for MovingDrone [7]
+by differentiating spline translation and interpolated ref-
+erence rotations.
+We add white noise and random-walk
+bias as in OpenVINS [13], using its EuRoC noise densi-
+ties and bias-walk coefficients [3, 28].
+For a time step
+∆t, the standard deviation of the reading noise is the
+noise density divided by
+√
+∆t.
+The standard deviation
+of each bias increment is the walk coefficient times
+√
+∆t.
+UAVScenes [20, 37] white-noise weights use the largest
+per-axis first-difference estimate from a five-second inter-
+val before the sequence, with assumed bias walks. Mul-
+tiFly [14] uses the same EuRoC weights for its recorded
+IMU. For the first pose fit on MovingDrone, we apply the
+tilt bias from main-paper Sec. 5.1 about the same horizontal
+axis on all flights.
+Relative-altitude inputs.
+UAVScenes uses recorded DJI-
+fused altitude.
+For MovingDrone (30 Hz) and MultiFly
+(10 Hz), we add Gaussian noise and random-walk drift to
+reference heights [10]. Section 5.1 of the main paper gives
+14
+
+
+Table S1. Per-flight causal localization. For each flight and metric, blue marks the better result across runs with and without a DSM.
+Without a DSM, every flight has XY of at most 2.31 m and R@5 of at least 79.0 %.
+Without a DSM
+With a DSM
+Flight
+XY ATE R@5 AUC10
+XY ATE R@5 AUC10
+UAVScenes
+AMtown01
+1.23 2.03 99.9
+80.8 0.71 1.11 99.9
+90.0
+AMtown02
+1.25 1.80 99.5
+83.0 0.72 1.09 99.5
+90.1
+AMtown03
+1.12 1.78 99.5
+83.4 0.73 1.06 99.6
+90.3
+AMvalley01
+0.79 1.09 99.9
+90.3 0.58 0.98 99.6
+91.2
+AMvalley02
+0.91 1.96 97.5
+87.7 0.60 1.10 99.5
+90.4
+AMvalley03
+0.95 1.65 98.8
+86.6 0.61 1.24 99.0
+89.7
+HKairport01
+0.73 3.81 96.4
+71.3 0.48 1.37 99.2
+88.8
+HKairport02
+0.78 1.98 94.8
+87.0 0.50 1.01 99.4
+90.6
+HKairport03
+0.69 2.59 94.8
+83.9 0.58 1.09 99.0
+90.1
+HKairport_GNSS01 2.03 3.03 96.0
+71.3 0.43 1.33 99.7
+87.1
+HKairport_GNSS02 2.03 3.00 96.5
+72.1 0.42 1.37 99.6
+86.8
+HKairport_GNSS03 2.07 3.73 88.0
+68.4 0.50 1.40 98.3
+87.0
+HKisland01
+0.60 1.82 98.9
+85.4 0.35 1.01 99.7
+90.7
+HKisland02
+0.92 1.96 97.9
+84.6 0.40 1.00 99.3
+91.0
+HKisland03
+1.08 2.20 97.1
+81.9 0.43 1.33 98.6
+88.7
+HKisland_GNSS01 0.78 2.31 99.0
+79.0 0.38 1.41 99.6
+86.6
+HKisland_GNSS02 0.83 1.92 99.4
+83.2 0.46 1.40 99.5
+86.6
+HKisland_GNSS03 0.75 2.42 96.7
+79.2 0.54 1.65 98.6
+85.4
+Mean
+1.08 2.28 97.3
+81.1 0.52 1.22 99.3
+88.9
+Without a DSM
+With a DSM
+Flight
+XY ATE R@5 AUC10
+XY ATE R@5 AUC10
+MovingDrone
+Lohmuehlenbruecke
+2.22 5.97
+79.0
+65.0 0.83 1.76
+97.0
+87.7
+berliner_dom4
+0.72 1.84
+96.6
+87.2 0.64 1.05
+99.7
+90.5
+elsenstr
+0.55 1.33 100.0
+88.0 0.40 0.48 100.0
+95.6
+estrel
+0.95 1.65 100.0
+84.5 0.37 0.80 100.0
+94.1
+industrial9
+1.17 1.45 100.0
+86.1 0.46 1.13 100.0
+89.6
+kiefholzstrasse
+1.04 1.54 100.0
+86.4 0.31 0.40 100.0
+96.2
+mitte21
+1.27 1.74 100.0
+84.0 0.35 0.55
+99.9
+95.4
+schloss_charlottenburg10 2.31 2.57 100.0
+74.7 0.32 0.46 100.0
+96.2
+suburban9
+2.04 2.27 100.0
+78.1 0.30 0.86 100.0
+94.0
+wienerstr
+0.81 1.03 100.0
+90.6 0.36 0.71
+99.9
+95.2
+Mean
+1.31 2.14
+97.6
+82.5 0.44 0.82
+99.7
+93.4
+MultiFly
+scene_1_30m
+1.18 5.70
+89.4
+74.6 1.24 7.99
+77.0
+68.1
+scene_1_50m
+0.76 1.32 100.0
+88.0 0.54 0.88 100.0
+92.1
+scene_2_30m
+0.86 3.18
+92.1
+73.9 0.61 2.13
+94.9
+85.2
+scene_2_50m
+1.02 1.94 100.0
+81.1 0.38 0.92
+99.5
+93.8
+scene_3_30m
+1.25 7.36
+97.2
+73.4 1.13 9.16
+96.5
+78.5
+scene_3_50m
+1.23 2.27
+99.9
+77.9 0.43 2.41
+93.8
+86.1
+scene_4_30m
+0.80 2.29 100.0
+77.8 0.74 2.17
+99.5
+83.5
+scene_4_50m
+1.16 2.16 100.0
+79.1 0.35 0.65 100.0
+95.0
+Mean
+1.03 3.28
+97.3
+78.2 0.68 3.29
+95.1
+85.3
+OrthoSLAM sparse
+OrthoSLAM + MVS
+(a) AMvalley01 (UAVScenes)
+(b) kiefholzstrasse (MovingDrone)
+(c) scene_2_50m (MultiFly)
+Figure S3. Paired 3D reconstructions. MVS uses the images and
+estimated poses to produce denser point clouds, revealing roofs
+and walls in (b). Each row uses the same viewpoint and height
+color scale, with the vertical scale enlarged.
+the noise scales. We subtract the first reading to obtain rel-
+ative altitude and reuse each stream across comparisons.
+For UAVScenes, we use the same altitude residual scale
+of 0.3 m across all flights.
+Initialization settings.
+For the retrieval-based starts in
+main-paper Tab. 7, we follow AnyLoc [15]. We pool DI-
+NOv2 ViT-L/14 block 18 value features (448-pixel input)
+into a vector of locally aggregated descriptors (VLAD) us-
+ing 32 map-trained clusters, then whiten it to 512 dimen-
+sions. We index square DOP tiles with 50 % overlap at three
+to six ground scales per dataset and rotate the query in 30◦
+steps. RoMa v2 Turbo [9] and a homography fit verify up
+to five candidates (3-pixel threshold, at least 100 inliers and
+a 10 % minimum inlier ratio).
+For a retrieval-based first-frame start, RoMa v2 Fast [9]
+rematches the selected crop. We require at least 20 inliers
+under the same four-pixel epipolar test. Prior-assisted and
+delayed starts use FlexGlue [22]. Delayed starts require
+two keyframe alignments within 5 m horizontally and 5◦in
+heading. The combined rule prefers a delayed start if at least
+0.2 s of IMU data are available in the second before the first
+image. For a first-frame start, this rule requires at least 150
+inliers and an inlier ratio of at least 50 %.
+C. Additional Results
+We extend the localization results in main-paper Sec. 5.2
+with baseline settings, trajectory comparisons, and per-
+flight scores. We also show sparse and dense reconstruc-
+tions.
+Baseline configurations
+The starting-pose prior narrows the DOP search region for
+COLMAP, VGGT-SLAM 2.0, VidMap, and ORB-SLAM3.
+15
+
+
+(a) HKairport02 (UAVScenes)
+XY 0.78 m    ATE 1.98 m    eh 1.47 m
+(b) elsenstr (MovingDrone)
+XY 0.55 m    ATE 1.33 m    eh 1.37 m
+(c) scene_1_50m (MultiFly)
+XY 0.76 m    ATE 1.32 m    eh 0.99 m
+(d) estrel (MovingDrone)
+XY 0.95 m    ATE 1.65 m    eh 1.17 m
+(e) scene_3_50m (MultiFly)
+XY 1.23 m    ATE 2.27 m    eh 2.48 m
+(f) mitte21 (MovingDrone)
+XY 1.27 m    ATE 1.74 m    eh 1.05 m
+OrthoSLAM w/o DSM (causal poses)
+Ground truth
+Figure S4. 3D reconstructions at six additional sites. Trajectories and pose errors are from Tab. S1. Sparse landmarks from the
+reconstruction evaluation are shown at metric scale, with their height error eh. Point colors come from the orthophoto.
+COLMAP [30]. We use 1 Hz images with fixed pinhole
+intrinsics. On UAVScenes and MovingDrone, we align the
+completed reconstruction by matching overhead renders of
+its MVS point cloud to the DOP with RoMa v2 Turbo [9].
+The fit estimates scale, full rotation, and XY translation.
+On MultiFly, FlexGlue [22] matches ten registered images
+to the DOP. We use the associated sparse points to fit scale,
+yaw, and XY translation. We use the INS tilt at the first
+registered frame only for the alignment. A match counts
+as an inlier if the aligned COLMAP point lies within 5 m
+horizontally of its matched DOP location in the first fit, or
+within 1.5 m during refinement. Each fit requires at least 30
+inliers.
+COLMAP + Larsson [18].
+The COLMAP alignment
+guides DOP cropping. The solver pairs COLMAP camera
+rays with their matched DOP coordinates to estimate scale,
+rotation, and horizontal translation.
+COLMAP + GCP. DSM heights turn the COLMAP map
+matches into 3D point pairs.
+We fit scale, rotation, and
+translation using at least 30 point pairs within 1.5 m of each
+other in 3D after alignment.
+Kume et al. [17]. We start with a COLMAP reconstruc-
+tion and use simulated noisy camera positions to place it
+approximately in the map frame. Gravity warps the camera
+16
+
+
+images toward the DOP viewpoint on all three datasets. For
+SIFT [23], we crop the map around the noisy camera po-
+sitions. For FlexGlue [22], the crop covers the COLMAP
+landmarks visible in each image. BA refines the poses and
+landmarks using image observations and DOP matches.
+VGGT-SLAM 2.0 [24]. We use 1 Hz images and a 16-
+frame submap step. AGL sets the initial scale. RoMa v2
+Turbo [9] matches an overhead render to the DOP. The
+matches link 3D points to map XY to estimate scale, ro-
+tation, and horizontal translation. We refine the alignment
+using matches from smaller map crops. A reference camera
+height sets the vertical offset.
+VidMap [26]. We match video keyframes to the DOP, link-
+ing reconstructed 3D points to map XY. The final fit esti-
+mates scale, yaw, and XY translation, fixing tilt to the ref-
+erence value at the first keyframe.
+ORB-SLAM3 [4]. Video and IMU provide metric odome-
+try. We match the first tracked frame to the DOP to estimate
+a map pose. This pose sets the rotation and translation for
+the entire trajectory, preserving its metric scale.
+Mao et al. [25]. VINS-Mono [27] estimates a local tra-
+jectory from video and IMU with loop closure disabled.
+Heading sets initial yaw and rotates images for SIFT [23]
+matching across the DOP. We use flight-controller yaw on
+UAVScenes, INS heading on MultiFly, and simulated head-
+ing on MovingDrone (5◦constant-bias and 1◦reading stan-
+dard deviations). The map matches give a horizontal shift
+for the VIO points. PnP estimates a camera position from
+the shifted points and their image observations. The pose
+graph uses standard deviations of 1 m for these positions,
+0.5 m for relative VIO translation, and 1◦for relative VIO
+rotation.
+OrthoTrack [7]. OrthoTrack uses Base for coarse match-
+ing and Precise for fine matching.
+It starts with global
+search by default. It adds DSM heights to DOP matches at
+keyframes and tracks the same points between keyframes.
+PnP estimates camera poses from the resulting 3D points
+and their image observations.
+DROID-SLAM [34] and DPVO [35]. Both methods esti-
+mate local trajectories from video. Following the DROID-
+SLAM comparison in OrthoTrack [7], we align each seg-
+ment between consecutive keyframes with map poses from
+RoMa v2 Turbo and a DSM. The first map pose sets the
+segment’s position and orientation. We scale the segment to
+match the distance between the two map poses.
+For baselines that need a height offset for scoring, we
+use one reference camera elevation to set a constant offset
+for the full trajectory.
+Georeferenced localization comparison.
+In Fig. S2,
+DSM-free OrthoSLAM estimates georeferenced poses on-
+line (0.91–1.17 m XY across all six flights).
+COLMAP,
+aligned after reconstruction, has slightly lower errors on
+Table S2. Continuing map constraints. The full system uses both
+map constraints. Its row gives absolute scores. Other rows show
+changes (SR and R@5 in percentage points, XY in meters). Red
+and green mark worse and better results. Darker shades indicate
+larger changes within a column.
+UAVScenes
+MovingDrone
+MultiFly
+Constraints
+SR↑
+XY↓R@5↑
+SR↑
+XY↓R@5↑
+SR↑
+XY↓R@5↑
+Full system
+100.0
+1.08
+97.3 100.0
+1.31
+97.6 100.0
+1.03
+97.3
+Pose only
+-5.6
++0.60
+-17.4 -60.0 +24.53
+-86.9 -12.5
++3.93
+-47.6
+Landmarks only
+0.0
++0.09
+-1.2
+0.0
+-0.27
+-0.6
+0.0
+-0.06
+-1.0
+Map at start only -55.6 +19.06
+-82.4 -80.0 +79.75
+-96.0 -50.0 +26.19
+-93.7
+HKisland02 and scene_4_50m. It drifts on scene_2_50m
+(58 m higher XY). Adding a DSM lowers XY by
+0.31–0.81 m and also lowers ATE on all six flights.
+Effect of a DSM on individual flights.
+Table S1 com-
+pares causal localization with and without DSM heights on
+the same 36 flights. Adding a DSM lowers horizontal error
+on 35 flights (0.06 m higher on MultiFly scene_1_30m).
+Sparse and dense reconstruction.
+Section 5.3 of the
+main paper reports the reconstruction averages.
+We run
+COLMAP MVS [31] with the same images and settings,
+using fixed camera poses from OrthoSLAM or COLMAP.
+Figure S3 shows sparse landmarks alongside MVS surfaces,
+and Fig. S4 shows six more sparse maps with trajectories.
+Figure S5 shows that MVS recovers more continuous
+surfaces and lowers median height error in three of four
+examples (by 0.20–0.30 m). The MultiFly example gains
+coverage, with a 0.54 m increase in median height error.
+D. Further Ablations
+We test map constraints, DSM errors, and attitude errors,
+then relate tilt error to landmark height variation.
+Continuing map constraints.
+Table S2 tests which map
+constraints are needed after a common initialization. All
+variants use FlexGlue and share the same sensors and
+flights. Landmarks only keeps the landmark XY constraints
+Eo in main-paper Eq. (3) and still fits keyframe poses to
+verify matches. It omits the map-based pose term Epose in
+main-paper Eq. (7). All flights still succeed, and the largest
+drop in R@5 is 1.2 percentage points on UAVScenes.
+Map at start only uses orthophoto matches to estimate
+the initial pose and landmarks. It adds no new map matches
+during the flight and fails on at least half the flights in
+each dataset. Pose only uses later map matches to constrain
+keyframe poses through Epose and drops the landmark XY
+term.
+This improves recall over using the map only at
+startup. R@5 still drops by 17.4–86.9 points from the full
+system. Continuing landmark constraints retain most of the
+benefit of map matching.
+17
+
+
+DOP
+(a) AMvalley01 (UAVScenes)
+eh = 0.54 m
+OrthoSLAM sparse
+eh = 0.32 m
+OrthoSLAM + MVS
+Reference DSM
+MVS height error
+1228
+1230
+1232
+1234
+1236
+1238
+1240
+1242
+1244
+Height (m)
+0
+2.5
+≥5
+Error (m)
+(b) HKisland01 (UAVScenes)
+eh = 1.15 m
+eh = 0.95 m
+0
+5
+10
+15
+20
+25
+30
+Height (m)
+0
+2.5
+≥5
+Error (m)
+(c) kiefholzstrasse (MovingDrone)
+eh = 0.87 m
+eh = 0.57 m
+−4
+−2
+0
+2
+4
+6
+8
+10
+Height (m)
+0
+2.5
+≥5
+Error (m)
+(d) scene_2_50m (MultiFly)
+eh = 1.52 m
+eh = 2.06 m
+532
+534
+536
+538
+540
+Height (m)
+0
+2.5
+≥5
+Error (m)
+Figure S5. Sparse and dense geometry. Each row shows an 80 m square from one flight. Height errors eh are measured within each
+square. The final column compares MVS heights with the reference DSM.
+DSM
+sensitivity.
+Table
+S3
+tests
+OrthoSLAM
+on
+AMtown03
+and
+AMvalley03
+from
+UAVScenes
+and
+schloss_charlottenburg10 and suburban9 from Moving-
+Drone.
+For each perturbation, OrthoSLAM uses the
+modified DSM at initialization and at every later map
+update. We keep the orthophoto and evaluation reference
+fixed.
+For the patch tests, we divide the map into 50 m
+squares and raise or lower the DSM by 15 m in about one
+quarter of them.
+A clean DSM reduces XY from 1.61 m without a DSM
+18
+
+
+Table S3. OrthoSLAM with DSM errors. Each perturbation ap-
+plies throughout the flight. The clean DSM row gives absolute
+values. Other rows show changes in XY (meters) and R@5 (per-
+centage points). SR counts successes out of four. Shading follows
+Tab. S2.
+Condition
+SR XY (m) R@5
+With a clean DSM
+4/4
+0.49
+99.7
+5 m lateral shift
+4/4
++0.16
+-2.2
+Correlated noise (nominal σ = 3 m) 3/4
++1.07 -30.6
+Raised patches (+15 m)
+4/4
++0.19
+-6.1
+Lowered patches (−15 m)
+3/4
++0.14 -24.4
+Table S4. OrthoSLAM with attitude errors. Changes use the
+DSM-free reference. Units and shading follow Tab. S3.
+Condition
+SR XY (m) R@5
+Without a DSM 4/4
+1.61
+99.6
+Initial gravity cue
+−3◦
+4/4
+-0.01
+-0.2
+−1◦
+4/4
++0.15
+-0.4
++1◦
+4/4
++0.17
+-0.1
++3◦
+4/4
++0.10
++0.1
+IMU readings rotated after startup
+−3◦
+4/4
++0.28
+-8.5
+−1◦
+4/4
++0.04
+-0.5
++1◦
+4/4
+-0.01
+-0.5
++3◦
+4/4
++0.73 -10.3
+to 0.49 m. A 5 m lateral shift has a modest effect (0.16 m
+higher XY). Raising patches reduces R@5 by 6.1 points.
+Lowering them reduces it by 24.4 points, mainly because of
+large position errors on one flight. R@5 includes all four
+flights. The patch offsets increase mean XY by at most
+0.19 m among successful flights.
+Correlated noise gives
+nearby locations similar height errors and has the largest
+effect (1.07 m higher XY and 30.6 points lower R@5). In
+these tests, errors in local heights matter more than shifting
+the entire DSM.
+Attitude sensitivity.
+Table S4 tests the same four flights
+without a DSM. One test rotates the startup gravity cue. The
+other simulates a fixed IMU-to-camera misalignment by ap-
+plying the same rotation about the camera’s x axis to each
+gyroscope and accelerometer vector after startup. Both tests
+share the same starting map pose and landmarks.
+Rotating the gravity cue at startup lowers R@5 by at
+most 0.4 points. A persistent 3◦IMU misalignment has a
+larger effect (8.5–10.3 points lower R@5), even though all
+four flights still succeed.
+Orientation error and landmark height variation.
+In
+Fig. S1(a), the same tilt causes more disagreement with the
+orthophoto when landmarks vary in height, making tilt eas-
+ier to detect. To see whether this pattern also appears in real
+flights, Fig. S6 plots each flight’s median tilt and yaw errors
+against the median height spread of landmarks matched to
+the orthophoto (matched relief). The UAVScenes flights on
+0
+2
+4
+6
+8
+10
+12
+14
+Matched relief (m)
+0.0
+0.5
+1.0
+1.5
+Median orientation error (°)
+UAVScenes
+MovingDrone
+MultiFly
+Tilt
+Yaw
+Figure S6. Orientation error and landmark height variation.
+Each marker represents one full flight using causal poses.
+the right of the plot have the most landmark height variation
+and low tilt errors, consistent with the simulation.
+E. Orthophoto Date
+Image-to-orthophoto matches anchor the trajectory, and
+tracking carries these constraints across frames.
+Match-
+ing depends on overlap, viewpoint, map resolution, and
+changes in the scene [6].
+Figure S7 compares the 2026, 2022, and 2016 DOPs on
+two flights from main-paper Tab. 6.1 The runs share initial-
+ization and vary the DOP for later map queries. Both flights
+retain full recall with the newer maps. With the 2016 DOP,
+buildings are missing and inlier counts drop to near zero.
+Only the 50 m flight succeeds, possibly because its wider
+view retains more unchanged features. Figure S8 shows
+how scene changes affect matching in a single frame. The
+construction site in the 2016 DOP shares few features with
+the parking lot in the UAV image. The 2016 inliers cluster
+near the road.
+F. Runtime
+The full-flight speed comparison uses an NVIDIA A40 with
+four CPU cores.
+Method comparison.
+In Fig. S9, OrthoSLAM with a
+DSM achieves recall on par with OrthoTrack and runs faster
+(10.6 vs. 9.7 frames/s).
+Asynchronous processing.
+Synchronous tracking waits
+for
+map
+matching
+and
+window
+updates
+(Tab.
+S6).
+Asynchronous mode runs both in the background while
+tracking takes frames from a ten-frame queue. It drops new
+1Bayerische
+Vermessungsverwaltung,
+CC
+BY
+4.0:
+https:
+//geodatenonline.bayern.de/geodatenonline/seit
+en/wms_dop_hist.
+19
+
+
+Camera views
+XY: 1.16 m
+R@5: 100.0%
+2026
+50 m
+0
+100
+200
+300
+400
+Time (s)
+0
+2.5k
+5k
+Inliers
+XY: 1.33 m
+R@5: 100.0%
+2022
+50 m
+0
+100
+200
+300
+400
+Time (s)
+XY: 4.12 m
+R@5: 61.1%
+2016
+50 m
+0
+100
+200
+300
+400
+Time (s)
+Camera views
+XY: 0.80 m
+R@5: 100.0%
+2026
+50 m
+0
+200
+400
+600
+Time (s)
+0
+2.5k
+5k
+Inliers
+XY: 0.84 m
+R@5: 100.0%
+2022
+50 m
+0
+200
+400
+600
+Time (s)
+XY: div.
+R@5: 5.2%
+2016
+50 m
+0
+200
+400
+600
+Time (s)
+(a) scene_4_50m (MultiFly)
+(b) scene_4_30m (MultiFly)
+0
+2.5
+≥5
+XY error (m)
+Ground truth
+Figure S7. Effect of orthophoto date on localization. The 2016 DOP shows an open field where the UAV views and newer DOPs show
+buildings. Scores cover full flights.
+2026 DOP
+Inliers / matches: 1,714 / 5,000
+2016 DOP
+Inliers / matches: 50 / 158
+RANSAC inlier
+RANSAC outlier
+Figure S8. Image-to-orthophoto matches across map dates. Both panels show UAV frame 50 of scene_2_30m (left) and the same map
+area at each date (right). The 2016 DOP shows pale construction ground at the site of the gray parking lot and a greener field across the
+road. Each panel draws up to 40 matches. The counts cover all tested matches, using the four-pixel epipolar test in Sec. B.
+20
+
+
+Table S5. Synchronous and asynchronous throughput. Means
+after initialization on an NVIDIA A40, using the same DSM-free
+flights in both modes. The UAVScenes subset includes all 12 flight
+pairs completed by the timing cutoff. Async input is the rate at
+which loaded frames reach the queue, including frames dropped
+when it fills. Throughput includes finishing queued frames and
+pending updates. Sync drops no frames. Blue marks faster output.
+Input (frames/s) Throughput (poses/s)
+Async
+Dataset (flights)
+Camera Async Sync
+Async Drop (%)
+UAVScenes (12)
+10
+8.3
+5.7
+8.0
+2.7
+MovingDrone (10)
+30
+30.0
+13.3
+27.3
+5.8
+MultiFly (8)
+10
+6.6
+3.8
+6.5
+0.2
+Table S6. Component times (ms). Mean per-operation times
+across DSM-free flights in main-paper Tab. 3.
+Dataset
+Match
+Track
+Window
+UAVScenes
+269.1
+14.9
+247.8
+MovingDrone
+287.0
+4.6
+124.2
+MultiFly
+250.5
+8.2
+81.3
+Table S7. Resource sensitivity. Median end-to-end FPS on an
+NVIDIA A40 over three runs of MovingDrone estrel per setting.
+MPS gives the requested GPU compute limit. Blue shades rank
+methods by row.
+Cores / MPS OrthoTrack
+OrthoSLAM
+(w/o DSM)
+OrthoSLAM
+(w/ DSM)
+4 / 100%
+9.0
+11.3
+11.7
+4 / 25%
+5.8
+10.1
+10.6
+4 / 10%
+4.7
+6.5
+6.3
+2 / 100%
+7.8
+6.1
+6.0
+8
+10
+12
+14
+16
+Processing rate (frames/s)
+92
+94
+96
+98
+100
+R@5 (%)
+OrthoSLAM
+w/ DSM (0.44)
+OrthoTrack (0.32)
+DROID-SLAM (0.68)
+DPVO (0.83)
+Figure S9. Processing speed and pose recall on MovingDrone.
+R@5 and XY (m, in parentheses) are from main-paper Tab. 3
+(causal OrthoSLAM). Timing covers all 10 flights, including ini-
+tialization. DROID-SLAM and DPVO times include odometry,
+map matching and pose fitting at preselected keyframes, and seg-
+ment alignment.
+frames when the queue fills. On MovingDrone, through-
+put rises from 13.3 to 27.3 poses/s, close to the 30 frames/s
+input rate, with 5.8 % of input frames dropped (Tab. S5).
+Reduced compute.
+To approximate a smaller onboard
+compute budget, we reduce CPU cores or cap GPU compute
+on the A40 via NVIDIA Multi-Process Service (MPS). On
+the MovingDrone flight in Tab. S7, both synchronous Or-
+thoSLAM variants achieve a median of at least 6.0 frames/s
+under all tested limits.
+0
+20
+40
+60
+XY error (m)
+Final interval without map tracks
+0
+100
+200
+300
+400
+500
+600
+700
+800
+Time from start (s)
+0
+100
+200
+Map tracks
+700.9 s
+729.4 s
+772.3 s
+Figure S10. Loss of map tracks during landing. For Multi-
+Fly scene_3_30m, the thumbnails show the first, middle, and last
+frames of the shaded interval.
+G. Drift During Landing
+Figure S10 shows how the trajectory drifts when map tracks
+are lost during landing.
+The IMU, relative-altitude input, and remaining local
+feature tracks still support pose estimates. XY error reaches
+about 73 m near landing, with a median of 1.25 m across the
+flight. Full-flight localization scores include difficult inter-
+vals such as the landing shown here.
+21

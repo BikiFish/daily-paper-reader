@@ -1,0 +1,1290 @@
+From Symbols to Scenes: Navigation Policy Transfer Across
+Extreme Visual Gaps
+Lingyu Zhang
+Boyuan Chen
+Duke University
+https://generalroboticslab.com/ExtremeTransfer
+Figure 1. Learn in abstract worlds, act in realistic worlds. We propose a framework to transfer visual policies trained in low-fidelity
+abstract environments to photorealistic environments without additional policy training. The policies learn semantic navigation behavior
+from simple geometry and symbolic observations without high-fidelity rendering. We introduce a visual representation alignment method
+to align observations across extreme visual gaps, allowing policies trained on symbolic maps to act on realistic first-person observations.
+Abstract
+Training visual navigation policies typically requires real-
+istic 3D environments that are costly to construct and simu-
+late. Yet much of the behavior needed for navigation can
+be learned from simpler representations of spatial struc-
+ture and object semantics.
+We investigate whether poli-
+cies trained entirely in abstract environments can transfer
+to photorealistic scenes. Our approach trains navigation
+policies in procedurally generated 2D environments repre-
+sented by simple geometry and symbolic objects. To bridge
+the visual gap, we constructed abstract correspondence of
+realistic observations, forming pairs to align frozen vision
+foundation model features through regularized canonical
+correlation analysis. The resulting shared representation
+enables direct policy transfer by switching domain-specific
+linear projections, without additional policy optimization in
+the target environment. Our approach achieves zero-shot
+success rates of 90.4% on HM3Dv1 PointNav, 52.6% on
+HM3Dv1 ObjectNav, and 58.0% on HM3Dv2 ObjectNav.
+The abstract simulator also achieves 44% higher stepping
+throughput while using 6.8% of the CPU memory required
+by Habitat. These results demonstrate that navigation poli-
+cies can learn transferable behavior from highly simplified
+environments when their visual representations are aligned
+across extreme visual gaps.
+1. Introduction
+Training visual navigation policies often relies on realistic
+3D environments that approximate the visual appearance of
+deployment scenes [1]. However, constructing these envi-
+ronments requires substantial effort in data collection, asset
+creation, and graphics engineering [6, 8, 9, 17, 19, 28, 30,
+1
+arXiv:2612.04066v1  [cs.LG]  2 Dec 2026
+
+
+31, 38]. Collecting and annotating realistic scene datasets
+can demand hundreds to thousands of human hours [24, 37],
+while high-fidelity rendering adds computational overhead
+to large-scale policy training [4, 28]. These costs motivate
+learning transferable policies with less visual realism.
+Existing
+approaches
+improve
+visual
+generalization
+through domain randomization [3, 27] and data augmen-
+tation [16, 39], varying appearance through textures, col-
+ors, and lighting.
+These methods typically still require
+high-fidelity 3D scenes with recognizable object shapes that
+share structural similarity with the target domain. We study
+a more extreme setting where visual realism is reduced to a
+minimum in exchange for fast, procedurally generated ex-
+perience (Fig. 2). Our insight is that many navigation be-
+haviors depend on spatial structure and object relationships
+that can be represented with simple geometry and symbols.
+Inspired by how humans navigate unfamiliar environments
+using simple hand-drawn maps, we explore whether em-
+bodied agents can learn transferable policies from similarly
+abstract representations. We therefore train policies in pro-
+cedurally generated 2D environments with symbolic objects
+and traversability maps, eliminating the need for realistic
+rendering during policy learning (Fig. 3).
+Transferring these policies to realistic environments
+presents a substantial visual gap. Although corresponding
+observations differ dramatically in pixel space, they may
+share task-relevant information in the feature space of pre-
+trained vision foundation models (VFMs). Models such as
+CLIP, SigLIP, and DINO learn generalizable visual repre-
+sentations from large-scale datasets [23, 32, 33]. We hy-
+pothesize that their features can reduce extreme visual dif-
+ferences to a simpler representation alignment problem, en-
+abling policies to operate across domains without retrain-
+ing.
+Building on this hypothesis, we introduce a framework
+for zero-shot navigation policy transfer from abstract to
+photorealistic environments.
+We first construct limited
+paired observations by rendering symbolic counterparts of
+states recorded in the target environment. Using a frozen
+VFM, we apply regularized Canonical Correlation Analy-
+sis (CCA) [10] to learn domain-specific linear projections
+into a shared feature space. This alignment is computed in
+closed form without gradient-based optimization. We then
+train a reinforcement learning policy entirely in the low-
+fidelity environment using the aligned source features. At
+deployment, the policy operates directly on photorealistic
+observations by switching to the target-domain projection,
+without additional policy training or parameter updates.
+We evaluate our approach on PointNav and ObjectNav in
+Habitat [24, 28, 37]. Navigation policies trained entirely on
+2D symbolic observations achieve zero-shot success rates
+of 90.4% on HM3Dv1 PointNav, 52.6% on HM3Dv1 Ob-
+jectNav, and 58.0% on HM3Dv2 ObjectNav. Our analyses
+Figure 2. Common policy generalization methods still preserve
+high visual similarity to the target domain. We study transfer from
+highly abstract symbolic observations to photorealistic environ-
+ments.
+show that alignment increases cross-fidelity action agree-
+ment from 43.3% to 83.5%, and that source semantic con-
+text, procedural generation diversity, and spatial visual fea-
+tures all contribute to transfer. Our low-fidelity simulator
+also achieves 44% higher stepping throughput while using
+only 6.8% of Habitat’s CPU memory. Our results demon-
+strate that navigation policies can learn transferable behav-
+ior in highly abstract environments, reducing their depen-
+dence on photorealistic training.
+2. Related Work
+2.1. Visual Policy Transfer
+Domain randomization [3, 27] and visual augmentation
+[16, 39] improve policy generalization by increasing ap-
+pearance diversity during training. Natural language has
+also been explored as an intermediate representation for
+sim-to-real transfer [40]. These approaches generally pre-
+serve recognizable visual structure across domains under
+similar fidelity. We consider a larger fidelity gap, transfer-
+ring policies learned from symbolic 2D maps to photoreal-
+istic observations. Closely related, GridToPix [13] transfers
+knowledge from abstract gridworlds to visual environments
+through policy distillation. Our approach directly transfers
+the source policy through representation alignment, without
+target-domain policy training.
+2.2. Representation Alignment
+Vision foundation models (VFMs) provide transferable fea-
+tures for recognition and dense prediction [21, 23, 32, 33].
+Research on linear representations [7, 22, 34] and strong
+linear-probing results [21, 32] suggest that semantic infor-
+mation can be recovered from pretrained features through
+linear projections. Related work has explored shared rep-
+resentations across neural networks [11, 18] and modalities
+[20]. In robot learning, Policy Stitching combines reusable
+policy modules [14], while Perception Stitching aligns
+visual representations to reuse controllers across camera
+views [15]. Representation alignment has also enabled re-
+combination of reinforcement learning encoders and policy
+heads [25, 26]. We extend this direction to extreme visual
+fidelity gaps, aligning frozen VFM features from symbolic
+2
+
+
+Figure 3. Corresponding observations across extreme fidelity gaps. Source observations use symbolic maps for navigation. Target
+observations use first-person RGB in scanned indoor scenes.
+and photorealistic observations to transfer navigation poli-
+cies.
+2.3. Multiview Learning
+Canonical Correlation Analysis (CCA) [10] identifies max-
+imally correlated linear projections of paired observations.
+Regularized CCA improves estimation with limited sam-
+ples [35], whereas Deep CCA learns nonlinear mappings
+through gradient-based optimization [2]. We instead use
+pretrained VFMs to extract nonlinear visual features and
+regularized CCA to align them across fidelity domains. This
+turns extreme cross-fidelity alignment into a gradient-free
+estimation problem with a closed-form solution, enabling
+direct policy transfer without additional policy optimiza-
+tion.
+3. Problem Setting
+Constructing a low-fidelity source environment. In em-
+bodied navigation, many tasks can be implemented inde-
+pendently of visual realism. For example, an apartment’s
+traversability can be reduced to a 2D floor plan. Such ab-
+stractions enable efficient procedural generation and simu-
+lation. Given the scene layout, object annotations, and agent
+pose, we can also render a low-fidelity symbolic counter-
+part of any target observation, yielding source-target pairs
+(Fig. 3).
+Transfer setting.
+We consider a low-fidelity source
+environment Es and a high-fidelity target environment Et.
+Each environment d ∈{s, t} has a state space Sd, action
+space A, transition dynamics Td, and observation function
+Ωd : Sd →Od. The environments share task goals and ac-
+tion definitions. The source approximates the target’s task-
+relevant states and transitions through simple geometric and
+interaction rules, while their observation functions may dif-
+fer drastically.
+Our goal is to learn a policy entirely in Es that transfers
+to Et without target-domain policy training. We assume ac-
+cess to paired observations Dpair = {(os
+i, ot
+i)}N
+i=1 where os
+i
+and ot
+i represent the same target scene state in symbolic and
+photorealistic forms, respectively. These pairs are used ex-
+clusively for representation alignment. The policy is trained
+through interaction in Es and deployed in Et without further
+parameter updates.
+4. Representation Alignment for Transfer
+Transferring policies across extreme visual gaps requires
+consistent representations of task-relevant information. A
+policy trained directly on source environment observations
+may learn visual features that fail to carry over to a com-
+pletely different visual domain. We address this by aligning
+frozen vision foundation model (VFM) features across do-
+mains before policy training. Our framework consists of
+three stages: collecting paired observations, aligning their
+representation, and training a policy entirely in the low-
+fidelity environment (Fig. 4).
+4.1. Constructing Corresponding Observations
+We construct paired observations by recording states in the
+target environment and rendering their low-fidelity counter-
+parts. To sample task-relevant states, we first train a pre-
+liminary policy in the source environment and roll it out in
+the target environment. These rollouts provide more task-
+directed exploration than random actions, without target-
+domain policy training.
+For each visited state, we record the RGB observa-
+tion, agent pose, and scene annotations in Habitat.
+Us-
+ing the scene layout and object annotations, we render a
+corresponding symbolic observation consisting of a local,
+field-of-view-masked traversability map with object icons
+(Fig. 3). The resulting pairs capture the same underlying
+scene state across drastically different visual representa-
+tions.
+4.2. Shared Representation Alignment
+We hypothesize that representation alignment across ex-
+treme fidelity gaps becomes much simpler in the VFM la-
+tent space. This is motivated by the observation that se-
+mantic concepts can often be recovered from VFM features
+3
+
+
+Figure 4. Representation alignment for zero-shot policy transfer. (A) Paired low- and high-fidelity observations are encoded with a
+frozen VFM and aligned through Canonical Correlation Analysis (CCA). (B) A navigation policy π is trained entirely in the low-fidelity
+environment using aligned source features. (C) The trained policy transfers to photorealistic environments by switching to target-domain
+projection, without additional policy training.
+by linear probing [21, 23, 32, 33]. Concretely, we expect
+that task-relevant states are largely linearly decodable from
+frozen VFM features of both low- and high-fidelity obser-
+vations. If this holds, a linear multiview method such as
+CCA [10] is sufficient to align the two domains. Since CCA
+reduces to a matrix decomposition with a closed-form so-
+lution, the alignment requires no gradient updates and can
+remain fixed during policy optimization.
+Let F(o) denote the frozen VFM features of observa-
+tion o. We first mean-center the features and reduce their
+dimensionality using PCA to make covariance estimation
+tractable. We then apply regularized CCA (rCCA) [35] to
+identify linear projections that maximize cross-domain cor-
+relation over the paired observations (Fig. 4A). For each
+canonical component k, the CCA objective is
+max
+f (k)
+s
+,f (k)
+t
+CorrN
+i=1
+
+f (k)
+s
+(F(os
+i)), f (k)
+t
+(F(ot
+i))
+
+,
+(1)
+where f (k)
+s
+and f (k)
+t
+are domain-specific linear projec-
+tions, subject to the standard CCA constraints. Intuitively,
+maximizing this dataset-level correlation encourages cor-
+responding low- and high-fidelity samples to have similar
+projections. Ridge regularization stabilizes covariance esti-
+mation with limited data.
+The top K canonical components define the aligned rep-
+resentation:
+zd(o) = Pd(F(o)) =
+
+
+f (1)
+d (F(o))
+...
+f (K)
+d
+(F(o))
+
+,
+d ∈{s, t}.
+(2)
+Here, Pd incorporates feature centering, PCA, and rCCA
+into a single domain-specific projection.
+The alignment
+is computed in closed form without gradient-based opti-
+mization. We select the ridge regularization strength and
+the number of canonical components using held-out cross-
+domain retrieval accuracy, measured by cosine similarity
+between aligned observations.
+4.3. Source Policy Learning and Target Deployment
+After alignment, we train a reinforcement learning policy
+πθ entirely in the source environment. Source observations
+are encoded using the frozen VFM and source projector
+(Fig. 4B):
+zs = Ps(F(os)).
+(3)
+The policy learns navigation behavior from zs and task-
+specific goal inputs, with no interaction with the target en-
+vironment during policy optimization.
+At deployment, target observations are encoded by the
+same VFM and the target-domain projector:
+zt = Pt(F(ot)).
+(4)
+The trained policy πθ zero-shot operates on zt (Fig. 4C).
+The VFM and both domain-specific projectors remain
+frozen throughout policy learning and deployment.
+5. Experiments
+5.1. Tasks and Evaluations
+We evaluated zero-shot policy transfer on two well-
+recognized embodied tasks: PointGoal Navigation (Point-
+Nav) and ObjectGoal Navigation (ObjectNav).
+PointNav required the agent to navigate an unseen en-
+vironment toward a goal specified by relative coordi-
+nates. We used 2,500 validation episodes from HM3Dv1
+4
+
+
+Figure 5. Environment overview. Left: Symbolic object icons used in the low-fidelity environment. Middle: Procedurally generated 2D
+source environments. Right: High-fidelity target environments.
+[24]. The policy received first-person RGB images and a
+GPS+PointGoal sensor indicating the goal direction, and se-
+lected from four actions: {MOVEFORWARD, TURNLEFT,
+TURNRIGHT, STOP}. An episode succeeded if the agent
+called STOP within the goal region. Episodes were limited
+to 500 steps.
+ObjectNav required the agent to search for a specified ob-
+ject category in an unseen environment. We evaluated six
+categories: {CHAIR, BED, HOUSEPLANT, TOILET, TELE-
+VISION, SOFA}.
+We used the HM3Dv1 and HM3Dv2
+[37] validation splits, with 2,000 and 1,000 episodes, re-
+spectively. The policy observed first-person RGB images,
+GPS+Compass sensors, and a goal-category embedding.
+Baselines. We first evaluated direct transfer without align-
+ment. E2E jointly trained the visual encoder and policy in
+the source environment. Pretrained used a frozen VFM and
+trained only the policy head. We deployed both policies di-
+rectly on target observations.
+We also evaluated three alternative alignment methods
+that use paired observations. Relative Rep [25] represented
+each observation by its similarities to a set of anchors. The
+policy used source anchors during training and target an-
+chors at deployment. Procrustes and Regression learned
+target→source adapters for deploying source-trained poli-
+cies in the target domain.
+Procrustes fitted an orthogo-
+nal transformation, while Regression fitted a linear map-
+ping. Our method uses rCCA to project both domains into
+a shared space. We train the policy on projected source fea-
+tures and switch to the target projection at deployment.
+Metrics. Following Habitat [24], we reported success rate
+(SR) and success weighted by path length (SPL).
+5.2. Environments and Models
+Source Environment. We procedurally generated 100,000
+house layouts using ProcTHOR [5] heuristics. Generation
+settings are listed in the Appendix Tab. 6. Each house was
+represented as a 2D traversability map with walls and sym-
+bolic object icons from Iconify [12] (Fig. 5).
+The agent observed a local top-down map masked to
+match Habitat’s camera field of view. We used the same
+goal sensors and action space as Habitat. Start and goal po-
+sitions were sampled randomly with a minimum separation
+of 1.0 m. Following Habitat, the training reward combined
+progress toward the goal, a step penalty, and a terminal suc-
+cess bonus. This abstraction preserved geometric naviga-
+tion and object-search structure without requiring photore-
+alistic rendering.
+Alignment and model architecture. Paired data was col-
+lected by recording observations and states in the training
+split of each dataset. No validation set data was used for
+alignment. We fitted the alignment using 160K paired ob-
+servations, with data scaling analyzed in Sec. 6.2. Quali-
+tative visualizations of trajectories before and after align-
+ment are shown in Fig. 6. We used DINOv3-B [32] as the
+frozen VFM. From its output, spatial tokens were average-
+pooled from a 14 × 14 grid to 7 × 7 and concatenated with
+5
+
+
+Table 1. Zero-shot policy transfer results. All policies were trained in low-fidelity source environments and evaluated in photorealistic
+target environments, without target-domain policy training. SR and SPL (%) were averaged over three evaluation seeds. “Pair” refers to
+the number of observations used for alignment.
+PointNav (HM3Dv1)
+ObjectNav (HM3Dv1)
+ObjectNav (HM3Dv2)
+Method
+Pairs
+SR
+SPL
+SR
+SPL
+SR
+SPL
+E2E
+None
+28.5 ± 0.5
+18.4 ± 0.5
+0.3 ± 0.1
+0.1 ± 0.1
+0.3 ± 0.0
+0.1 ± 0.0
+Pretrained
+None
+5.1 ± 0.1
+3.0 ± 0.1
+0.5 ± 0.0
+0.1 ± 0.0
+0.6 ± 0.2
+0.2 ± 0.1
+Relative Rep [25]*
+5k
+50.2 ± 0.5
+34.9 ± 0.5
+9.3 ± 0.2
+4.0 ± 0.1
+9.2 ± 0.3
+3.3 ± 0.1
+Ours
+5k
+71.9 ± 0.6 53.0 ± 0.2
+41.9 ± 0.3
+19.2 ± 0.2
+49.2 ± 0.8
+19.7 ± 0.5
+Procrustes
+160k
+16.6 ± 0.4
+10.2 ± 0.4
+6.0 ± 0.2
+2.4 ± 0.2
+9.1 ± 0.2
+2.9 ± 0.1
+Regression
+160k
+76.2 ± 0.5
+61.6 ± 0.5
+45.1 ± 0.4
+20.9 ± 0.2
+52.8 ± 1.7
+21.8 ± 0.5
+Ours
+160k
+90.4 ± 0.1 72.4 ± 0.1
+52.6 ± 0.4
+26.7 ± 0.3
+58.0 ± 0.6
+26.8 ± 0.0
+* The dimensionality of relative representations grows with the number of anchors (data pairs). For computational feasibility, we compare it with our
+method using 5k pairs.
+the CLS and register tokens. Study on difference choices
+of feature processing is included in Appendix Sec. 12.2.
+PCA reduced the flattened representation to 1,024 dimen-
+sions per domain, followed by rCCA to 128 dimensions.
+The aligned visual features and task inputs were fed to a
+two-layer LSTM with 512 hidden units, followed by policy
+and value heads.
+Figure 6. Cross-fidelity trajectories alignment. Four paired tra-
+jectories before alignment using PCA on DINO features (top) and
+after alignment using CCA on DINO features (bottom). Dotted
+lines connect corresponding frames.
+Training. We trained the preliminary collection policy and
+the aligned source policy with PPO using Variable Expe-
+rience Rollouts (VER) [36] for 400M environment steps.
+Hyperparameters are listed in Appendix Tab. 7.
+5.3. Results
+Zero-shot policy transfer. Tab. 1 reports transfer perfor-
+mance on photorealistic navigation.
+Both E2E and Pre-
+trained achieved low SR and SPL, particularly on the chal-
+lenging ObjectNav, indicating that neither source domain-
+specific feature nor general pretrained VFM features trans-
+fer to the target environment without alignment. With only
+5K alignment pairs, our method achieved 71.9% SR on
+PointNav, 41.9% on HM3Dv1 and 49.2% on HM3Dv2 Ob-
+jectNav, consistently higher than Relative Rep at the same
+budget. Note that the dimensionality of relative represen-
+tations grows with the number of paired data. For compu-
+tational feasibility, we compare it with our method using
+5K pairs. With 160K pairs, our method reached 90.4% SR
+on PointNav, and 52.6% and 58.0% success on ObjectNav
+HM3Dv1 and v2, improving on the stronger baseline Re-
+gression by 14.2, 7.5 and 5.2 points, respectively. SPL also
+increased by 10.8, 5.8 and 5.1 points. All policies were
+trained entirely in the symbolic source environment. These
+results demonstrated that representation alignment enabled
+policies learned from symbolic observations to operate ef-
+fectively in photorealistic environments, and our method
+that finds shared task space with CCA was the most effec-
+tive.
+Simulation efficiency. We compared the stepping through-
+put and memory usage of our low-fidelity simulator against
+Habitat [28]. Habitat was configured with an RGB camera,
+with depth and semantic sensors disabled. Both simulators
+executed identical sequences of random forward and turn-
+ing actions over 20 episodes, totaling 10,000 steps. Each
+used one CPU core, while Habitat additionally used an
+NVIDIA L40S GPU.
+Figure 7. Simulation efficiency. Stepping throughput and mem-
+ory usage of the low-fidelity simulator compared with Habitat un-
+der matched action sequences.
+6
+
+
+As shown in Fig. 7, our simulator achieved 44% higher
+stepping throughput while using only 6.8% of Habitat’s
+CPU memory. Habitat also consumed 390 MiB of GPU
+memory, whereas our simulator required none. Our sim-
+ulator loaded environments as 2D maps and implemented
+transitions using affine transformations and masking opera-
+tions, avoiding the rendering overhead of 3D simulation.
+6. What Enables Successful Transfer?
+We analyzed four factors affecting transfer: representation
+alignment, paired data, source structure, and visual features.
+Unless otherwise specified, experiments used ObjectNav
+with DINOv3-B, 160K alignment pairs, and ProcTHOR-
+100K-Hard source environment.
+6.1. Representation Alignment Preserves Decisions
+If alignment worked as intended, a policy should make con-
+sistent decisions from low- and high-fidelity observations of
+the same state. To test this, we compared an unaligned and
+an aligned policy, both trained only in the low-fidelity envi-
+ronment with identical architectures consisting of a frozen
+VFM, a linear projection, and a policy head. The aligned
+policy used fixed CCA projections, while the unaligned pol-
+icy learned its projection jointly with the policy head. We
+evaluated each policy on paired observations from both do-
+mains, resetting the recurrent state before each query to iso-
+late the effect of visual inputs without confounding from
+accumulated history.
+Table 2. Cross-fidelity decision consistency. Action agreement
+and KL divergence between policy outputs on paired low- and
+high-fidelity observations.
+Action Agreement (%) ↑
+KL Divergence ↓
+Unaligned
+43.3
+1.997
+Aligned
+83.5
+0.461
+As shown in Tab. 2, alignment increased cross-fidelity
+action agreement from 43.3% to 83.5%, and reduced the av-
+erage KL divergence between the two action distributions
+from 1.997 to 0.461. These results indicated that aligned
+representations enabled more consistent decisions across
+drastically different visual observations. Fig. 8 further il-
+lustrates this behavior. Grad-CAM [29] highlighted cor-
+responding object and scene regions across domains, and
+aligned policy output same actions for the two views.
+6.2. Data-Efficient Alignment
+We investigated how the number of paired observations af-
+fected transfer performance. We uniformly sampled sub-
+sets of different sizes, refitted the CCA projections, and re-
+trained the source policy for each alignment budget. As
+Figure 8. Decisions across fidelity domains. Paired realistic and
+symbolic observations with Grad-CAM [29] visualizations and
+corresponding action distributions. The aligned policy selected
+consistent actions across both domains in all three examples.
+shown in Fig. 9, ObjectNav performance improved with
+more alignment pairs. With only 5,000 pairs, the policy
+achieved 49.2% SR on HM3Dv2 ObjectNav, compared with
+58.0% using 160K pairs (Tab. 1). This showed that sub-
+stantial transfer performance could be achieved with a very
+limited paired data.
+Figure 9. Alignment data scaling. ObjectNav SR and SPL across
+different number of paired observations.
+CCA projections and
+source policies were independently trained for each budget. Points
+show individual evaluations.
+6.3. What Source Structure Transfers?
+We investigated whether object relationships in source en-
+vironments contributed to transfer beyond geometric navi-
+gation. We compared three settings: Full Context retained
+7
+
+
+all object symbols; No Context removed non-goal objects
+from source training and abstract alignment observations;
+and Random Context replaced non-goal object categories
+with randomly selected categories during source training.
+Table 3. Effect of semantic context. ObjectNav transfer with
+different source object-context representations.
+Context
+SR (%)
+SPL (%)
+No Context
+57.7 ± 1.5
+24.3 ± 0.6
+Random Context
+52.0 ± 1.0
+22.0 ± 0.5
+Full Context
+58.0 ± 0.6
+26.9 ± 0.0
+As shown in Tab. 3, removing contextual objects had lit-
+tle effect on SR (58.0% to 57.7%) but reduced SPL from
+26.9% to 24.3%.
+Randomizing object categories caused
+larger drops to 52.0% SR and 22.0% SPL. These results
+suggested that geometric structure supported much of the
+transferred behavior, while consistent object context con-
+tributed to navigation efficiency and helped avoid mislead-
+ing semantic cues.
+6.4. Effect of Source Environment Diversity
+The simplicity of low-fidelity source environments made it
+easy to expand the training distribution through procedu-
+ral generation. We compared the original ProcTHOR-10K
+[5] source with ProcTHOR-100K-Hard, which combined a
+larger set of layouts with generation settings favoring more
+complex environments.
+The expanded source increased
+SR from 43.2% to 58.0% and SPL from 18.5% to 26.9%
+(Tab. 4). These results highlighted the value of richer pro-
+cedurally generated training environments for cross-fidelity
+transfer.
+Table 4. Source environment distribution. ObjectNav trans-
+fer from the original ProcTHOR-10K layouts and the larger
+ProcTHOR-100K-Hard collection.
+Dataset
+SR (%)
+SPL (%)
+ProcTHOR-10K
+43.2 ± 0.3
+18.5 ± 0.1
+ProcTHOR-100K-Hard
+58.0 ± 0.6
+26.9 ± 0.0
+6.5. Choice of Vision Foundation Model
+We evaluated several pretrained visual encoders with in-
+dependently fitted CCA projections (Tab. 5).
+DINOv3-
+B achieved the highest transfer performance at 58.0% SR
+and 26.9% SPL, closely followed by DINOv3-L. SigLIP2-
+B and DINOv3-S also achieved substantial transfer, with
+49.7% and 47.0% SR, respectively. In contrast, ImageNet-
+pretrained ResNet-101 achieved only 15.0% SR. These dif-
+ferences highlighted the importance of the generality of pre-
+trained visual representations for transfer across extreme fi-
+delity gaps.
+Table 5. Choice of vision encoder. ObjectNav transfer using
+frozen encoders with independently fitted CCA projections.
+Encoder
+SR (%)
+SPL (%)
+ResNet-101 (ImageNet)
+15.0 ± 0.3
+4.1 ± 0.2
+SigLIP2-B
+49.7 ± 1.0
+20.6 ± 0.5
+DINOv3-S
+47.0 ± 1.0
+20.4 ± 0.5
+DINOv3-B
+58.0 ± 0.6
+26.9 ± 0.0
+DINOv3-L
+56.2 ± 0.9
+25.2 ± 0.5
+Alignment quality and transfer. We further examined the
+relationship between representation alignment and policy
+performance. We measured alignment quality using held-
+out top-5 cross-domain retrieval accuracy in the CCA space.
+As shown in Fig. 10, encoders with higher retrieval accu-
+racy generally achieved better ObjectNav success, suggest-
+ing that cross-fidelity feature correspondence was associ-
+ated with successful policy transfer.
+Figure 10.
+Alignment quality and policy transfer.
+Held-out
+top-5 cross-domain retrieval accuracy versus ObjectNav success
+across visual encoders.
+7. Conclusions
+We present a framework for zero-shot navigation policy
+transfer from abstract 2D environments to photorealistic
+scenes. By aligning frozen vision foundation model fea-
+tures through CCA, policies trained entirely on symbolic
+observations transferred to realistic environments without
+additional policy training. Our results demonstrated that
+transferable navigation behavior can be learned with sub-
+stantially less visual realism, while benefiting from efficient
+procedural generation and simulation. These findings sug-
+gest that learning navigation behavior and adapting visual
+representations can be decoupled, reducing the dependence
+of embodied policy learning on high-fidelity environments.
+Future work will explore transfer across different dynamics
+and representation alignment without paired observations.
+8
+
+
+8. Acknowledgement
+This work is supported by DARPA TIAMAT pro-
+gram
+under
+award
+HR00112490419,
+ARO
+under
+award
+W911NF2410405,
+ARL
+STRONG
+program
+under awards W911NF2320182, W911NF2220113, and
+W911NF242021, and the DUSON-Pratt Pilot Program at
+Duke University.
+References
+[1] Raghad Alghonaim and Edward Johns. Benchmarking do-
+main randomisation for visual sim-to-real transfer. In 2021
+IEEE international conference on robotics and automation
+(ICRA), pages 12802–12808. IEEE, 2021.
+[2] Galen Andrew, Raman Arora, Jeff Bilmes, and Karen
+Livescu. Deep canonical correlation analysis. In Interna-
+tional conference on machine learning, pages 1247–1255.
+PMLR, 2013.
+[3] OpenAI: Marcin Andrychowicz, Bowen Baker, Maciek
+Chociej, Rafal Jozefowicz, Bob McGrew, Jakub Pachocki,
+Arthur Petron, Matthias Plappert, Glenn Powell, Alex Ray,
+et al. Learning dexterous in-hand manipulation. The Inter-
+national Journal of Robotics Research, 39(1):3–20, 2020.
+[4] Vincent-Pierre Berges, Andrew Szot, Devendra Singh Chap-
+lot, Aaron Gokaslan, Roozbeh Mottaghi, Dhruv Batra, and
+Eric Undersander. Galactic: Scaling end-to-end reinforce-
+ment learning for rearrangement at 100k steps-per-second.
+In 2023 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 13767–13777. IEEE, 2023.
+[5] Matt Deitke, Eli VanderBilt, Alvaro Herrasti, Luca Weihs,
+Kiana Ehsani, Jordi Salvador, Winson Han, Eric Kolve,
+Aniruddha Kembhavi, and Roozbeh Mottaghi.
+Procthor:
+Large-scale embodied ai using procedural generation. Ad-
+vances in neural information processing systems, 35:5982–
+5994, 2022.
+[6] Alexey Dosovitskiy, German Ros, Felipe Codevilla, Anto-
+nio Lopez, and Vladlen Koltun. Carla: An open urban driv-
+ing simulator. In Conference on robot learning, pages 1–16.
+PMLR, 2017.
+[7] Thomas Fel,
+Binxu Wang,
+Michael Lepori,
+Matthew
+Kowal, Andrew Lee, Randall Balestriero, Sonia Joseph,
+Ekdeep Singh Lubana, Talia Konkle, Demba Ba, et al.
+Into the rabbit hull: From task-relevant concepts in dino to
+minkowski geometry. In International Conference on Learn-
+ing Representations, pages 154538–154584, 2026.
+[8] Emilian Galazka, Teo T Niemirepo, and Jarno Vanne.
+Cithrus2: Open-source photorealistic 3d framework for driv-
+ing and traffic simulation in real time. In 2021 IEEE Interna-
+tional Intelligent Transportation Systems Conference (ITSC),
+pages 3284–3291. IEEE, 2021.
+[9] Ran Gong, Jiangyong Huang, Yizhou Zhao, Haoran Geng,
+Xiaofeng Gao, Qingyang Wu, Wensi Ai, Ziheng Zhou,
+Demetri Terzopoulos, Song-Chun Zhu, et al.
+Arnold: A
+benchmark for language-grounded task learning with con-
+tinuous states in realistic 3d scenes. In Proceedings of the
+IEEE/CVF International Conference on Computer Vision,
+pages 20483–20495, 2023.
+[10] Harold Hotelling. Relations between two sets of variates. In
+Breakthroughs in statistics: methodology and distribution,
+pages 162–190. Springer, 1992.
+[11] Minyoung Huh, Brian Cheung, Tongzhou Wang, and Phillip
+Isola. The platonic representation hypothesis. arXiv preprint
+arXiv:2405.07987, 2024.
+[12] Iconify. Iconify: Universal icon framework. https://
+iconify.design/, 2026. Accessed: 2026-11-14.
+[13] Unnat Jain, Iou-Jen Liu, Svetlana Lazebnik, Aniruddha
+Kembhavi, Luca Weihs, and Alexander G Schwing. Grid-
+topix: Training embodied agents with minimal supervision.
+In Proceedings of the IEEE/CVF International Conference
+on Computer Vision, pages 15141–15151, 2021.
+[14] Pingcheng Jian, Easop Lee, Zachary Bell, Michael M Za-
+vlanos, and Boyuan Chen. Policy stitching: Learning trans-
+ferable robot policies. In 7th Annual Conference on Robot
+Learning.
+[15] Pingcheng Jian, Easop Lee, Zachary Bell, Michael M Za-
+vlanos, and Boyuan Chen. Perception stitching: Zero-shot
+perception encoder transfer for visuomotor robot policies.
+arXiv preprint arXiv:2406.19971, 2024.
+[16] Michael Laskin, Aravind Srinivas, and Pieter Abbeel. Curl:
+Contrastive unsupervised representations for reinforcement
+learning. In International conference on machine learning,
+pages 5639–5650. PMLR, 2020.
+[17] Chengshu Li, Ruohan Zhang, Josiah Wong, Cem Gokmen,
+Sanjana Srivastava, Roberto Mart´ın-Mart´ın, Chen Wang,
+Gabrael Levine, Michael Lingelbach, Jiankai Sun, et al.
+Behavior-1k: A benchmark for embodied ai with 1,000 ev-
+eryday activities and realistic simulation. In Conference on
+Robot Learning, pages 80–93. PMLR, 2023.
+[18] Luca Moschella, Valentino Maiorca, Marco Fumero, An-
+tonio Norelli, Francesco Locatello, and Emanuele Rodol`a.
+Relative representations enable zero-shot latent space com-
+munication. arXiv preprint arXiv:2209.15430, 2022.
+[19] Matthias M¨uller, Vincent Casser, Jean Lahoud, Neil Smith,
+and Bernard Ghanem. Sim4cv: A photo-realistic simulator
+for computer vision applications. International Journal of
+Computer Vision, 126(9):902–919, 2018.
+[20] Antonio Norelli, Marco Fumero, Valentino Maiorca, Luca
+Moschella, Emanuele Rodola, and Francesco Locatello.
+Asif: Coupled data turns unimodal models to multimodal
+without training. Advances in Neural Information Process-
+ing Systems, 36:15303–15319, 2023.
+[21] Maxime Oquab, Timoth´ee Darcet, Th´eo Moutakanni, Huy V
+Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez,
+Daniel HAZIZA, Francisco Massa, Alaaeldin El-Nouby,
+et al. Dinov2: Learning robust visual features without su-
+pervision. Transactions on Machine Learning Research.
+[22] Kiho Park, Yo Joong Choe, and Victor Veitch. The linear rep-
+resentation hypothesis and the geometry of large language
+models. arXiv preprint arXiv:2311.03658, 2023.
+[23] Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya
+Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry,
+Amanda Askell, Pamela Mishkin, Jack Clark, et al. Learning
+transferable visual models from natural language supervi-
+sion. In International conference on machine learning, pages
+8748–8763. PmLR, 2021.
+9
+
+
+[24] Santhosh Kumar Ramakrishnan, Aaron Gokaslan, Erik Wi-
+jmans, Oleksandr Maksymets, Alexander Clegg, John M
+Turner, Eric Undersander, Wojciech Galuba, Andrew West-
+bury, Angel X Chang, et al. Habitat-matterport 3d dataset
+(hm3d): 1000 large-scale 3d environments for embodied ai.
+In Thirty-fifth Conference on Neural Information Processing
+Systems Datasets and Benchmarks Track (Round 2).
+[25] Antonio Pio Ricciardi, Valentino Maiorca, Luca Moschella,
+and Emanuele Rodol`a. Zero-shot stitching in reinforcement
+learning using relative representations. In Sixteenth Euro-
+pean Workshop on Reinforcement Learning.
+[26] Antonio Pio Ricciardi, Valentino Maiorca, Luca Moschella,
+Riccardo Marin, and Emanuele Rodol`a. Mapping represen-
+tations in reinforcement learning via semantic alignment for
+zero-shot stitching. arXiv preprint arXiv:2503.01881, 2025.
+[27] Fereshteh Sadeghi and Sergey Levine. Cad2rl: Real single-
+image flight without a single real image.
+arXiv preprint
+arXiv:1611.04201, 2016.
+[28] Manolis Savva, Abhishek Kadian, Oleksandr Maksymets,
+Yili Zhao, Erik Wijmans, Bhavana Jain, Julian Straub, Jia
+Liu, Vladlen Koltun, Jitendra Malik, et al.
+Habitat: A
+platform for embodied ai research.
+In Proceedings of
+the IEEE/CVF international conference on computer vision,
+pages 9339–9347, 2019.
+[29] Ramprasaath R Selvaraju, Michael Cogswell, Abhishek Das,
+Ramakrishna Vedantam, Devi Parikh, and Dhruv Batra.
+Grad-cam:
+Visual explanations from deep networks via
+gradient-based localization. In Proceedings of the IEEE in-
+ternational conference on computer vision, pages 618–626,
+2017.
+[30] Shital Shah, Debadeepta Dey, Chris Lovett, and Ashish
+Kapoor. Airsim: High-fidelity visual and physical simula-
+tion for autonomous vehicles. In Field and service robotics:
+Results of the 11th international conference, pages 621–635.
+Springer, 2017.
+[31] Bokui Shen, Fei Xia, Chengshu Li, Roberto Mart´ın-Mart´ın,
+Linxi Fan, Guanzhi Wang, Claudia P´erez-D’Arpino, Shya-
+mal Buch, Sanjana Srivastava, Lyne Tchapmi, et al. igibson
+1.0: A simulation environment for interactive tasks in large
+realistic scenes. In 2021 IEEE/RSJ International Conference
+on Intelligent Robots and Systems (IROS), pages 7520–7527.
+IEEE, 2021.
+[32] Oriane Sim´eoni, Huy V Vo, Maximilian Seitzer, Federico
+Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov,
+Marc Szafraniec, Seungeun Yi, Micha¨el Ramamonjisoa,
+et al. Dinov3. arXiv preprint arXiv:2508.10104, 2025.
+[33] Michael Tschannen, Alexey Gritsenko, Xiao Wang, Muham-
+mad
+Ferjad
+Naeem,
+Ibrahim
+Alabdulmohsin,
+Nikhil
+Parthasarathy, Talfan Evans, Lucas Beyer, Ye Xia, Basil
+Mustafa, et al. Siglip 2: Multilingual vision-language en-
+coders with improved semantic understanding, localization,
+and dense features. arXiv preprint arXiv:2502.14786, 2025.
+[34] Arnas Uselis, Andrea Dittadi, and Seong Joon Oh. Com-
+positional generalization requires linear, orthogonal repre-
+sentations in vision embedding models.
+arXiv preprint
+arXiv:2602.24264, 2026.
+[35] Hrishikesh D Vinod. Canonical ridge and econometrics of
+joint production.
+Journal of econometrics, 4(2):147–166,
+1976.
+[36] Erik Wijmans, Irfan Essa, and Dhruv Batra. Ver: Scaling on-
+policy rl leads to the emergence of navigation in embodied
+rearrangement. Advances in neural information processing
+systems, 35:7727–7740, 2022.
+[37] Karmesh Yadav, Ram Ramrakhya, Santhosh Kumar Ramakr-
+ishnan, Theo Gervet, John Turner, Aaron Gokaslan, Noah
+Maestre, Angel Xuan Chang, Dhruv Batra, Manolis Savva,
+et al. Habitat-matterport 3d semantics dataset. In Proceed-
+ings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, pages 4927–4936, 2023.
+[38] Ze Yang, Yun Chen, Jingkang Wang, Sivabalan Mani-
+vasagam, Wei-Chiu Ma, Anqi Joyce Yang, and Raquel Ur-
+tasun. Unisim: A neural closed-loop sensor simulator. In
+2023 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 1389–1399. IEEE, 2023.
+[39] Denis Yarats, Ilya Kostrikov, and Rob Fergus. Image aug-
+mentation is all you need: Regularizing deep reinforcement
+learning from pixels. In International conference on learning
+representations.
+[40] Albert Yu, Adeline Foote, Ray Mooney, and Roberto Mart´ın-
+Mart´ın. Natural language can help bridge the sim2real gap.
+In RSS 2024 Workshop: Data Generation for Robotics.
+10
+
+
+From Symbols to Scenes: Navigation Policy Transfer Across
+Extreme Visual Gaps
+Appendix
+9. Source Environment Details
+9.1. Generating ProcTHOR-100K-Hard
+The abstract source environments were procedurally gener-
+ated house layouts using ProcTHOR’s heuristics [5]. Each
+generated layout specifies room polygons, walls, doors and
+object poses. We project these onto a 2D floor plan at the
+beginning of an episode.
+Tab. 6 lists the generation settings. To increase clutter
+and layout diversity, we reduced the average room size, in-
+creased the number of rooms per house, randomly moved
+objects from corners to rooms centers, and perturbed the
+orientation of selected furniture.
+We generated 100,000
+houses for training.
+ProcTHOR
+10K (official) 100K-Hard
+# Training houses
+10,000
+100,000
+Interior boundary scale (m)
+[1.6, 2.2]
+[1.3, 1.5]
+Room count
+1–8, 10
+4–8, 10
+Corners redirected to interior
+0%
+20%
+Chair, armchair yaw perturbation
+none added
+±20◦
+Sofa, dining table yaw perturbation
+none added
+±10◦
+Decorative copies per type per surface
+3
+1
+Table 6. ProcTHOR generation settings.
+9.2. Observations
+Each house is represented with a single RGB image of the
+2D floor plan. We first rasterize room polygons and walls on
+a 500 × 500 pixel canvas. Doors are represented as open-
+ings on room boundaries. Objects taller than 0.30 m are
+projected as obstacles.
+For PointNav, only traversability geometry is rendered,
+while ObjectNav renders object symbols (Fig. 5) based on
+their sampled poses. Fig. 11 shows example houses.
+To construct each observation, we crop a 5 m × 5 m
+region directly ahead of the agent, aligned with its head-
+ing. We compute the visibility mask by casting rays against
+walls and restricting the field of view (FOV) to match Habi-
+tat. ObjectNav uses a horizontal FOV of 63.5◦, matching
+the center crop of Habitat’s 79◦, 640 × 480 camera. Point-
+Nav uses 90◦. We resize each observation to 256 × 256
+pixels.
+9.3. Episode sampling
+PointNav samples a reachable coordinate as goal.
+Ob-
+jectNav samples uniformly among the six goal categories
+Figure 11. Example 100K-Hard houses.
+present in a house. Following Habitat’s viewpoint-based
+goal region definition, we define the success region as nav-
+igable points within a certain distance of and has a line of
+sight to the target object. We set this distance to 0.60 m
+to be conservative. Both PointNav and ObjectNav requires
+initialization points to be at least 1.0 m from the goal, with
+uniform initial heading.
+Following Habitat, both tasks use forward, left, right,
+and STOP, with 0.25 m forward motion and a 500-step bud-
+get. PointNav uses 10◦turns, a 0.10 m robot radius, and
+allows sliding on collision. ObjectNav uses 30◦turns, a
+0.18 m robot radius, and disables sliding.
+10. Representation Alignment Details
+10.1. Paired Data Collection
+We collect observations in the target environment (Habitat)
+using the unaligned policy trained in the source environ-
+ment. To prevent the agent from getting stuck, we reset
+the episode after five accumulated collision steps. We ren-
+der the abstract counterpart of each target observation using
+the recorded agent and object poses and Habitat’s top-down
+navigability map.
+1
+
+
+HM3D includes over a thousand annotated object cate-
+gories. When a category name does not exactly match a
+ProcTHOR category for which we have a symbol, we ask a
+language model to select the closest match or leave the cat-
+egory unmapped (e.g. “refrigerator” maps to “fridge”). We
+omit structural and unlabeled HM3D categories and hold
+out pairs from two distinct scenes for validation.
+10.2. Cross-Fidelity Observation Retrieval
+Within the held-out pairs, we use the Top-5 retrieval ac-
+curacy of high-low fidelity pairs as indicator of alignment
+quality of a pair of projectors. We swept number of CCA
+components C
+∈{32, 64, 128, 256} and regularization
+strength r ∈{0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5}. We select
+a fixed C = 128 as a controlled shared representation di-
+mension as it performs most robustly across configurations.
+Example retrievals are shown in Fig. 12. Parameter sweep
+results are shown in Fig. 13.
+Figure 12.
+Examples of High-Low fidelity Observation Re-
+trieval in Aligned Space.
+10.3. Alignment Baselines
+Our method and all alignment baselines use DINOv3-B to
+encode observations, then apply PCA separately in each do-
+main to reduce the features to 1,024 dimensions. Below,
+features refers to these PCA features.
+Relative Representations. Each pair of high- and low-
+fidelity features form one “anchor” per domain. We rep-
+resent an observation by its cosine similarities to all an-
+chors in its own domain, so 5,000 pairs yield a 5,000-
+dimensional representation. A learned 5000 →128 layer
+projects this representation before it enters the policy head.
+We train the policy in the low-fidelity environment using
+low-fidelity relative representations and deploy it in Habitat
+using high-fidelity relative representations, without updat-
+ing its weights. We evaluate our method with 5,000 pairs
+for this comparison.
+Regression. We use ridge regression to learn a linear
+mapping W from target features Xt to source features Xs
+by minimizing ∥XtW −Xs∥2
+F /n+λ∥W∥2
+F , where n is the
+Figure 13. Top-5 retrieval accuracy across CCA component
+counts and regularization strengths.
+number of pairs. We use held-out pairs to select the regular-
+ization strength λ ∈{0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5}.
+At zero regularization, the objective reduces to ordinary
+least squares. We train the policy head on low-fidelity fea-
+tures. At deployment, we apply W to target features and
+pass the predicted source features to the policy head.
+Procrustes minimizes ∥XtQ−Xs∥2
+F over orthogonal Q,
+with other settings identical to Regression.
+10.4. Source Environment Context Ablation Details
+We discussed how source environment object context con-
+tributed to transfer in Sec. 6. Fig. 14 shows examples of
+rendering versions for PointNav, Full Context ObjectNav,
+No Context and Random Context.
+PointNav
+Full context
+No context
+Random context
+Figure 14. Examples of rendering versions for PointNav, Full
+Context ObjectNav, No Context and Random Context.
+2
+
+
+11. Training and Evaluation Details
+11.1. Policy training details
+A linear layer with ReLU maps the 128-dimensional fea-
+tures to 512 dimensions. We then concatenate it with the
+task-sensor and previous-action embeddings and pass it to
+a two-layer, 512-unit LSTM. The LSTM output feeds a cat-
+egorical action head and a scalar value head. We train the
+policy with PPO and Variable Experience Rollouts (VER).
+Tab. 7 lists the training hyperparameters.
+Table 7. Hyperparameters for VER training.
+Hyperparameter
+Value
+Total timesteps (ObjectNav/PointNav)
+400M/100M
+Learning rate
+2.5 × 10−4
+GPUs
+8
+Environments per GPU
+16
+Rollout steps
+128
+Learning rate annealing
+False
+Discount factor (γ)
+0.99
+GAE lambda (λ)
+0.95
+Number of minibatches
+2
+PPO epochs
+3
+Advantage normalization
+False
+PPO clipping coefficient
+0.2
+Value loss clipping
+True
+Entropy coefficient
+0.01
+Value loss coefficient
+0.5
+Maximum gradient norm
+0.2
+Inference workers per GPU
+2
+11.2. Evaluation details
+We evaluate on 2,500 HM3Dv1 PointNav, 2,000 HM3Dv1
+ObjectNav, and 1,000 HM3Dv2 ObjectNav validation
+episodes per seed. Each evaluation samples actions from the
+fixed policy. As LightNav [1] notes, Habitat-Sim’s default
+vertical navmesh cell size of 0.20 m is incompatible for the
+0.10 m viewpoint success threshold on HM3Dv2 Object-
+Nav. Following their approach, we set the vertical cell size
+to 0.05 m (https://github.com/lightorigins/
+LightNav-0/blob/main/docs/EVAL_HABITAT.
+md#navmesh-alignment-hm3d-objectnav-v2).
+For reporting results, we first average episodes within
+each evaluation seed, then report the mean and population
+standard deviation across seeds 0, 1, and 2.
+12. Additional Results
+12.1. Comparison to Target Environment Training
+We compare the amount of target-domain (Habitat) data re-
+quired of our transfer method and direct training on the
+HM3Dv2 ObjectNav training split.
+Both methods use
+the same RL hyperparameters and observation and action
+spaces.
+To reach 49% validation SR, direct training re-
+quired 25.8M target observations, while our method used
+5,000 target observations for alignment. At 58% SR, the
+corresponding counts were 73M and 160,000. Direct train-
+ing peaked at 60.4% SR within 400M steps, 2.2% above
+our best transfer result. These results suggest that training
+in diverse low-fidelity environments can reach similar per-
+formance of direct target training, while using roughly 400
+to 5,000 times fewer target observations.
+12.2. VFM Feature Processing
+We compared global average pooling, the CLS token, and
+flattened spatial features for DINOv3-B (Tab. 8). Flatten-
+ing process is the described in Sec. 5.2. Flattened features
+achieved the highest SR (58.0%) and SPL (26.9%), outper-
+forming CLS tokens (47.3% SR) and global pooling (38.9%
+SR). These results indicated that preserving spatial informa-
+tion in VFM features was important for cross-fidelity navi-
+gation transfer.
+Table 8. VFM feature processing. ObjectNav transfer with dif-
+ferent DINOv3-B feature processing.
+Representation
+SR (%)
+SPL (%)
+Pool
+38.9 ± 0.5
+14.6 ± 0.0
+CLS
+47.3 ± 1.7
+19.8 ± 0.7
+Flatten
+58.0 ± 0.6
+26.9 ± 0.0
+12.3. Policy Training Curves
+Source learning curves of policy training with and without
+representation alignment are shown in Fig. 15. Training
+in aligned space led to faster convergence. We hypothe-
+size that this is because through alignment, the shared CCA
+space exposes more structured task-relevant variables.
+0
+100
+200
+300
+400
+Steps (millions)
+50
+60
+70
+80
+90
+100
+Source success (%)
+ObjectNav
+0
+25
+50
+75
+100
+Steps (millions)
+PointNav
+Unaligned
+Aligned, 160K
+Figure 15. Policy training curves in the source environment.
+12.4. Number of pairs
+Table 9 gives the results of the data-scaling experiment in
+Sec. 6. For each nonzero budget, we fit the CCA alignment
+3
+
+
+and train a separate policy in the source environment. Top-5
+retrieval accuracy and transfer SR increases with the num-
+ber of pairs. SR is comparable at 80K and 160K pairs, while
+the larger budget improves path efficiency.
+Pairs
+Top-5 (%)
+SR (%)
+SPL (%)
+0
+—
+0.60 ± 0.22
+0.18 ± 0.09
+2K
+41.36
+36.80 ± 0.54
+13.58 ± 0.23
+5K
+52.12
+49.23 ± 0.78
+19.69 ± 0.52
+10K
+57.75
+50.37 ± 1.31
+20.57 ± 0.65
+20K
+62.53
+49.70 ± 0.29
+22.82 ± 0.08
+40K
+63.88
+53.90 ± 0.71
+22.69 ± 0.31
+80K
+65.49
+58.20 ± 0.99
+25.15 ± 0.52
+160K
+65.82
+57.97 ± 0.60
+26.85 ± 0.03
+Table 9. HM3Dv2 ObjectNav at each alignment budget. Zero pairs
+denotes direct transfer of source-trained policy without alignment.
+12.5. Failure Modes
+Fig. 16 shows the failure modes of the 160K ObjectNav pol-
+icy. Averaged across three seeds, the agent saw the goal in
+80.57% of validation episodes, reached a valid viewpoint
+in 70.13%, and succeeded in 57.97%. The agent used up
+the 500 step budget without seeing the target in 9.67% of
+all episodes. In another 6.10%, it saw the target but timed
+out before reaching a valid viewpoint. In 6.93%, it reached
+a valid viewpoint but never called STOP. The agent saw
+the target but stopped outside the valid region in 9.83% of
+episodes, and called STOP without seeing the correct object
+in 9.50%.
+Figure 16. Failure cases breakdown.
+These results suggest three directions for improvement.
+Stronger VFMs may improve target-domain object recogni-
+tion through better alignment. More precise viewpoint an-
+notations in the source environment may improve stopping
+decisions. More diverse and challenging source layouts and
+episodes may improve exploration effectiveness.
+References
+[1] Shaoan Wang, Aocheng Luo, Fei Huang, Jingyi Xu, Xiaoyang
+Wang, Yueyu Wang, Qianli Ma, Fan Yang, Ran Mei, Jia Wei,
+et al. Lightnav-0: Eliciting vlm spatial intelligence for gener-
+alist embodied navigation. arXiv preprint arXiv:2608.30935,
+2026.
+4

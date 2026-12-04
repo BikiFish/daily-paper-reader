@@ -1,0 +1,942 @@
+1
+PalmEV: Edge AI for Confined-Space Navigation on a Palm-Sized
+Drone Using Monocular Embedded Event-Based Vision
+Zhitao Yu∗,1,4, Ebrahim Aleem∗,2, Aiqi Hu2, Varun Iyer3, Shouei Tong2, Xin Zhou5,
+Sriram Kodey6, Sawyer Fuller1,2
+Abstract—Autonomous navigation for insect-scale aerial robots
+requires visual perception and control under extreme size, speed,
+weight, and power (SSWaP) constraints. Motivated by these
+requirements, we present an event-based visual navigation system
+operating fully autonomously on a palm-sized quadrotor drone.
+The system combines a monocular event camera (Prophesee
+GENX320) with a microcontroller board equipped with a neural
+processing unit (OpenMV Cam N6). We trained an encoder-
+decoder network to estimate depth from ternary event masks;
+a simple steering controller aims in the direction of greater
+depth, relying on the quadrotor’s onboard flight controller to
+maintain stable forward flight. Hardware-oriented architecture
+modifications and optimized event preprocessing enable operation
+at approximately 10 Hz fully onboard. In corridor navigation
+tasks with checkerboard-patterned walls, we obtained 100%
+success in turns of both directions ranging from 45◦to 135◦, with
+initial heading offsets of up to 60◦. Architectural comparisons
+characterize the trade-off between depth accuracy and inference
+latency. The complete palm-sized event vision (PalmEV) system
+weighs 56.9 g, more than an order of magnitude less than any
+previous drone equipped with an event camera. The resource-
+constrained visual navigation demonstrated here is a step toward
+even more limited implementations at insect scale.
+I. INTRODUCTION
+A
+S fabrication technology facilitates advances in miniatur-
+izing drones, the question of the right avionics architec-
+ture becomes more pressing. As scale reduces to that of an
+insect, traditional approaches such as emissive rangefinders
+become too resource-intensive. The passive nature of vision
+represents an important, biologically-inspired alternative to
+sensing the outside world (exteroception).
+A challenge with vision is its inherent high data band-
+width and attendant heavy computation costs. Frame-based
+This research was partially supported by the National Science Foundation
+through awards ECCS-2054850 and CNS-2235207
+∗Authors contributed equally.
+1 Zhitao Yu and Sawyer Fuller are with Department of Mechanical Engi-
+neering, University of Washington, Seattle, WA, USA zhitaoyu@uw.edu,
+minster@uw.edu
+2 Ebrahim Aleem, Aiqi Hu, Shouei Tong, and Sawyer Fuller are with
+Paul G. Allen School of Computer Science and Engineering, University
+of Washington, Seattle, WA, USA ealeem@uw.edu, aiqihu@uw.edu,
+shouei@uw.edu
+3 Varun Iyer is with Department of Aeronautics and Astronautics, Univer-
+sity of Washington, Seattle, WA, USA varuni@uw.edu
+4 Zhitao Yu is with Department of Applied Mathematics, University of
+Washington, Seattle, WA, USA
+5 Xin Zhou is with the College of Control Science and Engineering,
+Zhejiang University, Hangzhou, China iszhouxin@zju.edu.cn
+6 Sriram Kodey is with the Department of Mechanical Engineering, Johns
+Hopkins University, Baltimore, MD, USA skodey1@jh.edu
+This work was completed at University of Washington.
+Fig. 1: Our drone system with event camera and processor
+cameras struggle here due to motion blur and limited dy-
+namic range, especially under fast ego-motion and chal-
+lenging lighting, which can destabilize both classical map-
+ping–planning–control pipelines and end-to-end policies that
+consume images directly.
+Event cameras and event vision (EV) offer an attractive
+alternative by reporting brightness changes asynchronously,
+with high temporal resolution and high dynamic range [1].
+However, these sensing advantages do not eliminate the com-
+putational challenges of onboard visual navigation. Extracting
+useful scene information from event streams still requires an
+efficient representation and a processing pipeline compatible
+with the memory, computation, and power constraints of
+embedded hardware.
+In this paper, we address these challenges through confined-
+space navigation, in which a robot must identify nearby
+surfaces and generate steering commands while maintaining
+stable flight [2]–[4]. Rather than reconstructing a globally
+consistent map, our simplified approach estimates local scene
+depth and uses it to select a steering direction.
+Our onboard navigation system combines a monocular
+event camera (GENX320, Prophesee, Paris, France) with a
+microcontroller equipped with a neural processing unit (NPU)
+(OpenMV Cam N6, San Francisco, based on the STM32N6
+microcontroller). We trained an encoder-decoder deep neural
+network to predict depth by training from a stereo depth
+camera (Intel RealSense D435). During deployment, the depth
+camera is not required: the event-based vision system uses
+onboard compute to construct ternary event masks, execute the
+depth network on its NPU, and generate yaw-rate commands
+by comparing predicted depth in the left and right image
+regions (Figure 2). Our network architecture optimizations,
+quantization, and efficient preprocessing enable perception-to-
+command pipeline operation at approximately 10 Hz.
+arXiv:2612.05193v1  [cs.RO]  3 Dec 2026
+
+
+2
+We demonstrated our system on a Crazyflie 2.1 Brushless
+quadrotor equipped with a flowdeck (mass 39 g). Our vision
+system weighs approximately 18 g, for a total system mass
+of 56.9 g. Perception and steering execute onboard, oper-
+ating at a layer above the drone’s onboard state estimator
+and low-level controller, which stabilizes flight. Motivated
+by the constraints of future insect-scale robots, this palm-
+sized platform enables us to evaluate embedded event-based
+navigation and characterize resource requirements that further
+miniaturization must address. As summarized in Table I, our
+45° turn
+~1 m
+135° turn
+Drone platform: inner loop (stabilization)
+Our contribution: outer loop (perception and steering)
+Controller
+Plant
+Estimator
+Sensors
+depth U-Net,
+yaw-rate command
+Event camera
+Visual
+environment
+(hallway)
+Microcontroller + NPU
+state
+estimate
++
+−
+state
+scene
+events
+yaw-rate command (UART)
+Fig. 2: System architecture: event camera and microcontroller
+send yaw commands to drone’s flight controller. (bottom) Test
+corridors. Dotted lines indicate success thresholds.
+integrated platform is more than 10 times lighter than any pre-
+vious drone platform equipped with an event camera. Previous
+work in this area includes neuromorphic vision and control
+on a 1000 g quadrotor [5], FPGA-based event and frame
+processing on the 720 g SwiftEagle [6], and visual attitude
+estimation and control on an approximately 750 g platform [7].
+More recently, Messikommer et al. [8] reported learned flight
+through clutter on an approximately 780 g quadrotor. Other
+works in this area have also addressed event-vision-driven
+obstacle dodging [3] and insect scale bio-inspired optical flow
+navigation approaches [2]. We note that these prior systems
+address different and sometimes more challenging tasks and
+operating conditions.
+Our contributions include:
+1) Introduction of the smallest aerial robot platform to
+include an event camera.
+2) The first learning-based approach to confined-space nav-
+igation on an aerial robot using an event camera. Our
+system relies entirely on onboard computation, which
+allows for autonomous operation in radio- and GPS-
+denied environments.
+3) A visual navigation pipeline geared to severely limited
+compute. Our system uses a microcontroller equipped
+with a 0.6 trillion operations per second (TOPS) neural
+processing unit and 4 MB of RAM. To obtain the
+necessary performance, we optimized event preprocess-
+ing, tailored our network for the platform’s compute
+hardware, and performed quantization-aware training.
+4) We provide experimental evaluation of collision avoid-
+ance in a corridor environment with checkerboard-
+patterned walls across multiple corridor geometries and
+initial heading directions. We additionally provide ar-
+chitectural comparisons and measurements of execution
+time and power consumption.
+5) Open-source release of its software and 3D design file
+of its board mount at (link provided upon acceptance)
+II. METHODOLOGY
+A. Depth estimation from events
+1) Task overview: The event-to-depth module estimates
+a depth map from events captured by the camera. Events,
+which capture brightness changes on a per-pixel basis, are
+grouped into event frames and used as input to a depth
+estimation network. The predicted depth map represents the
+spatial structure of the scene from the viewpoint of the camera,
+including the distances to corridor walls, turns, and other
+visible structures. The depth network is trained by pairing
+event frames against “ground truth” depth measurements from
+a stereo camera pair (Intel RealSense D435) while moving
+through the corridor by hand. We fixed the two cameras at
+a known relative locations so that depth measurements could
+be spatially reprojected into the event camera’s frame. After
+training, the flight system relies only on depth estimates from
+the event camera’s depth network.
+2) Data Representation: Our pipeline first takes in a con-
+tinuous event stream, E = {ek}∞
+k=1, where each individual
+event ek = (tk, xk, yk, pk) consists of a timestamp tk, spatial
+coordinates (xk, yk), and a binary polarity pk ∈{−1, +1}
+indicating a decrease or increase in brightness, respectively.
+In the context of edge NPU inference, there is limited
+support for operating on sparse stream data. Thus, we designed
+an aggregation algorithm to convert the events E into an
+event frame. However, due to data collection limitations and
+inference performance considerations, during inference, we
+use a standard ternary event mask event frame x, whereas
+during training we use an enriched event frame x′.
+For training, the enriched event frame x′ partitions the
+continuous event stream E into discrete temporal windows of
+33 ms, further discussed in Section II-A3. For every pixel
+coordinate (x, y) within a given time window, we aggregate
+events using
+x′
+x,y = α
+X
+k∈K
+pk,
+where K = {k | (xk, yk) = (x, y)}, and α = 1
+5 was a chosen
+hand-tuned scaling factor.
+During inference, our aggregation algorithm is constrained
+by performance limitations of the hardware. We opted to use
+discrete binning of approximate event count rather than win-
+dows of time. This converts the slow time tracking calculations
+into significantly faster integer math and reuses logic employed
+in the event camera driver, adding no additional latency. We
+also use a ternary event mask (TEM) x to encode event frames.
+
+
+3
+TABLE I: Comparison of representative event-camera aerial platforms with reported aircraft masses. Mass denotes the aircraft
+mass rather than the sensor or processor mass alone.
+Platform / Reference
+Mass (g)
+Event Camera
+Onboard Processing
+Demonstrated Task
+Paredes-Vall´es et al. [5]
+1000
+iniVation DAVIS240C
+Neuromorphic vision and
+control
+Ego-motion control and landing
+SwiftEagle [6]
+720
+Prophesee GENX320
+FPGA-based processing
+Event/frame sensing and
+acquisition
+Hagenaars et al. [7]
+≈750
+iniVation DVXplorer Micro
+NVIDIA Jetson Orin NX
+Visual attitude estimation and
+control
+Messikommer et al. [8]
+≈780
+iniVation DVXplorer Micro
+NVIDIA Jetson TX2
+Learned flight through clutter
+Ours
+56.9
+Prophesee GENX320
+OpenMV N6 (NPU)
+Visual corridor navigation
+This produces a coarser event frame compared to the enriched
+frame, but improves quantized performance (Section II-B3). To
+construct the TEM, x, we partition the continuous event stream
+E into discrete temporal bins of approximately fixed number of
+events. For each pixel coordinate (x, y) within a given bin, we
+accumulate the events by retaining only the polarity pk of the
+most recent event that occurred at that location. If no events
+are recorded at a pixel during the binning interval, its value is
+set to zero. This process maps the sparse event stream onto a
+dense spatial tensor x ∈{−1, 0, 1}320×320. We further outline
+our pre-processing procedure and implementation details in
+Section II-B1.
+Using either event frame encoding, our model then predicts
+a metric depth map ˆy = D(x)
+We found that our asymmetric training-inference input
+encoding’s success is attributable to the relational nature of
+convolution filters. Because convolutions learn spatial pat-
+terns by computing localized filters, training on the richer
+representation in x′ provides continuous structural cues and
+smoother spatial gradients. This richer signal allows the model
+to map structural dependencies and learn robust relations that
+generalize back onto the original input space.
+3) Data Collection: Event and depth data was collected
+using the 320 × 320 pixel event camera (GENX320, Proph-
+esee, Paris, France) mounted to a handheld rigid frame that
+also carried the stereo depth camera (Intel RealSense D435),
+used as supervision data. To reduce interruptions caused by
+the limited bandwidth of the USB connection, events were
+recorded onto the RAM of the microcontroller board as short
+binary streams. Simultaneously, depth frames and their cor-
+responding timestamps were recorded on a laptop computer.
+We aligned timestamps to within a roughly 33 ms window
+by manually comparing event frames with depth images to
+find the strongest correspondence. Data were collected in an
+indoor environment in which the walls were patterned by high-
+contrast checkerboard patterns printed on paper by an ink-
+jet poster printer. Each segment was captured by holding the
+camera frame at approximately waist height while walking
+forward at various lateral positions in the corridor, including
+near both walls. Training, validation, and test sets consisted
+of 570, 390, and 217 trajectory segments, respectively.
+Because the two cameras observe the environment from
+different viewpoints, their measurements cannot be paired
+directly. We first reconstructed images from the event stream
+using E2Calib [9], which employs a pretrained event-to-image
+reconstruction network. These reconstructed images enabled
+the detection of the calibration pattern by Kalibr [10]. Kalibr
+then estimated the camera intrinsics and the relative trans-
+formation between the event and depth cameras. Using these
+calibration parameters, each depth map was reprojected onto
+the 320 × 320 event image plane. Pixels without valid depth
+measurements were assigned a value of zero.
+To match the approximately 30 frames per second (FPS)
+rate of the depth camera, the event stream was divided into
+33 ms windows. Events within each window were accumulated
+into an event frame and paired with the temporally closest
+depth frame based on their timestamps. Reprojected depth
+values were clipped to a maximum depth of 30 m and
+then normalized by dividing by 30 m. The processed data
+was stored in HDF5 files as continuous trajectories. Each
+trajectory contains temporally ordered event frames and their
+corresponding aligned depth labels, preserving both temporal
+continuity and event–depth correspondence for model training.
+4) Architecture: Our model is based on a U-Net architec-
+ture characterized by an encoder-decoder network with skip
+connections [11], with several modifications aimed to improve
+its performance. U-Net has previously demonstrated its effec-
+tiveness for event-based obstacle avoidance [4], making it a
+suitable starting point for our study. Figure 3 shows our overall
+depth prediction architecture, taking in a 320 × 320 ternary
+event mask and outputting a 320 × 320 depth-map.
+Fig. 3: Model architecture.
+Our model has 3,336,149 parameters, split across five en-
+coder layers, a two layer bottleneck, five decoder layers, and
+finally a single convolution head layer.
+Each encoder comprises of a double 3 × 3 convolution
+with ReLU followed by a 2 × 2 pooling layer. The inner
+three encoders also have skip connections forwarding the high
+resolution latent just prior to the pooling down-sampler. The
+bottleneck is another double 3×3 convolution with ReLU. We
+discuss variations and performance tradeoffs to the number of
+encoder and bottleneck layers in Section V.
+Each decoder layer begins with a convolution up-sample
+layer, a cheaper alternative to a traditional transposed con-
+volution layer. The latent is then immediately concatenated
+with the prior skip connection with no activations, cropping,
+or interpolation. This spatially rich latent then passes through
+
+
+4
+another double 3 × 3 convolution with ReLU. At the end of
+the model, there is a final 1 × 1 convolution head to extract
+the single-channel depth map from the final latent.
+Our architecture also employs a specialized asymmetric
+encoder-decoder architecture with truncated skip connections.
+We discuss the specifics of our architecture design and opti-
+mization choices in Section II-B2. The deployed model uses
+a convolutional bottleneck. Alternative bottleneck designs,
+including an LSTM-based variant, are evaluated in Section V
+as an ablation study.
+5) Training Procedure: Our dataset consists of over 1000
+real-world trajectories, split into training, validation, and test
+datasets. Since our objective was to estimate depth in checker-
+board environments, the input domain is relatively constrained.
+As a result, model training converged quickly. We found that
+a learning rate of 10−4 using an Adam optimizer without a
+learning rate scheduler provided timely convergence.
+Our loss formulation is computed using square depth error
+normalized by the ground truth depth, with invalid pixels
+excluded from the computation. Specifically, for each valid
+pixel (i, j)
+Li,j = (yi,j −ˆyi,j)2
+yi,j + ϵ
+.
+The final loss is the mean over the set of all valid pixels
+Ω= {(i, j) | y(i,j) > 0}
+This formulation places greater relative emphasis on errors
+at smaller depths, while excluding invalid regions of the
+ground-truth depth map.
+6) Depth Estimation Results: We first pretrained the model
+for five epochs using the standard training procedure. We
+then performed an additional five epochs of fine-tuning with
+quantization aware training (QAT) to prepare the model for
+quantized inference. We further discuss QAT in Section II-B3
+Although the loss excludes invalid pixels, which constitute a
+substantial portion of the ground-truth depth maps, the model
+generalizes beyond the supervised regions and produces valid
+depth estimates across image regions corresponding to the
+checkerboard.
+The model performs exceptionally well on both the training
+and validation datasets collected alongside the depth camera.
+Qualitatively, the performance on the test dataset was also
+sufficient. We used the δ1 < 1.25 metric to measure accuracy,
+and found means of 92%, 89%, and 66% on the training,
+validation, and test datasets, respectively. The mean on the test
+dataset was dragged down by a wide distribution (Figure 4).
+Figure 5 shows the enriched event frame x′. the ground truth y
+and the depth prediction ˆy from test dataset. In the test sam-
+Fig. 4: δ1 < 1.25 Accuracy Distributions. Outliers are omitted
+for clarity.
+ples, it is apparent that the model is correctly replicating the
+Event Frame
+Ground Truth
+Prediction
+Fig. 5: Samples from test dataset. A lighter color in depth
+frames indicates greater distance.
+important features present in the ground truth. Notably, there
+is a clear edge where the walls clip out of view, and there is
+a continuous gradient along the turning hallway. Furthermore,
+the model predicts a reasonable depth even at locations where
+the ground truth provides no supervision, as shown by the
+black pixels in ground truth y image (Figure 5). However,
+inference results without enrichment and after quantization are
+slightly worse (Figure 6).
+Event Frame
+No Enrichment
+Quantized
+Fig. 6: Sample from Deployment.
+It is apparent that without enrichment, the prediction is
+much coarser. Furthermore, invalid areas (such as the ground)
+are now abruptly black rather than a gradual gradient. The
+quantized model running on the NPU carries the same faults,
+with the inclusion of noticeable checkerboard artifacts.
+Nonetheless, the model still captures the relative depth
+with sufficient accuracy, as we later discuss in Section IV-A.
+Furthermore, we empirically found that training on a non-
+enriched dataset led to even poorer results and longer training
+times, implying the granularity loss during deployment is
+inevitable.
+B. Edge AI
+Deploying the full deep learning model directly on the edge
+device—the NPU of the onboard microcontroller (OpenMV
+N6)—is infeasible due to its limited memory capacity and
+computation constraints. In addition, edge NPUs are primarily
+designed to operate on fixed-shape tensors, with limited sup-
+port for processing asynchronous, continuously arriving event
+streams. We therefore developed a low-latency pre-processing
+pipeline to convert the incoming event stream into fixed-size
+event frames suitable for onboard inference.
+
+
+5
+1) Event Stream Pre-Processing: Microcontroller platforms
+typically provide substantially limited software environments
+compared to conventional desktop or embedded Linux sys-
+tems. In particular, many high-level Python and NumPy op-
+erations are unavailable or prohibitively slow in MicroPython
+[12]. To reduce pre-processing latency, we implemented the
+event-to-frame pipeline using MicroPython Viper, which al-
+lows performance-critical code to execute as native machine
+code rather than through the interpreter.
+We construct event frames using an approximate fixed
+event-count interval set to 216 events and begin process-
+ing once approximately 10% of the buffer has been filled,
+corresponding to roughly 6.6 × 103 events per frame. This
+algorithm leverages the built-in C driver for the event camera
+and results in very low latencies. We discard both timestamps
+and event-density information during this process, allowing the
+pipeline to operate entirely using integer arithmetic. Because
+the event rate in our experiment remains relatively consistent,
+our batches corresponds to approximately 100 ms of observa-
+tions under typical operating conditions.
+2) Architecture Optimizations: Edge NPUs such as the
+Neural-ART NPU provide limited support for neural network
+operations. Furthermore, some supported operations cannot
+be efficiently executed on the NPU, and instead fall back to
+software implementations [13]. The NPU also provides only
+1792 KiB of on chip memory for intermediate activations.
+Consequentially, our model architecture had to be substantially
+modified to reduce activation memory and avoid computation-
+ally expensive operations while preserving depth-prediction
+accuracy.
+Our U-Net architecture was therefore modified to satisfy
+these hardware constraints. Since the decoder operates at pro-
+gressively higher spatial resolutions, it requires substantially
+more activation memory than the encoder. We consequentially
+use an asymmetric encoder-decoder structure and reduce the
+number of channels in the final decoder layers.
+We also found that concatenation-based skip connection
+substantially increase activation memory because the latents
+from the encoder and decoder must be stored simultane-
+ously. To reduce this memory requirement, we removed the
+concatenation-based skip connections from the two highest
+resolution decoder stages.
+Finally, the hardware implementation of transposed convo-
+lution layers on the Nerual-ART NPU is less efficient than
+that of standard convolution layers. We therefore replaced
+transposed convolutions with standard convolutions followed
+by pixel shuffle upsampling. Specifically, the convolution
+increases the number of output channels by a factor of four,
+after which the pixel shuffle rearranges these channels to
+produce a two fold increase in spatial resolution. This achieves
+the required upsampling while relying on operations that are
+more efficiently supported by the NPU.
+3) Quantization: To address the limit memory capacity and
+8-bit integer representation expected by our NPU, we employ
+both quantization aware training (QAT) and post training
+quantization (PTQ).
+Our QAT pipeline first pretrains the model using standard
+floating-point training. The resulting model is then fine-tuned
+with int8 per-tensor activations and int8 per-channels weights.
+The QAT model is exported in fp32 format and subsequently
+passes through the PTQ and optimization pipeline.
+We use a calibration dataset representative of the deploy-
+ment environment to perform PTQ using the ONNX Quan-
+tize–Dequantize (QDQ) representation. During this process,
+activation and parameter ranges are used to determine the
+corresponding quantization scale factors and zero points. The
+resulting QDQ model is then compiled using the ST Edge AI
+compiler, which converts the quantized representation into a
+model suitable for native execution on the Nerual-ART NPU.
+The efficacy of the calibration dataset is related to the size
+of the input space. Specifically, larger input spaces have worse
+PTQ since the parameter fitting must solve for a larger range
+of input. To this extent, we reduced the inference input space
+by using TEMs rather than event accumulation. We empir-
+ically found this optimization has negligible consequences
+on accuracy, and in fact improves navigation due to better
+quantization.
+C. Yaw Rate Command Generation
+After obtaining a depth map from the neural network, we
+use a non-learning-based controller to determine the com-
+manded angular velocity. This algorithm runs on the mi-
+crocontroller board after the depth predictor finishes, while
+concurrently sampling events to minimize latency. First, the
+predicted depth map is clipped to nonnegative values according
+to D = ReLU (ˆy). We then divide the 320 × 320 depth map
+into left and right regions, each consisting of the outermost
+100 pixel columns. The aggregate metric depth in each region
+is computed as
+DL =
+320
+X
+i=1
+100
+X
+j=1
+Di,j
+DR =
+320
+X
+i=1
+320
+X
+j=221
+Di,j.
+The commanded yaw rate is then selected according to the
+region with the greater aggregate metric depth using a bang-
+bang controller
+wcmd =
+(
++30
+if DL ≥DR
+−30
+otherwise.
+A positive yaw rate corresponds to turning towards the left
+region. Thus, the controller preferentially turns towards the
+region containing the greatest aggregate distance. Because
+this algorithm relies on only the relative depth between the
+left and right regions, we reduce latency by skipping full
+dequantization of the output depth tensor. Instead, we only
+apply the integer zero point to re-center depths.
+Finally, we apply a first-order linear filter to smooth the
+commanded angular velocity
+wt = βwt−1 + (1 −β)wcmd.
+The experimentally-chosen smoothing factor was β = 0.6.
+Filtering reduces the effect of frame-to-frame variations in the
+predicted depth map and produces a smoother flight path.
+
+
+6
+Fig. 7: Yaw rate through the controller: raw command wcmd,
+filtered setpoint wt, yaw rate as measured by the drone’s
+onboard gyroscope.
+D. Yaw Rate Control
+The yaw rate command wt from Section II-C is sent to the
+drone’s flight control firmware, which we use unmodified. This
+command constitutes an input to change the drone’s heading
+setpoint, which is regulated by a PID controller [14]. We
+measured the rise time (10–90%) for a 45 deg/s step command,
+giving 419, 432, and 439 ms on three different flights, with
+first-peak overshoots of 9.1, 10.4, and 16.8 %, respectively.
+The perception pipeline emits a new yaw rate every 100 ms,
+well inside the 419–439 ms closed-loop rise time, resulting in
+a smoothed yaw rate that tracks a running mean, allowing the
+command to be somewhat coarse (Figure 7).
+III. HARDWARE PLATFORM
+A. Drone Platform
+We used a 39 g palm-sized four-rotor drone with an
+open-source controller firmware (Brushless Crazyflie 2.1 and
+Flowdeck, Bitcraze, Inc., Sweden). Brushless motors provide
+improved efficiency and lift compared to brushed motors.
+We introduce a 3D printed mounting enclosure to hold the
+event camera and microcontroller board (Figure 1), for a total
+additional payload of approximately 18 g. The architecture of
+the system is illustrated in Figure 2.
+B. Integrating the Event Camera and Microcontroller Board
+The event camera (GENX320) and microcontroller board
+(OpenMV Cam N6) were mounted on top of the drone within a
+protective enclosure (Section III-C). Communication between
+the drone and the camera use a packet structure transmitted
+over a serial Universal Asynchronous Receiver/Transmitter
+(UART) connection at 115200 bits per second (BPS).
+Power is provided from the drone’s lithium polymer (Lipo)
+battery connected to the drone’s VCOM and GND pins,
+providing up to 4.0 V via the board’s integrated Li-Po support
+circuitry. We soldered an additional 220 µF capacitor to guard
+against voltage sags during takeoff and abrupt maneuvers.
+The event camera board uses its vision pipeline to produce
+a commanded body-frame yaw rate wt for the drone to ensure
+it avoids walls. We obtained an update rate of approximately
+10 Hz, which allows a rapid response to static obstacles.
+Importantly, this loop is decoupled from the drone’s attitude
+control loop, which must operate at a significantly faster
+500 Hz to maintain stable flight. This separation enables the
+depth predictor model to run independently, without compro-
+mising the drone’s flight stability.
+C. 3D Printed Protective Enclosure
+We secured the OpenMV board to the drone using a 3.35 g
+3D-printed protective enclosure (Figure 1). It has three design
+objectives: (1) secure attachment of the board to the Crazyflie,
+(2) protection of the board from impact, and (3) vertical
+displacement between the Crazyflie and the GenX320 sensor.
+Objective (3) ensures that the drone’s frame and propellers are
+not in the event stream. We mounted the board horizontally to
+keep the center of mass low. We printed the enclosure from
+PLA with 10% infill.
+IV. EXPERIMENTS
+We evaluated our system along three dimensions:
+• Collision avoidance performance
+• Inference and pipeline performance
+• Power consumption
+A. Collision Avoidance
+We evaluated the depth estimation and navigation pipeline
+using two system controller configurations, in checkerboard
+hallways that were not included in the depth network’s training
+dataset. Both configurations were tested on 45◦, 90◦, and 135◦
+turns in both directions (Figure 2), with initial heading offsets
+of up to 60◦relative to the hallway’s initial axis. For each
+controller configuration, we conducted 10 trials per turn angle
+and direction.
+Configuration 1 used a variant of the network described
+in Section II-A4, with an additional ReLU activation after
+each upsampling operation. Because valid reference depth
+measurements were concentrated near the image center, the
+depth-based steering controller was restricted to the central
+120 rows of the predicted depth map. Within this vertical
+region, the controller compared aggregate depth values in the
+outermost 100 columns on the left and right.
+Configuration 2 omitted the post-upsampling ReLU acti-
+vations and expanded the steering computation to all 320
+rows, while retaining the same left and right column regions.
+These changes were motivated by the hypothesis that using
+predictions over a larger image region could improve steering
+through sharper turns.
+Table II summarizes the navigation results, where we con-
+sider success in reaching the end of the fabricated hallway
+without touching the side walls. Configuration 1 achieved
+100% success for 45◦turns, 80% and 40% success for left and
+right 90◦turns, respectively, and no successful trials for 135◦
+turns. Configuration 2 achieved 100% success in the reported
+trials across all tested turn angles and directions. These results
+demonstrate improved navigation performance for the second
+configuration under the tested conditions. Because the network
+activations and steering region were changed together, the
+comparison evaluates their combined effect and does not
+isolate the contribution of either modification. Figure 8 also
+depicts three different right-turning flights.
+
+
+7
+TABLE II: Experiment Success Results
+Turn Angle
+Dir.
+Conf. 1 Succ. (%)
+Conf. 2 Succ. (%)
+45◦
+Left
+100
+100
+45◦
+Right
+100
+100
+90◦
+Left
+80
+100
+90◦
+Right
+40
+100
+135◦
+Left
+0
+100
+135◦
+Right
+0
+100
+Fig. 8: Image of three superimposed trajectories of the drone
+flying through the corridor test environment with a 90◦degrees
+right turn. Each flight begins at the open (far) end of the
+fabricated corridor. The drone successfully turns right to avoid
+colliding with the wall.
+B. Performance
+We measured the execution time of the perception pipeline
+on the OpenMV N6 to determine whether the proposed system
+can operate at a sufficiently high update rate for closed loop
+flight. The measurements include event pre-processing, infer-
+ence, and CV post-processing, allowing us the characterize the
+performance of the complete deployed perception pipeline.
+Without the optimized Viper implementation, the pre-
+processing pipeline alone operated at less than 1 Hz, making
+real-time closed loop operation infeasible. Re-implementing
+the performance-critical event-processing operations using Mi-
+croPyton Viper and CPU friendly operations increased the
+pipeline rate to above 20 Hz. This allows asynchronously
+sampling events at 100 ms intervals without blocking, as
+described in Section II-B1.
+We also evaluated replacing the transposed convolution
+layers with standard convolutions followed by pixel shuffle, as
+described in Section II-B2. This modification did not produce
+a measurable improvement in inference speed, but it did reduce
+the memory usage. This allowed us to deploy a model with
+more encoder layers without a significant speed penalty.
+C. Power Usage
+We measured the power consumption of the OpenMV N6
+using a Nordic Power Profiler Kit II in ammeter mode. The
+average supply voltage was measured independently using an
+MSO1104 signal analyzer. The objective of this experiment
+was to characterize the incremental power required by neural
+network inference and determine whether the computational
+workload is compatible with the power constraints of future
+insect-scale robotic platforms.
+To isolate the N6, we placed the ammeter between the
+Crazyflie VCOM rail and the N6 board while retaining the
+LiPo battery as the power source. We first measured the
+N6 while running without event frame generation, machine-
+learning inference, or the CV head, and then repeated the
+measurement with the complete perception pipeline enabled.
+Without the bulk of the pipeline, the N6 consumed an
+average of 548 mW. With the complete machine-learning
+pipeline enabled, average power consumption increased to
+587 mW, corresponding to an additional 39 mW relative to the
+baseline. The inference-enabled configuration also exhibited
+transient peaks of up to 1340 mW. These peaks occurred at
+100 ms intervals and aligned with the start of each inference
+call.
+The relatively small increase in average power consump-
+tion indicated that the neural-network inference workload
+contributes a limited amount to the total average N6 power
+consumption. However, the instantaneous power peaks are
+substantially larger than the baseline and should be considered
+when designing the power delivery system for a smaller plat-
+form. In particular, a future insect-scale implementation would
+need to accommodate both the average energy consumption
+and the transient current demand associated with inference.
+V. ABLATION STUDY
+To evaluate architectural trade-offs, we compared the final
+deployed architecture, referred to here as the baseline, with
+variants that modify the encoder-decoder depth or bottleneck
+structure. These variants include an LSTM-based bottleneck
+that was evaluated as an alternative but was not used in
+the deployed model. We evaluated each model in terms of
+parameter count, inference latency, and δ1 depth accuracy. The
+results are summarized in Table III.
+TABLE III: Ablation Study Results
+Model
+Param.
+Lat.(ms)
+δ1(%)
+Baseline
+3336k
+51.27
+89.3
+Rem. Enc/Dec
+828k
+44.26
+80.4
+Add. Enc/Dec
+15726k
+76.85
+92.5
+Rem. Bottleneck
+2746k
+49.48
+61.0
+Add. Bottleneck
+3926k
+52.45
+90.0
+LSTM Bottleneck
+10708k
+120.93
+95.5
+The ablation study demonstrates the trade-off between
+model accuracy and computational cost. Increasing the model
+capacity generally improves depth prediction accuracy, al-
+though the gains are relatively small compared with the
+corresponding increase in computational cost. The largest
+improvement is obtained by replacing the baseline bottleneck
+with an LSTM-based bottleneck, which increases δ1 accuracy
+by 6.2 percentage points. However, the modification more than
+double inference latency, increasing it by 136%.
+
+
+8
+The encoder-decoder ablations exhibit a similar trade-off.
+Removing an encoder and decoder pair reduces the parameter
+count from 3.34 M to 0.83 M, and decreases latency from
+51.27 ms to 44.26 ms. However, it also reduced the δ1
+accuracy from 89.3% to 80.4%. Conversely, adding a pair
+improves the δ1 accuracy to 92.5%, but increases latency to
+76.85 ms. These results suggest that the additional encoder-
+decoder capacity provides measurable accuracy improvements,
+bit with a substantial computation cost.
+The bottleneck ablations show a similar pattern. Removing a
+convolution layer substantially reduces the accuracy to 61.0%.
+Adding another layer produces a modest improvement to
+90.0%. The LSTM bottleneck provides the highest accuracy,
+but incurs the largest latency.
+For the intended application, these accuracy improvements
+must be considered in the context of the downstream control
+task. The controller does not require a perfectly accuracy
+metric depth map. It primarily requires sufficient relative
+spacial information to distinguish regions of greater and lesser
+free space. Consequentially, improvements in pixel-wise depth
+accuracy have diminishing value when they are accompanied
+by increases in inference latency.
+The baseline model therefore provides a favorable operating
+point for the target platform.
+VI. CONCLUSION
+We present a visual navigation system based on an onboard
+event camera and onboard compute that is able to navigate a
+confined corridor fully autonomously on a palm-sized drone.
+Our system, which weighs less than 60 g, is an order of
+magnitude lighter than previous drones that employed event
+cameras. The small scale of this drone facilitates operation in
+confined spaces and improves safety around humans.
+Our system combines learned depth estimation with re-
+active steering. To obtain the necessary performance on the
+limited compute of a microcontroller equipped with a neu-
+ral processing unit (NPU), we introduced hardware-oriented
+network design refinements, quantization-aware training, and
+efficient event preprocessing to enable perception and steering
+at approximately 10 Hz without offboard computation. The
+final configuration achieved 100% success in the reported
+checkerboard corridor trials spanning 45◦, 90◦, and 135◦turns
+in both directions. Onboard compute consumed an average of
+587 mW while executing the complete perception and steering
+pipeline. This is approximately an order of magnitude less than
+the flight power of approximately 5 W.
+The low latency of event cameras is well suited to the
+dynamics of small drones, which accelerate faster with re-
+ducing scale [15]. Future work will expand the generality of
+our visual pipeline to allow operating on non-checkerboard
+patterns. The reactive obstacle avoidance demonstrated here is
+a necessary capability for higher-level tasks such as search and
+source-finding [16]. These findings also represent a starting
+point for further reductions in power consumption, compute
+requirements, and sensor mass toward deployment on insect
+scale systems.
+VII. ACKNOWLEDGMENTS
+We thank Davide Scaramuzza for guidance on event-based
+vision, Kwabena Agyeman for guidance on OpenMV board
+development, and Arjun Subramanian for designing the initial
+version of the 3D-printed protective enclosure.
+REFERENCES
+[1] G. Gallego, T. Delbr¨uck, G. Orchard, C. Bartolozzi, B. Taba, A. Censi,
+S. Leutenegger, A. J. Davison, J. Conradt, K. Daniilidis, et al., “Event-
+based vision: A survey,” IEEE transactions on pattern analysis and
+machine intelligence, vol. 44, no. 1, pp. 154–180, 2020.
+[2] J. Conroy, G. Gremillion, B. Ranganathan, and J. S. Humbert,
+“Implementation of wide-field integration of optic flow for autonomous
+quadrotor
+navigation,”
+Autonomous
+Robots,
+vol.
+27,
+no.
+3,
+p.
+189–198, Aug. 2009. [Online]. Available: http://dx.doi.org/10.1007/
+s10514-009-9140-0
+[3] N. J. Sanket, C. M. Parameshwara, C. D. Singh, A. V. Kuruttukulam,
+C. Ferm¨uller, D. Scaramuzza, and Y. Aloimonos, “Evdodgenet: Deep
+dynamic obstacle dodging with event cameras,” in 2020 IEEE Inter-
+national Conference on Robotics and Automation (ICRA), 2020, pp.
+10 651–10 657.
+[4] A. Bhattacharya, M. Cannici, N. Rao, Y. Tao, V. Kumar, N. Matni, and
+D. Scaramuzza, “Monocular event-based vision for obstacle avoidance
+with a quadrotor,” arXiv preprint arXiv:2411.03303, 2024.
+[5] F. Paredes-Vall´es, J. J. Hagenaars, J. Dupeyroux, S. Stroobants, Y. Xu,
+and G. C. de Croon, “Fully neuromorphic vision and control for
+autonomous drone flight,” Science Robotics, vol. 9, no. 90, p. eadi0591,
+2024.
+[6] C. Vogt, M. Jost, and M. Magno, “Swifteagle: An advanced open-
+source, miniaturized fpga uas platform with dual dvs/frame camera for
+cutting-edge low-latency autonomous algorithms,” in 2024 IEEE/RSJ
+International Conference on Intelligent Robots and Systems (IROS).
+IEEE, 2024, pp. 8134–8140.
+[7] J. J. Hagenaars, S. Stroobants, S. M. Boht´e, and G. C. De Croon, “All
+eyes, no imu: learning flight attitude from vision alone,” npj Robotics,
+vol. 4, no. 1, p. 21, 2026.
+[8] N. Messikommer, J. Xing, L. Bauersfeld, M. Cannici, E. Aljalbout, and
+D. Scaramuzza, “Approximate imitation learning for event-based quadro-
+tor flight in cluttered environments,” arXiv preprint arXiv:2603.07578,
+2026.
+[9] M. Muglikar, M. Gehrig, D. Gehrig, and D. Scaramuzza, “How to
+calibrate your event camera,” in IEEE Conf. Comput. Vis. Pattern Recog.
+Workshops (CVPRW), 2021.
+[10] J. Maye, P. Furgale, and R. Siegwart, “Self-supervised calibration for
+robotic systems.” in 2013 IEEE Intelligent Vehicles Symposium (IV),
+2013, p. 473–480.
+[11] O. Ronneberger, P. Fischer, and T. Brox, “U-net: Convolutional networks
+for biomedical image segmentation,” arXiv preprint arXiv:1505.04597,
+2015.
+[12] Z. V¨or¨os, “micropython-ulab: A numpy-like fast vector module for
+micropython, circuitpython, and their derivatives,” 2019. [Online].
+Available: https://github.com/v923z/micropython-ulab
+[13] STMicroelectronics, ST Neural-ART NPU - Supported operators and
+limitations, revision 1.3 ed., STMicroelectronics, 2025, sT Edge AI
+Core Technology 4.0.0. [Online]. Available: https://stedgeai-dc.st.com/
+assets/embedded-docs/stneuralart operator support.html
+[14] Bitcraze,
+“Crazyflie
+firmware:
+Pid
+controller
+implementation,”
+https://github.com/bitcraze/crazyflie-firmware,
+2026,
+source
+file
+src/modules/src/controller/controller pid.c, commit 75f4d4f6, accessed
+2026-08-18.
+[15] V. Kumar and N. Michael, “Opportunities and challenges with au-
+tonomous micro aerial vehicles,” The International Journal of Robotics
+Research, vol. 31, no. 11, pp. 1279–1291, 2012.
+[16] D. Floreano and R. J. Wood, “Science, technology and the future of
+small autonomous drones,” Nature, vol. 521, no. 7553, pp. 460–466,
+2015.

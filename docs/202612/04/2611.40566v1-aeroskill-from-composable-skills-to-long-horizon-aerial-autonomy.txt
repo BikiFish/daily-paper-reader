@@ -1,0 +1,1855 @@
+AeroSkill: From Composable Skills to Long-Horizon Aerial Autonomy
+Wenxiang Huo1, Kaibo Yang1, Enze Zhu1, Shijuexi Wang2, Xuyang Li1, Yajie Chai4
+Ran Song3, Chengxin Liu3, Xiaoxuan Liu1, Lei Wang1, Zhan Chen1
+1 University of the Chinese Academy of Sciences
+2 Tianjin University
+3 Shandong University
+4 Baidu Inc.
+Abstract
+Complex language-guided tasks often require unmanned
+aerial vehicles (UAVs) to execute a sequence of flight op-
+erations. Each operation has different motion requirements
+and spatial constraints.
+Environmental disturbances and
+accumulated errors can affect individual operations, while
+state mismatches between operations can compromise sub-
+sequent control. To address these challenges, we present
+AeroSkill, a hierarchical execution framework based on pa-
+rameterized flight skills. A unified skill representation con-
+nects task decomposition, action correction, and progress
+estimation. The framework converts instructions into skill
+sequences and uses a lightweight residual adapter to cor-
+rect base actions during execution. The separate progress
+estimator guides this residual correction and determines
+when each skill ends.
+In addition, we introduce a visu-
+ally grounded transition policy conditioned on the require-
+ments of the next skill. It uses visual feedback to establish
+suitable starting states for subsequent skills. This improves
+the reliability of the transition and supports the continuous
+execution of complex long-horizon tasks. The framework
+organizes the pretrained model’s control capabilities into
+reusable skills. By composing these skills, it supports the
+execution of diverse long-horizon tasks. We evaluate the
+framework on UAV-Flow and FLIGHT, where it improves
+the success rate over the baseline by 19.05 points and 11.50
+points, respectively. Real-world flights further demonstrate
+AeroSkill’s capability for long-horizon tasks.
+1. Introduction
+Complex language-guided UAV tasks require translating in-
+structions into precise flight actions. These actions must
+satisfy environmental constraints and meet the motion re-
+quirements of each stage. For example, “Fly around the tree
+at a radius of 1 m, pass the car on its right, and land to the
+right of the streetlamp.” As the UAV moves through this se-
+quence, it must adapt its motion to different targets and spa-
+tial constraints. The state reached after each operation also
+determines how the next operation begins. Reliable execu-
+tion therefore requires both accurate control within each op-
+eration and suitable transitions between operations (Fig. 1).
+Research on UAV vision-language navigation (UAV-
+VLN) focuses primarily on route following, target local-
+Intra Skill：Residual Correction
+Inter Skill：Transition Policy
+Skill1: Orbit (Tree,1m)
+Skill2: Navigate (Car,Right)
+Skill3: Land (Lamp,Right)
+Residual 
+Correction
+T
+Crash
+Disturbance
+Skill A End
+Unsuitable for B Start
+SkillA
+SkillB
+Start
+End
+Fly around the tree at a radius of 1 m, then pass the car 
+on its right and land to the right of the streetlamp.
+T : Skill Transition
+: Land Position
+: Unsuitable State
+: Suitable State
+Adjustment
+T
+Figure 1. Motivation for AeroSkill. (Top) One instruction spec-
+ifies a sequence of flight skills. (Bottom left) Residual correction
+compensates for disturbances during a skill. (Bottom right) The
+transition policy adjusts the UAV state before the next skill begins.
+ization, and navigation decisions. UAV vision-language-
+action (UAV-VLA) research has further explored precise
+flight control.
+For example, UAV-Flow [37] learns con-
+tinuous actions from atomic instructions and expert tra-
+jectories.
+FLIGHT VLA [40] uses an asynchronous ar-
+chitecture to coordinate reasoning about task states with
+high-frequency action generation. FreeFly-Thinking [41]
+jointly predicts explicit reasoning text and continuous way-
+points, connecting semantic decisions with motion predic-
+tion. These advances support action generation for indi-
+vidual operations and long-horizon tasks. However, their
+execution remains vulnerable to motion errors and environ-
+mental disturbances, while state mismatches between con-
+secutive operations can compromise transition reliability.
+These limitations reflect two challenges in executing
+consecutive flight operations. First, external disturbances
+and errors in control response can cause the actual UAV
+motion to deviate from the requirements of the task. Un-
+corrected errors reduce the accuracy of trajectory tracking
+and final positioning. Correcting these deviations requires
+adjusting subsequent actions according to the actual flight
+state. The system must also track execution progress to de-
+termine whether the current operation is complete. Second,
+completing one stage does not necessarily leave the UAV
+in a suitable state for the next operation. Different terminal
+1
+arXiv:2611.40566v1  [cs.RO]  30 Nov 2026
+
+
+states change the spatial relationship between the UAV and
+the next target. Subsequent operations may then begin from
+unfamiliar states, making the capabilities demonstrated in
+isolation less reliable. These two challenges are interre-
+lated: errors within a stage alter its terminal state and the
+starting conditions of subsequent operations.
+To address these challenges, we propose AeroSkill, a
+hierarchical execution framework based on parameterized
+flight skills. It organizes the control capabilities of a pre-
+trained UAV-VLA model into reusable and composable ex-
+ecution units. Skill types and explicit parameters specify
+the requirements of each stage, allowing the same flight ca-
+pabilities to serve different tasks. To correct motion errors
+within each stage, a residual adapter uses flight feedback to
+refine the base actions generated by the frozen UAV-VLA
+model. A progress estimator tracks how much of the cur-
+rent operation has been completed. The residual adapter
+uses the predicted progress to correct actions according to
+the current stage of skill execution. When the predicted
+progress exceeds a preset threshold, the system ends the
+current skill and initiates the transition to the next. By com-
+bining skill requirements, action correction, and progress
+estimation, AeroSkill improves the frozen model’s ability
+to execute consecutive skills accurately and reliably.
+To improve transitions between consecutive skills, we in-
+troduce a visual transition policy conditioned on the next
+skill. It uses the next skill’s reference information to attend
+to relevant features in the current visual observation. The
+attended features and skill type guide a single adjustment of
+the UAV state before control passes to the next skill. We
+train skill execution and the transition policy separately, us-
+ing online interaction for individual skills and offline su-
+pervision for transitions.
+This approach avoids the need
+for online interaction over complete task sequences, reduc-
+ing the overall training overhead. AeroSkill combines ac-
+tion correction within skills with state adjustments between
+skills. This combination supports reliable skill composition
+throughout the execution of complex, long-horizon tasks.
+Our main contributions are as follows.
+1. AeroSkill combines parameterized skills, progress-
+guided residual control and switching, and visual tran-
+sitions to enable precise long-horizon execution with a
+frozen backbone. It reaches 79.12% single-skill SR on
+UAV-Flow. On FLIGHT, it reaches 70.50% task SR,
+11.50 percentage points higher than FLIGHT VLA.
+2. The visual transition policy improves skill composi-
+tion in long-horizon tasks by preparing the successor’s
+starting state in one step.
+With skill executors un-
+changed, this transition raises FLIGHT task SR from
+64.50% to 70.50% and SSR from 73.03% to 84.22%.
+3. The complete framework transfers to real flights with-
+out deployment-specific fine-tuning. On the same 100
+long-horizon instructions, AeroSkill completes 51/100
+tasks, compared with 7/100 for OpenVLA-UAV.
+2. Related Work
+2.1. Language-Guided UAV Navigation and Control
+Vision-and-language navigation (VLN) uses visual obser-
+vations to follow route instructions [1, 21].
+NaVid uses
+video history to choose the next action in continuous nav-
+igation [39].
+AerialVLN and CityNav bring language-
+guided navigation to outdoor flight [22, 27]. Aerial navi-
+gation methods draw on observation history and directional
+cues [11, 29], combine imitation and reinforcement learn-
+ing [9], or use dialogue to clarify instructions [6, 10].
+Generalist
+policies
+such
+as
+Octo
+and
+OpenVLA
+learn language-conditioned control from robot demonstra-
+tions [12, 18]. OpenVLA-OFT studies how action represen-
+tation and decoding affect control speed and success [17].
+UAV policies address goal-directed navigation, aerial ma-
+nipulation, and low-level control [7, 34, 35]. UAV-Flow
+studies the precise execution of individual maneuvers from
+short instructions [37]. FLIGHT VLA tackles multi-stage
+flight by coupling task-state reasoning with high-frequency
+action generation [40].
+These studies extend language-
+guided flight from route following to precise control and
+multi-stage execution. However, generating a sequence of
+actions does not by itself ensure reliable execution within
+and between flight operations. AeroSkill addresses these
+execution requirements through reusable flight skills with
+action correction and state adjustment between skills.
+2.2. Skill Composition and Execution
+Skills are commonly modeled as control policies with ter-
+mination rules [36]. Skill chaining connects such skills to
+achieve task goals [20]. Policy sketches and CompILE learn
+reusable behaviors from task sketches and demonstrations,
+respectively [2, 19]. Language-guided methods organize
+these behaviors into plans for complex tasks. SayCan se-
+lects skills using affordance scores, while Inner Monologue
+updates plans using execution feedback [13, 14]. Code as
+Policies and ProgPrompt express plans as executable pro-
+grams [26, 33]. UAV systems similarly compose flight and
+perception functions to complete tasks [5, 25, 38].
+Reliable execution additionally depends on action cor-
+rection and appropriate skill termination. Residual policies
+learn corrections to existing controllers [16, 32], includ-
+ing motion primitives and reusable skills [8, 30]. Progress
+estimation supports execution monitoring in VLN [28].
+AeroSkill uses the same predicted progress to condition
+residual correction throughout execution and determine
+when each parameterized UAV skill ends.
+These mech-
+anisms support the continuous execution of instruction-
+derived skill sequences on a frozen UAV-VLA backbone.
+2
+
+
+Adjust heading by a
+specified angle.
+(a) Turn
+Fly in a direction for a
+given distance.
+(b) Move
+Navigate relative to a
+reference object.
+(c) Navigate
+Circle an object at a
+specified radius.
+(d) Orbit
+Land at a position
+relative to an object.
+(e) Land
+Direction:
+Left
+Angle:
+90°
+Direction:
+Forward
+Distance:
+5m
+Reference:
+Tree
+Position:
+Left
+Reference:
+Person
+Radius:
+3 m
+Reference:
+Car
+Position:
+Front
+90°
+5 m
+Left
+Tree
+r = 3 m
+Front
+Figure 2. Five parameterized flight skills in AeroSkill. Each skill combines a reusable flight behavior with explicit task parameters.
+2.3. Skill Transition Policies
+Skill transition methods connect the terminal state of one
+skill to a suitable starting state for the next skill, supporting
+execution over longer horizons. Early work learns transition
+policies to connect skills, including through state-action dis-
+tribution matching [3, 23]. T-STAR addresses this compat-
+ibility during skill learning by regularizing terminal state
+distributions [24]. N2M uses preferences learned from roll-
+outs to select a base pose for subsequent manipulation [4].
+UAV flight poses additional challenges because of rapid
+motion and large viewpoint changes.
+At skill handoffs,
+residual motion and targets leaving the field of view can
+hinder execution of the next skill. AeroSkill uses the suc-
+cessor’s reference information to attend to relevant visual
+features. Trained through offline behavior cloning, the pol-
+icy combines these features with the successor’s skill type
+to adjust handoff states for reliable composition.
+3. Method
+3.1. Task Formulation and Framework Overview
+We study the precise execution of complex UAV flight tasks
+guided by natural language. Given an overall instruction
+L, the UAV must perform consecutive operations while sat-
+isfying the motion requirements and spatial constraints of
+each stage. At time t, the system receives a visual observa-
+tion It and a position state st. It generates an action con-
+sisting of relative displacement and a yaw adjustment in the
+body frame:
+at = (∆xt, ∆yt, ∆zt, ∆yawt).
+(1)
+Each action lasts one control cycle. Each operation begins
+from the preceding terminal state, so the flight sequence de-
+pends on precise skill execution and reliable handoffs.
+AeroSkill combines skill generation, execution, and
+transitions (Fig. 3). A frozen large language model (LLM)
+parses L into an ordered skill sequence.
+Skill-specific
+residual adapters refine actions from UAV-adapted Open-
+VLA [18] using state history, skill parameters, and pre-
+dicted progress. Progress also governs skill switching. A
+visual transition policy uses the successor’s reference in-
+formation and skill type to predict one adjustment. Sec-
+tions 3.2–3.5 detail these modules and their training.
+3.2. Parameterized Flight Skills
+Flight operations in complex tasks share reusable control
+structures. Based on motion reference relationships, trajec-
+tory constraints, and termination conditions, we define five
+skill types: turn, move, navigate, orbit, and land. The skill
+type specifies the shared behavior, while explicit parameters
+describe its particular requirements. The i-th skill instance
+is represented as
+zi = (ki, θi),
+(2)
+where ki denotes the skill type and θi contains the parame-
+ters associated with that type. Figure 2 shows the five flight
+skills and the task parameters used to specify each one.
+The frozen LLM receives the task instruction L and a
+prompt defining the available skill types, their parameter
+fields, and the required JSON format.
+It parses the in-
+struction into an ordered skill sequence. Each JSON entry
+records a skill type and its extracted parameter text:
+Z = PLLM(L) = (z1, z2, . . . , zN),
+(3)
+where PLLM denotes instruction parsing and N is the num-
+ber of skill instances. Parsing occurs once at the start of
+the task, after which the skills are executed in sequence.
+The skill type and parameter text form the language in-
+put to OpenVLA. The type selects the corresponding resid-
+ual adapter and progress estimator. A skill-specific map-
+ping converts the extracted fields θtext
+i
+into a vector, θi =
+Eki(θtext
+i
+). This vector conditions residual correction and
+progress prediction. During a transition, the next skill’s ref-
+erence text supplies the query for visual attention.
+3
+
+
+(a) Parameterized Skill Sequence
+Plan once
+Pass the tree from left, 
+Orbit person at a 3 m radius,
+then land in front of the car
+Skill Selection
+Turn
+Move
+Navigate
+Orbit
+Land
+Parameter Parsing
+Skill Type + Parameters
+Navigate
+Tree, Left
+1
+Orbit
+Person, r=3 m
+2
+Land
+Car,Front
+3
+Execute
+1
+2
+3
+T
+T
+Current Skill S1
+S1 to S2
+(b) Intra-Skill: Progress-aware Residual Control
+Image
+Frozen
+OpenVLA
+at
+VLA
+Visual Features
+Progress
+State · History
+pt
+Completion Check
+Residual
+State · History
+Skill Params
+rt
+scale
+UAV
+(c) Inter-Skill: Transition Policy
+Visual
+Encoder
+ki+1
+K, V
+Reference
+Encoder
+Query
+Q
+Cross
+Attention
+at
+trans
+(d) Training
+Residual Adapter
+GT Residual Action
+BC
+Single-Skill
+Rollouts
+GRPO
+Residual
+Transition Policy
+Previous Skill End
+Execute Adjustment
+Next Skill Start
+1
+Command: Pass Tree on Left
+Params: Tree, Left
+T
+Next Skill: Orbit
+Type: Orbit
+Reference: person
+Text
+Stage1
+Stage2
+at
+VLA
+aGT -
+Adjustment
+Action
+MSE Loss
+GT Start
+Train Start
+Progress Estimator
+UAV Path
+GT Path
+Projection
+PGT =
+Lproj
+LGT
+Supervised
+Transition
+Policy
+Skill Params
+Trainable
+Frozen
+Frozen
+LLM
+Figure 3. Overview of AeroSkill. (a) A frozen LLM parses the task instruction into an ordered sequence of parameterized flight skills.
+(b) Skill-specific residual adapters refine actions from a frozen UAV-VLA model, with predicted progress guiding correction and skill
+switching. (c) The next skill’s reference forms an attention query. The attended visual features and skill type determine one transition
+adjustment. (d) Residual adapters are initialized by behavior cloning and optimized with single-skill GRPO. Progress estimators use
+supervised learning, while the transition policy is trained with offline behavior cloning.
+3.3. Progress-Aware Residual Control
+Environmental disturbances, perception errors, and devia-
+tions in control response can cause base actions to fall short
+of skill requirements. To compensate for these deviations
+using execution feedback, we equip each of the five skill
+types with an MLP residual adapter on top of frozen Open-
+VLA. For the current skill zi = (ki, θi), OpenVLA gen-
+erates a base action aVLA
+t
+from the visual observation and
+skill text. The corresponding adapter takes the base action,
+position history Ht, skill parameters, and predicted progress
+as inputs. Its residual correction is combined with the base
+action to produce the final control action:
+at = aVLA
+t
++ α πres
+ϕki(aVLA
+t
+, Ht, θi, ˆpt).
+(4)
+Here, ϕki denotes the adapter parameters and α is a fixed
+scaling factor. The network receives the vector represen-
+tation of θi. The residual and base action share the same
+action space and coordinate frame. The history Ht contains
+the most recent Nhist position states, including the current
+state. We reset this history at the start of each new skill.
+Remaining skill requirements change during execution.
+An independent MLP for each skill type predicts comple-
+tion progress from OpenVLA visual encoder features vt,
+position history, and task parameters:
+ˆpt = gψki(vt, Ht, θi),
+(5)
+where ψki denotes the parameters of the corresponding esti-
+mator. Target parameters distinguish instances of the same
+skill type with different distance, angle, or other require-
+ments. For skills with spatial paths, supervision is derived
+by projecting the current position onto the ground-truth
+(GT) path from the dataset. Let Γi(ℓ) denote an arc-length-
+parameterized path, where ℓ∈[0, Li] and Li > 0 is the
+total path length. Using normalized arc length u ∈[0, 1],
+we define the label at st as
+pGT
+t
+= arg min
+u∈[0,1]
+∥st −Γi(Liu)∥2
+2 .
+(6)
+For Orbit, we initialize pGT
+0
+= 0 and enforce nondecreas-
+ing progress, pGT
+t
+≥pGT
+t−1. The temporal order along the
+GT trajectory distinguishes repeated positions. For Turn,
+progress labels use the ratio of accumulated rotation to the
+GT target angle. Predicted progress conditions residual con-
+trol and triggers switching when ˆpt > τp.
+The default
+4
+
+
+threshold is τp = 0.95. We determine whether a task suc-
+ceeds using independent evaluation criteria.
+3.4. Visually Grounded Skill Handoffs
+A skill may end in a state unsuitable for its successor. For
+example, an orbit can end at the required radius while leav-
+ing the UAV facing away from the landmark for the next
+maneuver. The handoff depends on the flight state reached
+at skill completion and on what the successor needs from
+that state. The successor’s reference guides visual attention
+to scene features used to compute the adjustment.
+For the successor skill zi+1 = (ki+1, θi+1), we extract
+its reference text ri+1 from the JSON entry. The reference
+encoder forms the attention query as Qi+1 = fref(ri+1).
+Current scene features from the frozen OpenVLA visual en-
+coder provide cross-attention keys and values:
+ci+1
+t
+= softmax
+Qi+1K⊤
+t
+√
+d
+
+Vt.
+(7)
+Here, Qi+1 is the reference query, Kt and Vt are the visual
+keys and values, and d is the query and key dimension. The
+policy combines the attended representation with the suc-
+cessor type embedding:
+atrans
+t
+= πtrans
+ω
+ ci+1
+t
+, eki+1
+
+,
+(8)
+where ω denotes the policy parameters and eki+1 is the skill
+type embedding of the successor skill. After one adjust-
+ment, control passes to the successor. Turn and Move by-
+pass this step because their heading or displacement com-
+mands specify the motion without a reference object.
+The transition policy is trained through offline behavior
+cloning (BC). We compute the deviation between each ex-
+ecuted endpoint and its GT endpoint in body coordinates.
+To perturb a successor’s GT start, we apply the same offset
+components along the body axes at that start. For exam-
+ple, a forward offset follows the successor’s starting head-
+ing. The inputs are the observations at the perturbed starts,
+the successor’s reference text, and its skill type. The target
+is a one-step action toward the reference start in the body-
+frame action space of Eq. (1). The objective minimizes the
+mean squared error (MSE) between predicted and target ac-
+tions. The visual encoder remains frozen throughout tran-
+sition policy training, and only the trainable parameters of
+the transition module are optimized. GT starting and ter-
+minal states are used to construct offline supervision. At
+deployment, the policy generates actions from current ob-
+servations, the successor’s reference text, and its skill type.
+3.5. Training Objectives and Optimization
+We initialize each residual adapter by BC. We then refine it
+on individual skills using online group relative policy opti-
+mization (GRPO) [31]. During BC, we minimize the MSE
+between the combined action in Eq. (4) and the demonstra-
+tion action aGT
+t
+. Equivalently, Fig. 3(d) shows the target
+aGT
+t
+−aVLA
+t
+for the scaled correction απres
+ϕki. OpenVLA re-
+mains frozen. For skills involving position changes, the re-
+ward combines GT path advancement and deviation penal-
+ties, with ∆st = st+1 −st:
+rt = wf
+∆s⊤
+t ut
+ℓref
+−wd
+
+1 −e−dt+1/σd
+
+.
+(9)
+Here, ut is the directed unit tangent at the projection of
+the current position onto the GT path. The distance dt+1
+is the shortest distance from the next position to that path.
+The parameters ℓref and σd control displacement normal-
+ization and distance decay, respectively, while wf, wd > 0
+are reward weights. The forward term rewards actual dis-
+placement along the reference direction, and the deviation
+term penalizes departures from the path. For Turn, an an-
+gular error reward replaces the translational forward term.
+It compares the actual accumulated rotation angle with the
+GT target angle, assigning higher rewards to smaller errors.
+During training, continuous residual actions are sampled
+from a learnable Gaussian policy qres
+ϕk (∆at | ct), condi-
+tioned on
+ct = (aVLA
+t
+, Ht, θi, ˆpt).
+(10)
+At deployment, the policy mean is used as the deterministic
+residual. For the same skill instance and initial state, the
+old policy samples G trajectories. The trajectory return and
+group-relative advantage are defined as
+Rj =
+Tj−1
+X
+t=0
+γtrj,t,
+Aj = Rj −¯R
+σR + δ ,
+(11)
+where ¯R and σR are the mean and standard deviation of
+returns within the group. The constant δ > 0 ensures nu-
+merical stability. Let ρj,t denote the probability density ra-
+tio between the new and old residual policies for the same
+sampled action and conditioning inputs. Define the clipped
+ratio as ¯ρj,t = clip(ρj,t, 1−ϵ, 1+ϵ). The clipped surrogate
+is Sj,t = min{ρj,tAj, ¯ρj,tAj}. We maximize the averaged
+objective
+JGRPO(ϕk) = E
+
+1
+G
+G
+X
+j=1
+1
+Tj
+Tj−1
+X
+t=0
+Sj,t
+
+.
+(12)
+Here, Tj is the trajectory length, γ is the discount factor,
+and ϵ is the clipping threshold. GRPO updates only the
+residual adapter of the current skill. Progress estimators
+use MSE supervision on demonstrations, then on interac-
+tion states with GT progress labels. Their updates are inde-
+pendent of GRPO. Residual control uses predicted progress
+in both training and deployment. Together, these modules
+support long-horizon execution by training skills with on-
+line interaction and learning the transition policy offline.
+5
+
+
+4. Experiments
+We evaluate long-horizon completion, single-skill preci-
+sion, module contributions, and robustness to skill-entry
+and mid-skill perturbations. We also test real-world deploy-
+ment without deployment-specific fine-tuning.
+4.1. Experimental Setup
+Benchmarks and Metrics. We evaluate 200 long-horizon
+tasks comprising 697 subtasks from the Long-horizon Flow
+split of FLIGHT [40], and ten instruction categories across
+five skill families on UAV-Flow [37]. For both benchmarks,
+we manually verify instruction compliance throughout exe-
+cution, checking both the flight process and outcome. Ex-
+amples include the specified passing side, completion of the
+prescribed orbit, and the relative landing position.
+On FLIGHT, we manually assess each subtask against
+its instruction. Following the benchmark protocol, a task
+succeeds only if all required subtasks succeed. Task success
+rate (SR) is the fraction of successful tasks, while stage suc-
+cess rate (SSR) is the fraction of successful subtasks across
+all tasks, counting unreached and timed-out subtasks as fail-
+ures. On UAV-Flow, success requires both passing the man-
+ual assessment of instruction compliance and achieving a
+final position error below 3 m and a final yaw error below
+10◦. Normalized dynamic time warping (nDTW) [15] mea-
+sures agreement with reference trajectories on both bench-
+marks. We report UAV-Flow SR and nDTW per category,
+with overall scores weighted by trial count.
+Implementation. We use Qwen3.8-Max to parse instruc-
+tions into ordered sequences of parameterized skills. Train-
+ing uses two NVIDIA RTX 6000 Ada GPUs with 48 GB
+memory each. The controller runs at 5 Hz with an eight-
+step position history and a residual scale of α = 0.1. Resid-
+ual adapters are initialized with BC and refined through
+single-skill GRPO, while the pretrained UAV-VLA back-
+bone remains frozen throughout both stages. Progress es-
+timators use independent supervision, while the transition
+policy is trained with offline BC. Training and test splits
+share scenes, but FLIGHT test trajectories and instructions
+are held out from BC, GRPO, and transition training.
+4.2. Long-Horizon Task Execution
+We test AeroSkill on instructions that require several skills
+in a single flight. The UAV executes the skills in order.
+After each transition, the next skill starts from the result-
+ing flight state. Table 1 compares AeroSkill with published
+FLIGHT baselines using the same test tasks and evalua-
+tion budget. AeroSkill achieves 70.50% task SR, exceed-
+ing FLIGHT VLA by 11.50 percentage points. SSR rises
+from 78.97% to 84.22%, while nDTW improves from 45.78
+to 53.64. The larger gain in task SR than SSR indicates
+Table 1. Long-horizon results and ablations on FLIGHT. Pub-
+lished baseline scores are from [40]. The best and second-best
+scores in each column are highlighted in
+and
+, respectively.
+Method
+SR (%)↑SSR (%)↑nDTW (×100)↑
+OpenVLA-UAV
+10.50
+30.87
+18.02
+Memory VLA
+18.50
+38.69
+16.58
+FLIGHT VLA
+59.00
+78.97
+45.78
+AeroSkill
+70.50
+84.22
+53.64
+w/o residual correction
+61.00
+77.47
+41.03
+w/o transition policy
+64.50
+73.03
+46.42
+w/o residual & transition
+49.50
+58.68
+38.35
+w/o progress input
+62.00
+77.91
+47.23
+w/o progress switching
+33.50
+51.36
+29.18
+w/o progress module
+27.50
+46.63
+21.12
+that more flights satisfy every requirement of the instruc-
+tion. nDTW also indicates closer trajectory agreement.
+4.3. Single-Skill Execution Precision
+UAV-Flow tests each skill in isolation under its specified
+motion requirements, separating execution quality from
+handoff effects. We compare the frozen OpenVLA-UAV
+backbone with residual adapters trained by BC alone or BC
+followed by GRPO, using the same backbone. Overall SR
+rises from 60.07% to 71.06% after BC and reaches 79.12%
+after GRPO (Table 2). The gains vary by category: BC im-
+proves Land from 44.44% to 61.11% but reduces Pass from
+37.50% to 32.50%; GRPO raises Pass to 55.00%.
+The full skill executor also improves overall nDTW from
+34.42 to 56.64. On Asc./Desc., all three variants achieve
+100% SR, yet nDTW rises from 72.94 to 96.63 over the
+backbone.
+Thus, successful execution can still differ in
+trajectory fidelity. Pass improves in both SR and nDTW,
+showing gains in instruction compliance and reference-path
+agreement. These results further support using the refined
+skills as reusable building blocks for longer tasks.
+4.4. Ablations and Robustness
+4.4.1. Module Ablations on FLIGHT
+We first evaluate a minimal backbone-chaining baseline to
+establish the performance of the shared composition frame-
+work. We remove both residual correction and transition
+adjustment while retaining the same parser, skill inputs, and
+progress-based switching. The remaining learned weights
+are fixed without compensatory training.
+This baseline
+achieves 49.50% task SR, compared with 10.50% for the
+published OpenVLA-UAV baseline. This supports the ef-
+fectiveness of the basic composition framework without ei-
+ther module. Restoring either module improves all three
+metrics. The full model reaches 70.50% SR, which is 21.00
+percentage points above backbone chaining (Table 1).
+6
+
+
+Table 2. Single-skill execution performance on UAV-Flow. We report SR and nDTW. Overall scores are weighted by trial count. The
+result highlighting scheme follows Table 1 and is applied only to the Overall column.
+Skill
+Turn
+Move
+Navigate
+Land
+Orbit
+UAV-Flow task type
+Rotate
+Turn
+Shift
+Asc./Desc.
+Retreat
+Move
+Pass
+Approach
+Land
+Surround
+Overall
+SR (%)↑
+Frozen OpenVLA-UAV
+13.33
+100.00
+100.00
+100.00
+83.33
+100.00
+37.50
+33.33
+44.44
+8.33
+60.07
+Residual (BC only)
+100.00
+73.33
+97.96
+100.00
+91.67
+100.00
+32.50
+40.48
+61.11
+100.00
+71.06
+Residual (BC+GRPO)
+100.00
+100.00
+97.96
+100.00
+91.67
+100.00
+55.00
+54.76
+66.67
+100.00
+79.12
+nDTW (×100)↑
+Frozen OpenVLA-UAV
+33.40
+21.87
+71.22
+72.94
+29.67
+15.60
+21.27
+15.74
+12.71
+75.30
+34.42
+Residual (BC only)
+90.23
+53.01
+65.58
+68.02
+51.69
+21.50
+32.40
+19.63
+22.59
+66.78
+43.00
+Residual (BC+GRPO)
+89.45
+68.65
+95.10
+96.63
+60.24
+27.61
+44.96
+31.27
+24.25
+86.45
+56.64
+No transition
+With transition
+No residual
+With residual
+SR (%)
+0
+25
+50
+75
+100
+Skill entry
+43
+75
+48
+70
++32 pp
++22 pp
+UAV-Flow
+FLIGHT
+Mid-skill
+60
+77
+52
+67
++17 pp
++15 pp
+UAV-Flow
+FLIGHT
+Figure 4. SR under state perturbations. UAV-Flow reports SR
+for individual skills. FLIGHT reports task SR for complete flights.
+Skill-entry perturbations test the transition policy. Mid-skill per-
+turbations test residual correction.
+Residual Correction. Residual correction addresses mo-
+tion deviations during skill execution. We disable it while
+retaining progress-based switching and transition adjust-
+ment. Task SR and SSR fall by 9.50 and 6.75 percentage
+points, respectively, while nDTW drops from 53.64 to 41.03
+(Table 1). The lower task completion and trajectory agree-
+ment indicate that the frozen backbone benefits from action
+correction when its skills are executed consecutively. The
+lower SSR indicates that residual correction supports sub-
+task completion across the evaluated tasks.
+Transition Policy. Completing one skill does not neces-
+sarily provide a suitable starting state for its successor. We
+compare transition adjustment with direct switching, keep-
+ing the skill executors and switching rule unchanged. Task
+SR rises from 64.50% to 70.50%, SSR by 11.19 percentage
+points, and nDTW by 7.22 points (Table 1). These improve-
+ments support adjusting handoff states to help subsequent
+skills succeed, without changing the skill executors. Transi-
+tion adjustment lifts SSR above the FLIGHT VLA baseline.
+Direct switching leaves SSR below the reported baseline.
+Progress Module. Progress guides residual correction and
+decides when to switch skills. First, we remove progress
+from the residual input and retrain the adapters, keeping
+progress-based switching unchanged. Task SR drops from
+70.50% to 62.00%. Next, we retain progress-conditioned
+residual control and replace progress-based switching with
+a rule adapted from UAV-Flow [37]. This rule ends a skill
+after ten consecutive steps with displacement below 10 cm
+and yaw change below 3◦at each step, or at the step limit.
+With learned weights fixed, task SR falls to 33.50%. Re-
+moving progress from both correction and switching re-
+duces SR to 27.50% and SSR to 46.63% (Table 1). Both
+individual ablations also lower SSR and nDTW, supporting
+the use of progress in residual control and skill switching.
+4.4.2. Robustness to State Perturbations
+Handoff
+Robustness. Skill-entry
+perturbations
+test
+whether one adjustment can compensate for mismatches
+between actual and reference starting states. On UAV-Flow,
+we perturb position and yaw at skill entry, limiting transla-
+tion to 0.8 m. Both variants use the same skill executor; one
+adds a single transition adjustment. The adjustment raises
+SR from 43% to 75% and nDTW from 37.15 to 54.11. A
+separate FLIGHT full-task test with matched skill-entry
+perturbations raises task SR from 48% to 70% (Figure 4).
+These results support using a single adjustment to improve
+execution from perturbed skill-entry states.
+Mid-Skill Recovery. Perturbations introduced after skill
+entry test feedback correction during ongoing execution.
+We apply random state perturbations within skills and com-
+pare AeroSkill with and without residual correction. Resid-
+ual correction raises UAV-Flow SR from 60% to 77% and
+FLIGHT task SR from 52% to 67% (Figure 4). The gains
+in both settings support residual correction for handling dis-
+turbances during individual skills and their composition. On
+UAV-Flow the gains reflect individual skill execution, while
+on FLIGHT they reflect success over complete flights.
+7
+
+
+1
+2
+3
+4
+5
+6
+7
+8
+Start
+End
+Orbit
+Orbit
+Orbit
+Navigate
+Navigate-Land
+Land
+Land
+Fly around the first tree at a radius of 1m, then pass the second tree on its right, 
+finally landing in front of the street lamp.
+Orbit- Navigate
+Figure 5. Real-world execution with AeroSkill. The UAV orbits the first tree (Orbit). It then passes the second tree on the right (Navigate)
+and lands in front of the street lamp (Land). The numbered keyframes show the sequence. The 3D path is on the right.
+With transition
+Without transition
+ΔSR
+0
+0
+20
+10
+40
+20
+60
+30
+80
+40
+100
+50
+0
++5.8
++13.0
++15.0
++15.8
++19.1 +22.3
+1
+2
+3
+4
+5
+6
+7
+Stage index
+Stage SR (%)
+ΔSR (pp)
+60
+Figure 6. Subtask SR by position on FLIGHT. The lines show
+mean SR across tasks with and without the transition policy (left
+axis). The bars show the SR difference with minus without the
+policy (right axis, percentage points).
+4.4.3. Transition Reliability Across Stages
+We further examine whether the transition benefit persists
+across successive skills. At position k, we consider tasks
+containing at least k subtasks and compute each task’s k-
+th subtask SR using only trials that reach it. We average
+these rates across tasks, separately for each variant, exclud-
+ing tasks with no eligible trials. Figure 6 shows these con-
+ditional means and their differences. Both variants achieve
+84.0% at the first subtask, before any transition. With tran-
+sition adjustment, mean SR is higher at all later positions;
+the gap grows from 5.8 percentage points at the second to
+22.3 at the seventh (76.2% versus 53.9%). These condi-
+tional results indicate benefits at later stages.
+4.5. Real-World Evaluation
+We deploy AeroSkill on a FanciSwarm Pro UAV. A server
+with an NVIDIA RTX 6000 Ada GPU runs inference and
+communicates with the UAV over a local Wi-Fi network.
+Neither system receives deployment-specific fine-tuning.
+Each system flies once on the same 100 long-horizon
+instructions.
+AeroSkill executes parsed skills, while
+OpenVLA-UAV receives the full instruction directly. In this
+complete-system comparison, AeroSkill completes 51/100
+tasks versus 7/100 and achieves 62% SSR versus 24% (Ta-
+ble 3). These results support the complete framework in real
+flights; the individual modules are examined separately in
+the simulation ablations. Figure 5 shows consecutive skills
+using different landmarks. At each handoff, the successor
+starts from the UAV’s current flight state.
+Table 3. Real-world results on the same 100 instructions.
+Method
+Task SR(%)↑
+SSR (%)↑
+OpenVLA-UAV
+7/100 (7%)
+24.00
+AeroSkill
+51/100 (51%)
+62.00
+5. Conclusion
+AeroSkill composes parameterized flight skills with a
+frozen UAV-VLA model. Progress guides residual correc-
+tion and skill switching, while visual transitions prepare
+suitable starting states. Single-skill interaction and offline
+transition learning avoid full-task online training. Tests in
+simulation and real flights show improved skill execution
+and higher long-horizon task success rates.
+8
+
+
+References
+[1] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark
+Johnson, Niko S¨underhauf, Ian Reid, Stephen Gould, and
+Anton van den Hengel. Vision-and-language navigation: In-
+terpreting visually-grounded navigation instructions in real
+environments. In CVPR, pages 3674–3683, 2018.
+[2] Jacob Andreas, Dan Klein, and Sergey Levine. Modular mul-
+titask reinforcement learning with policy sketches.
+In In-
+ternational Conference on Machine Learning (ICML), pages
+166–175, 2017.
+[3] Ju-Seung Byun and Andrew Perrault.
+Training transition
+policies via distribution matching for complex tasks. arXiv
+preprint arXiv:2110.04357, 2021.
+[4] Kaixin Chai, Hyunjun Lee, and Joseph J. Lim. N2M: Bridg-
+ing navigation and manipulation by learning pose preference
+from rollout. In Proceedings of the 43rd International Con-
+ference on Machine Learning, pages 12363–12382, 2026.
+[5] Guojun Chen, Xiaojing Yu, Neiwen Ling, and Lin Zhong.
+TypeFly: Low-latency drone planning with large language
+models. IEEE Transactions on Mobile Computing, 24(9):
+9068–9079, 2025.
+[6] Jinyu Chen, Hongyu Li, Zongheng Tang, Xiaoduo Li, Wen-
+jun Wu, and Si Liu. AerialVLA: A vision-language-action
+model for aerial navigation with online dialogue. Proceed-
+ings of the AAAI Conference on Artificial Intelligence, 40
+(22):18161–18169, 2026.
+[7] Qianzhong Chen, Naixiang Gao, Suning Huang, JunEn Low,
+Timothy Chen, Jiankai Sun, and Mac Schwager.
+GRaD-
+Nav++: Vision-language model enabled visual drone nav-
+igation with gaussian radiance fields and differentiable dy-
+namics. IEEE Robotics and Automation Letters, 11(2):1418–
+1425, 2026.
+[8] Todor Davchev, Kevin Sebastian Luck, Michael Burke,
+Franziska Meier, Stefan Schaal, and Subramanian Ra-
+mamoorthy. Residual learning from demonstration: Adapt-
+ing DMPs for contact-rich manipulation. IEEE Robotics and
+Automation Letters, 7(2):4488–4495, 2022.
+[9] Chengjie Fan, Cong Pan, Zijian Liu, Ningzhong Liu, and Jie
+Qin. HTNav: A hybrid navigation framework with tiered
+structure for urban aerial vision-and-language navigation. In
+CVPR, pages 10976–10985, 2026.
+[10] Yue Fan, Winson Chen, Tongzhou Jiang, Chun Zhou, Yi
+Zhang, and Xin Wang. Aerial vision-and-dialog navigation.
+In Findings of the Association for Computational Linguis-
+tics: ACL 2023, pages 3043–3061, 2023.
+[11] Yunpeng Gao, Chenhui Li, Zhongrui You, Junli Liu, Zhen
+Li, Pengan Chen, Qizhi Chen, Zhonghan Tang, Liansheng
+Wang, Penghui Yang, Yiwen Tang, Yuhang Tang, Shuai
+Liang, Songyi Zhu, Ziqin Xiong, Yifei Su, Xinyi Ye, Jianan
+Li, Yan Ding, Dong Wang, Xuelong Li, Zhigang Wang, and
+Bin Zhao. OpenFly: A comprehensive platform for aerial
+vision-language navigation. In International Conference on
+Learning Representations, 2026.
+[12] Dibya Ghosh, Homer Rich Walke, Karl Pertsch, Kevin
+Black, Oier Mees, Sudeep Dasari, Joey Hejna, Tobias
+Kreiman,
+Charles Xu,
+Jianlan Luo,
+You Liang Tan,
+Lawrence Yunliang Chen, Quan Vuong, Ted Xiao, Pannag R
+Sanketi, Dorsa Sadigh, Chelsea Finn, and Sergey Levine.
+Octo: An open-source generalist robot policy. In Robotics:
+Science and Systems (RSS), 2024.
+[13] Wenlong Huang, Fei Xia, Ted Xiao, Harris Chan, Jacky
+Liang, Pete Florence, Andy Zeng, Jonathan Tompson, Igor
+Mordatch, Yevgen Chebotar, Pierre Sermanet, Tomas Jack-
+son, Noah Brown, Linda Luu, Sergey Levine, Karol Haus-
+man, and brian ichter. Inner monologue: Embodied reason-
+ing through planning with language models. In Conference
+on Robot Learning (CoRL), pages 1769–1782, 2023.
+[14] brian ichter, Anthony Brohan, Yevgen Chebotar, Chelsea
+Finn, Karol Hausman, Alexander Herzog, Daniel Ho, Julian
+Ibarz, Alex Irpan, Eric Jang, Ryan Julian, Dmitry Kalash-
+nikov, Sergey Levine, Yao Lu, Carolina Parada, Kanishka
+Rao, Pierre Sermanet, Alexander T Toshev, Vincent Van-
+houcke, Fei Xia, Ted Xiao, Peng Xu, Mengyuan Yan, Noah
+Brown, Michael Ahn, Omar Cortes, Nicolas Sievers, Clay-
+ton Tan, Sichun Xu, Diego Reyes, Jarek Rettinghouse, Jor-
+nell Quiambao, Peter Pastor, Linda Luu, Kuang-Huei Lee,
+Yuheng Kuang, Sally Jesmonth, Nikhil J. Joshi, Kyle Jeffrey,
+Rosario Jauregui Ruano, Jasmine Hsu, Keerthana Gopalakr-
+ishnan, Byron David, Andy Zeng, and Chuyuan Kelly Fu.
+Do as I can, not as I say: Grounding language in robotic af-
+fordances. In Conference on Robot Learning (CoRL), pages
+287–318, 2023.
+[15] Gabriel Ilharco, Vihan Jain, Alexander Ku, Eugene Ie, and
+Jason Baldridge.
+General evaluation for instruction con-
+ditioned navigation using dynamic time warping.
+arXiv
+preprint arXiv:1907.05446, 2019.
+[16] Tobias Johannink, Shikhar Bahl, Ashvin Nair, Jianlan Luo,
+Avinash Kumar, Matthias Loskyll, Juan Aparicio Ojea, Eu-
+gen Solowjow, and Sergey Levine. Residual reinforcement
+learning for robot control. In ICRA, pages 6023–6029, 2019.
+[17] Moo Jin Kim, Chelsea Finn, and Percy Liang. Fine-tuning
+vision-language-action models: Optimizing speed and suc-
+cess. In Robotics: Science and Systems (RSS), 2025.
+[18] Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao,
+Ashwin Balakrishna, Suraj Nair, Rafael Rafailov, Ethan P
+Foster, Pannag R Sanketi, Quan Vuong, Thomas Kollar,
+Benjamin Burchfiel, Russ Tedrake, Dorsa Sadigh, Sergey
+Levine, Percy Liang, and Chelsea Finn.
+OpenVLA: An
+open-source vision-language-action model. In Conference
+on Robot Learning (CoRL), pages 2679–2713, 2025.
+[19] Thomas Kipf, Yujia Li, Hanjun Dai, Vinicius Zambaldi,
+Alvaro Sanchez-Gonzalez, Edward Grefenstette, Pushmeet
+Kohli, and Peter Battaglia. CompILE: Compositional imita-
+tion learning and execution. In International Conference on
+Machine Learning (ICML), pages 3418–3428, 2019.
+[20] George Konidaris and Andrew G. Barto.
+Skill discovery
+in continuous reinforcement learning domains using skill
+chaining. In Advances in Neural Information Processing Sys-
+tems, pages 1015–1023, 2009.
+[21] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Ba-
+tra, and Stefan Lee.
+Beyond the nav-graph: Vision-and-
+language navigation in continuous environments. In ECCV,
+pages 104–120, 2020.
+9
+
+
+[22] Jungdae Lee,
+Taiki Miyanishi,
+Shuhei Kurita,
+Koya
+Sakamoto, Daichi Azuma, Yutaka Matsuo, and Nakamasa
+Inoue. CityNav: A large-scale dataset for real-world aerial
+navigation. In ICCV, pages 5912–5922, 2025.
+[23] Youngwoon Lee, Shao-Hua Sun, Sriram Somasundaram,
+Edward S. Hu, and Joseph J. Lim. Composing complex skills
+by learning transition policies. In International Conference
+on Learning Representations, 2019.
+[24] Youngwoon Lee, Joseph J. Lim, Anima Anandkumar, and
+Yuke Zhu. Adversarial skill chaining for long-horizon robot
+manipulation via terminal state regularization. In Proceed-
+ings of the 5th Conference on Robot Learning, pages 406–
+416, 2022.
+[25] Ke Li, Jianfei Yang, Luyao Zhang, Guo Yu, Chengwei
+Yan, Yuan Ding, Di Wang, Nan Luo, Gang Liu, Xiao Gao,
+and Quan Wang. AerialClaw: An open-source framework
+for LLM-driven autonomous aerial agents. arXiv preprint
+arXiv:2606.12142, 2026.
+[26] Jacky Liang, Wenlong Huang, Fei Xia, Peng Xu, Karol
+Hausman, Brian Ichter, Pete Florence, and Andy Zeng. Code
+as policies: Language model programs for embodied control.
+In ICRA, pages 9493–9500, 2023.
+[27] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yan-
+ning Zhang, and Qi Wu. AerialVLN: Vision-and-language
+navigation for UAVs. In ICCV, pages 15384–15394, 2023.
+[28] Chih-Yao Ma, Jiasen Lu, Zuxuan Wu, Ghassan AlRegib,
+Zsolt Kira, Richard Socher, and Caiming Xiong.
+Self-
+monitoring navigation agent via auxiliary progress estima-
+tion. In International Conference on Learning Representa-
+tions (ICLR), 2019.
+[29] Yuwei Ning, Ganlong Zhao, Yipeng Qin, Si Liu, Yang Liu,
+Liang Lin, and Guanbin Li.
+LookasideVLN: Direction-
+aware aerial vision-and-language navigation.
+In CVPR,
+pages 32441–32450, 2026.
+[30] Krishan Rana, Ming Xu, Brendan Tidd, Michael Milford,
+and Niko Suenderhauf. Residual skill policies: Learning an
+adaptable skill-based action space for reinforcement learn-
+ing for robotics. In Conference on Robot Learning (CoRL),
+pages 2095–2104, 2023.
+[31] Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao
+Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang, Y. K. Li,
+Y. Wu, and Daya Guo. DeepSeekMath: Pushing the limits
+of mathematical reasoning in open language models. arXiv
+preprint arXiv:2402.03300, 2024.
+[32] Tom Silver, Kelsey Allen, Josh Tenenbaum, and Leslie
+Kaelbling.
+Residual policy learning.
+arXiv preprint
+arXiv:1812.06298, 2018.
+[33] Ishika Singh, Valts Blukis, Arsalan Mousavian, Ankit Goyal,
+Danfei Xu, Jonathan Tremblay, Dieter Fox, Jesse Thoma-
+son, and Animesh Garg. ProgPrompt: Generating situated
+robot task plans using large language models. In ICRA, pages
+11523–11530, 2023.
+[34] Jianli Sun, Bin Tian, Qiyao Zhang, Chengxiang Li, Song
+Zihan, Zhiyong Cui, Yisheng Lv, and Yonglin Tian. AIR-
+VLA: Vision-language-action systems for aerial manipula-
+tion.
+In International Conference on Machine Learning
+(ICML), pages 117222–117240, 2026.
+[35] Xiaolou Sun, Wufei Si, Wenhui Ni, Yuntian Li, Dong-
+ming Wu, Fei Xie, Runwei Guan, He-Yang Xu, Henghui
+Ding,
+Yuan Wu,
+Yutao Yue,
+Yongming Huang,
+and
+Hui Xiong.
+AutoFly: Vision-language-action model for
+UAV autonomous navigation in the wild.
+arXiv preprint
+arXiv:2602.09657, 2026.
+[36] Richard S. Sutton, Doina Precup, and Satinder Singh. Be-
+tween MDPs and semi-MDPs: A framework for temporal
+abstraction in reinforcement learning. Artificial Intelligence,
+112(1–2):181–211, 1999.
+[37] Xiangyu Wang, Donglin Yang, Yue Liao, Wenhao Zheng,
+Wenjun Wu, Bin Dai, Hongsheng Li, and Si Liu.
+UAV-
+Flow Colosseo: A real-world benchmark for flying-on-a-
+word UAV imitation learning. In Advances in Neural Infor-
+mation Processing Systems, pages 112346–112368, 2025.
+[38] Ziqin Wang, Jinyu Chen, Xiangyi Zheng, Qinan Liao, Lin-
+jiang Huang, and Si Liu.
+“Hi AirStar, guide me to the
+badminton court”.
+In Proceedings of the 33rd ACM In-
+ternational Conference on Multimedia, pages 13477–13479,
+2025.
+[39] Jiazhao Zhang, Kunyu Wang, Rongtao Xu, Gengze Zhou,
+Yicong Hong, Xiaomeng Fang, Qi Wu, Zhizheng Zhang, and
+He Wang. NaVid: Video-based VLM plans the next step for
+vision-and-language navigation. In Robotics: Science and
+Systems (RSS), 2024.
+[40] Xiangyi Zheng, Xiangyu Wang, Qinan Liao, Zimu Tang, Yue
+Liao, Dongyue Lyu, Guodong Wang, Junjie Liu, and Si Liu.
+Think like a pilot: Fine-grained long-horizon UAV naviga-
+tion. arXiv preprint arXiv:2606.06836, 2026.
+[41] Jiaxu Zhou, Shaobo Wang, Zhiyuan Yang, Zhenjun Yu, and
+Tao Li. FreeFly-Thinking: Aligning chain-of-thought rea-
+soning with continuous UAV navigation.
+arXiv preprint
+arXiv:2603.07181, 2026.
+10
+
+
+Appendix
+A. Instruction Parsing and Skill Execution
+A.1. Parser prompt and output schema
+The frozen Qwen3.8-Max parser is called once before flight. It
+receives the system prompt below and the natural-language task
+instruction. The prompt is lightly edited for readability.
+Parse the UAV instruction once before flight.
+Return only the following JSON object:
+{"skills":[{"index":0,"type":"<skill type>",
+"parameters":{...}}]}
+Use exactly these five lowercase types:
+turn (change heading in place):
+direction (left | right), angle
+move (fly in the specified direction):
+direction (forward | backward | left |
+right | up | down), distance
+navigate (pass or approach an object):
+reference, position (left | right | front |
+behind)
+orbit (circle an object): reference, radius
+land (land relative to an object):
+reference, position (left | right | front |
+behind)
+Emit one entry per motion stage in the original
+order. Use consecutive indices starting at 0.
+Attach perception phrases to the associated
+motion. With no motion, return {"skills":[]}.
+Keep object descriptions and modifiers intact.
+Copy quantities with their original units, such
+as "90 degrees", "5 m", and "3 m". Omit an
+unspecified optional field or use null.
+Do not compute values or supply defaults.
+Check types, indices and permitted keys. Require
+a reference for navigate, orbit, and land.
+Return JSON without Markdown or commentary.
+A.2. Example and execution interface
+Instruction. Fly around the tree at a radius of 1 m, then pass the
+car on its right and land to the right of the streetlamp.
+{"skills":[
+{"index":0,"type":"orbit","parameters":
+{"reference":"tree","radius":"1 m"}},
+{"index":1,"type":"navigate","parameters":
+{"reference":"car","position":"right"}},
+{"index":2,"type":"land","parameters":
+{"reference":"streetlamp","position":"right
+"}}
+]}
+The executor validates the JSON against the schema and ad-
+vances a pointer through the fixed skill list. The type selects a
+residual adapter and a progress estimator. The type and parameter
+text form the backbone instruction, for example Orbit the tree at a
+radius of 1 m. A skill-specific mapping converts the parameter text
+to the numerical representation consumed by the learned modules.
+At handoff, the transition module uses the successor’s reference
+text to form its attention query over the current visual features.
+B. Training and Evaluation Details
+B.1. Residual behavior cloning and GRPO
+Behavior cloning. The demonstration action supervises the
+sum of the frozen OpenVLA [18] action and the scaled residual.
+The unscaled residual target is (aGT
+t
+−aVLA
+t
+)/α, where α = 0.1.
+The resulting adapter provides the starting policy for single-skill
+refinement with group relative policy optimization (GRPO) [31].
+Single-skill rollout collection. Each iteration samples 54
+skill instances. For each instance, the current policy generates
+four trajectories from the same initial state, giving 216 trajecto-
+ries per iteration. At step t, the residual policy receives ct =
+(aVLA
+t
+, Ht, θi, ˆpt), where aVLA
+t
+is the frozen backbone action, Ht
+is the position history, θi contains the skill parameters, and ˆpt is
+the estimated progress. The Gaussian policy draws a correction
+∆at, and the environment receives at = aVLA
+t
++ α∆at. At each
+step of the rollout, we record the conditioning inputs, sampled cor-
+rection, its log probability under the old policy, and the reward.
+Per-step rewards. For translating skills, let ∆st = st+1 −st
+be the executed displacement, ut the directed unit tangent at the
+projection of the current position onto the reference path, and dt+1
+the distance from the next position to that path. The reward is
+rt = wf ∆s⊤
+t ut
+ℓref
+−wd
+ 1 −e−dt+1/σd
+.
+(S1)
+The first term uses executed motion projected along the reference
+direction. The second penalizes deviation after the action. The
+scales ℓref and σd normalize displacement and deviation, respec-
+tively. For Turn, an angular reward replaces the forward term. It
+compares the accumulated rotation with the target angle and gives
+the policy a higher reward when the angular error is smaller.
+Within-group advantages. For rollout j of length Tj, we
+compute its discounted return Rj and standardize it against the
+other rollouts of that skill instance:
+Rj =
+Tj−1
+X
+t=0
+γtrj,t,
+Aj = Rj −¯R
+σR + δ ,
+(S2)
+where ¯R and σR are the group mean and standard deviation. Each
+sampled correction inherits the advantage of its trajectory.
+Adapter update. For each recorded sample, the updated policy
+recomputes the log probability of the same correction under the
+same conditioning inputs. The ratio ρj,t is the exponential of the
+new minus old log probability. With ¯ρj,t = clip(ρj,t, 1−ϵ, 1+ϵ),
+the per-step objective is
+Sj,t = min(ρj,tAj, ¯ρj,tAj) .
+(S3)
+We average Sj,t within each trajectory before averaging over the
+four trajectories.
+This gives each trajectory equal weight even
+when rollout lengths differ. The update modifies only the cur-
+rent skill adapter. After optimization, the updated policy collects
+a new rollout batch for the next iteration. Table S1 summarizes
+the schedule. At deployment, the controller uses the mean of the
+learned correction distribution as its deterministic residual action.
+11
+
+
+Table S1. GRPO rollout schedule and optimizer settings.
+Setting
+Value
+Skill instances sampled per iteration
+54
+Rollouts per instance
+4
+Trajectories per iteration / per adapter
+216 / 648
+Iterations per adapter
+3
+Optimization epochs by iteration
+2, 2, 1
+Optimizer
+Adam
+Learning rate
+10−6
+Minibatch size
+512
+Importance-ratio clipping ϵ
+0.2
+Maximum gradient norm
+0.5
+B.2. Independent progress supervision
+The progress estimator is a separate MLP trained with mean
+squared error on demonstrations and labeled interaction states.
+Spatial labels use normalized arc length at the reference-path pro-
+jection. Orbit labels follow trajectory order and are nondecreasing.
+Turn labels use the ratio of accumulated rotation to the target an-
+gle. The predicted progress enters the residual adapter and triggers
+a handoff once the prediction exceeds the switching threshold.
+Table S2. Shared controller settings.
+Setting
+Specification
+Action
+Body-frame position and yaw increments
+Control frequency
+5 Hz
+Position history
+8 states including the current state
+Residual scale
+α = 0.1
+Switch condition
+Predicted progress above 0.95 by default
+B.3. Transition policy supervision
+For offline behavior cloning, the offset between an executed end-
+point and its reference endpoint is expressed in body coordinates.
+Its components are transferred to the body axes at a successor’s
+reference start, so a forward offset follows the successor’s start-
+ing heading. The input consists of the observation at the perturbed
+start, the successor’s reference text, and its skill type. The target is
+a one-step action toward the reference start, expressed in the body-
+frame action space. The visual encoder remains frozen during this
+training. At deployment, the adjustment is applied once before an
+eligible successor begins. Turn and Move bypass the adjustment.
+The position history is reset at the beginning of the next skill.
+B.4. Perturbation protocols
+Skill entry. UAV-Flow applies a pose perturbation at the start of
+a single-skill trial, with translation limited to 0.8 m as reported
+in the main paper. FLIGHT applies perturbations at skill starts in
+the sequence. Both conditions use the same skill executor. In the
+transition-enabled condition, the controller applies a single adjust-
+ment before executing a skill that specifies a reference object.
+Mid-skill. A pose perturbation is injected during execution.
+The perturbed state enters the existing position history, and exe-
+cution continues with fixed skill parameters. The two conditions
+differ in whether residual correction is active. We inject the per-
+turbation at step 30 on UAV-Flow. On FLIGHT, the injection step
+is sampled from the interval [25, 35] during skill execution.
+Sampling. The perturbation protocol draws Gaussian offsets
+in world-frame position and yaw, with per-axis position standard
+deviation 0.5 m and yaw standard deviation 15◦. Yaw offsets are
+clipped to ±30◦. Paired conditions share task-level seeds. With
+base seed b and zero-based skill index j, the documented seeds for
+the two injection modes are b + j and b + j + 1000, respectively.
+B.5. Evaluation sets
+UAV-Flow [37] contains 273 test task files. The single-skill evalu-
+ation covers ten instruction categories. The FLIGHT [40] long-
+horizon split (eval gt lhf) contains 200 tasks and 697 sub-
+tasks. Its reference paths have mean and median lengths of 33.84
+m and 20.19 m, with a maximum of 204.88 m. The seven eval-
+uation scenes and their task counts are AsianMedievalCity (20),
+Greek Island (17), MiddleEast (26), ModularNeighborhood (39),
+SuburbNeighborhood Day (25), Tokyo (28), and Venice (45).
+B.6. Evaluation metrics
+Let si indicate task success, mi be the number of required sub-
+tasks, and uij indicate success on subtask j of task i. The task and
+stage success rates are
+SR = 100
+N
+N
+X
+i=1
+si,
+(S4)
+SSR = 100
+P
+i
+Pmi
+j=1 uij
+P
+i mi
+.
+(S5)
+On FLIGHT, a task succeeds if every required subtask succeeds.
+Unreached and timed-out subtasks count as failures in SSR. For
+the stage-wise plot, each task’s success rate is computed from trials
+that reach that stage. We average these rates over the eligible tasks,
+using the set of tasks that reach the stage for each variant.
+On UAV-Flow, success requires instruction compliance, final
+position error below 3 m, and final yaw error below 10◦. Overall
+scores pool the ten categories, weighting each by its trial count.
+For a reference path Ri of Li waypoints and an executed path
+Pi, DTW [15] minimizes the sum of waypoint distances over
+monotone alignments π:
+DTW(Ri, Pi) = min
+π
+X
+(j,k)∈π
+d(rij, pik).
+(S6)
+With benchmark distance scale dth and included trials I,
+nDTW = 100
+|I|
+X
+i∈I
+exp
+
+−DTW(Ri, Pi)
+Lidth
+
+.
+(S7)
+12
+
+
+C. Simulation Examples
+The numbered keyframes follow execution order. Labels between skills mark handoffs within each sequence. Section C.1
+shows the effects of perturbations injected at skill entry and during execution.
+First align with the stone pillar ahead and proceed forward, then circle the pillar counterclockwise for the first lap,
+followed by a clockwise second lap, and finally a counterclockwise third lap.
+1
+Move
+2
+Move–Orbit 1
+3
+Orbit 1
+4
+Orbit 1–2
+5
+Orbit 2
+6
+Orbit 2–3
+7
+Orbit 3
+8
+Orbit 3
+Figure S1. Move followed by three orbits. The UAV approaches the stone pillar and circles it counterclockwise, clockwise, and counter-
+clockwise in successive laps.
+First pass the first stainless steel water tank on the left, then pass the first blue water tower on the right,
+followed by the second blue water tower on the right, and finally pass the second stainless steel water tank on the left.
+1
+Navigate 1
+2
+Navigate 1–2
+3
+Navigate 2
+4
+Navigate 2–3
+5
+Navigate 3
+6
+Navigate 3–4
+7
+Navigate 4
+8
+Navigate 4
+Figure S2. Four consecutive navigation skills. The UAV passes the first water tank on the left, both blue water towers on the right, and
+the second water tank on the left.
+13
+
+
+First, maneuver left to a position ahead of the first vehicle; then, proceed left to a position ahead of the first tree;
+finally, traverse left to a position ahead of the second tree.
+1
+Move 1
+2
+Move 1–2
+3
+Move 2
+4
+5
+6
+7
+Move 3
+8
+Move 3
+Move 2–3
+Move 1
+Move 3
+Figure S3. Three consecutive moves. The UAV moves left toward successive positions in front of a vehicle and two trees.
+First pass the first garden lamp on the left, then pass the first cherry tree on the left,
+next approach the second garden lamp from the right, and finally land to the right of the second garden lamp.
+1
+Navigate 1
+2
+Navigate 1–2
+3
+Navigate 2
+4
+Navigate 2–3
+5
+Navigate 3
+6
+Navigate 3
+7
+Navigate 3–Land
+8
+Land
+Figure S4. Navigation and landing near garden lamps. The UAV passes the first lamp and a cherry tree, approaches the second lamp
+from the right, and lands on its right.
+First pass the first lamppost on the left, then pass the first tree on the left,
+approach the second tree from the right, and finally land to the right of the second tree.
+1
+Navigate 1
+2
+Navigate 1–2
+3
+Navigate 2
+4
+Navigate 2
+5
+Navigate 2–3
+6
+Navigate 3
+7
+Navigate 3–Land
+8
+Land
+Figure S5. Navigation and landing near trees. The UAV passes a lamppost and the first tree, approaches the second tree from the right,
+and lands on its right.
+14
+
+
+C.1. Trajectory comparisons by perturbation timing
+:Reference
+:Disturbance
+:w/o residual
+:Residual
+w/o residual
+ residual
+Add Disturbance
+Add Disturbance
+Failed
+Succeed
+Instruction：Pass the car from the right
+:Reference
+:Disturbance
+:w/o residual
+:Residual
+w/o residual
+ residual
+Add Disturbance
+Add Disturbance
+Failed
+Succeed
+Instruction：Approach the tree from the right
+Figure S6. Perturbation during skill execution. The UAV starts the skill and receives a pose perturbation partway through the maneuver.
+Both variants then continue from the disturbed state, with or without residual correction. The examples show a right-side car passage and
+a right-side approach to a tree.
+w/o transition
+ transition
+Disturbed State
+Disturbed State
+Corrected State
+Failed
+Succeed
+:Reference
+:Adjustment
+Disturbed State
+:Uncorreted
+:Correted
+1
+2
+3
+4
+5
+1
+2
+3
+4
+5
+Instruction：Land on the left of the car
+w/o transition
+ transition
+Disturbed State
+Disturbed State
+Corrected State
+Failed
+Succeed
+:Reference
+:Adjustment
+Disturbed
+State
+:Uncorreted
+:Correted
+1
+2
+3
+4
+5
+1
+2
+3
+4
+5
+Instruction：Pass the streelight from the right
+Figure S7. Perturbation at the start of the skill. The pose is perturbed before the first action of the skill under evaluation. The transition-
+enabled variant applies one adjustment, and the other variant starts directly from the perturbed pose. The examples show a landing to the
+left of a car and a right-side streetlight passage.
+15
+
+
+D. Real-World Flight Examples
+We deploy AeroSkill on a FanciSwarm Pro UAV. An inference server with an NVIDIA RTX 6000 Ada GPU communicates
+with the aircraft over local Wi-Fi. AeroSkill parses each instruction once and executes the skills through the 5 Hz controller.
+Each method flies once on each of the same 100 instructions without deployment-specific fine-tuning. The keyframes on this
+page show two AeroSkill flights.
+First fly straight ahead for 3 meters, then fly diagonally forward-left for 3 meters,
+and finally turn left 90 degrees.
+1
+Move 1
+2
+Move 1
+3
+Move 1
+4
+Move 1
+5
+Move 1
+6
+Move 1–2
+7
+Move 2
+8
+Move 2
+9
+Move 2–Turn
+10
+Turn
+Figure S8. Two moves followed by a turn. The UAV flies forward for 3 m, moves diagonally forward-left for 3 m, and turns left by 90◦.
+Pass the tree from the right, fly 2 meters in a direction 60 degrees to the right,
+then land in front of the streetlight.
+1
+Navigate
+2
+Navigate–Move
+3
+Move
+4
+Move
+5
+Move
+6
+Move
+7
+Move
+8
+Move–Land
+9
+Land
+10
+Land
+Figure S9. Tree passage followed by repositioning and landing. The UAV passes the tree on the right, flies 2 m in a direction 60◦to the
+right, and lands in front of the streetlight.
+16

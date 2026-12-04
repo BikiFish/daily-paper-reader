@@ -1,0 +1,1229 @@
+SURE: Dual-Source Uncertainty-Aware Historical Memory for
+Aerial Vision-Language Navigation
+Heyu Sun, Hao Zhu, Wenbin Liao, Xingzhou Zhang, Wei Li, Taoying Liu
+sunheyu25s@ict.ac.cn
+Abstract— Aerial vision-and-language navigation (AVLN) re-
+lies on historical observations to maintain scene context over
+long trajectories. However, relevance to an instruction does
+not guarantee the reliability of an observation. Ambiguous
+visual correspondences and uncertain geometric evidence can
+accumulate in historical memory and repeatedly interfere with
+subsequent target predictions. This paper presents SURE, a
+dual-source uncertainty-aware historical memory model that
+addresses explicit semantic uncertainty and implicit geomet-
+ric uncertainty. Specifically, we propose Semantic Alignment
+Uncertainty Estimation (SAUE), which quantifies semantic
+mismatch and correspondence ambiguity through entropy-
+regularized optimal transport between RGB regions and in-
+struction features, and Geometric Consistency Uncertainty
+Estimation (GCUE), which assesses geometric uncertainty us-
+ing instruction-conditioned depth evidence. Both modules are
+trained with an auxiliary cross-modal ranking objective. Their
+estimates are fused into a joint reliability score to reduce the
+contribution of unreliable observations during historical aggre-
+gation. Furthermore, we introduce Reliability-Guided Temporal
+Goal Update (RGTU) to moderate abrupt target changes
+under low reliability during inference, without introducing
+trainable parameters. Experiments on the CityNav benchmark
+demonstrate state-of-the-art navigation performance across all
+evaluation splits, supporting the effectiveness of uncertainty-
+aware historical memory.
+I. INTRODUCTION
+Aerial vision-and-language navigation (AVLN) requires
+UAV agents to interpret natural-language instructions and
+navigate to targets in outdoor environments [1]–[8]. Com-
+pared with indoor VLN benchmarks [9]–[17], AVLN in-
+volves larger spatial extents, changing aerial viewpoints,
+and more complex landmark relationships [18]. Recent ap-
+proaches explore language-guided reasoning and spatial rep-
+resentations for aerial navigation [19], [20]. Historical con-
+text also supports long-horizon navigation, through history-
+aware encoding [21], [22] and structured scene representa-
+tions [23]–[27].
+To exploit such historical context, VLN methods have
+increasingly adopted explicit memory representations that
+keep past observations accessible during decision making,
+rather than relying solely on recurrent hidden states. In
+indoor environments, SSM [23] builds structured scene mem-
+ory for global planning, HAMT [21] encodes panoramic
+histories with a hierarchical Transformer, and GridMM [25]
+projects observations onto a top-down grid for instruction-
+conditioned retrieval. Similar ideas have been extended to
+aerial navigation. AerialVLN [1] encodes previous RGB-
+D observations and actions in recurrent hidden states, and
+Fig. 1: Two sources of uncertainty in AVLN. (a) Explicit
+semantic uncertainty: ambiguous visual–language correspon-
+dences. (b) Implicit geometric uncertainty: insufficient depth
+evidence for spatial relations. Both may persist in historical
+memory and affect target prediction.
+HETT [28] aggregates historical visual features in a spatial
+grid and integrates them with language and landmark infor-
+mation. Although these methods differ in how they represent
+navigation history, they share the goal of preserving past
+observations to support decision making over long-horizon
+navigation.
+Despite these advances, historical memory is not always
+reliable. Existing history-aware AVLN methods mainly fo-
+cus on encoding and retrieving past observations, without
+explicitly assessing the reliability of individual memories
+[25], [28]. Consequently, instruction-conditioned retrieval
+may prioritize observations that are semantically relevant
+but perceptually unreliable. We identify two complementary
+sources of uncertainty underlying such unreliable historical
+evidence: (i) explicit semantic uncertainty, which arises
+when occlusions, visually similar landmarks, or insufficient
+arXiv:2612.03878v1  [cs.CV]  2 Dec 2026
+
+
+visual evidence lead to ambiguous correspondences between
+RGB regions and instruction tokens, as shown in Figure 1(a);
+(ii) implicit geometric uncertainty, which arises when
+depth-derived spatial evidence cannot reliably support the
+geometric relations expressed by the instruction, as shown
+in Figure 1(b). Once incorporated into historical memory,
+these uncertain observations may be repeatedly retrieved,
+causing the associated errors to progressively accumulate
+over subsequent long-horizon navigation steps, thereby fur-
+ther interfering with target prediction.
+These limitations raise a practical question: How can an
+UAV agent retain useful historical evidence while preventing
+uncertain observations from distorting subsequent target
+predictions?
+We address this question with SURE, a dual-source
+uncertainty-aware historical memory model for AVLN. The
+model assesses the reliability of observations and uses it
+to guide historical aggregation and target updates through
+three components: (i) Semantic Alignment Uncertainty
+Estimation, which quantifies explicit semantic uncertainty
+through the mismatch and ambiguity of RGB–instruction
+correspondence, measured by the cost and entropy of an op-
+timal transport plan; (ii) Geometric Consistency Uncertainty
+Estimation, which quantifies implicit geometric uncertainty
+by assessing whether instruction-conditioned depth evidence
+consistently supports the spatial relations in the instruction.
+These two estimates and their interaction are combined into
+a joint reliability score that reduces the contribution of un-
+reliable observations during historical aggregation; (iii) Re-
+liability-Guided Temporal Goal Update, which reuses the
+current reliability score during inference to moderate abrupt
+target changes under low reliability and limit the influence
+of accumulated historical errors on subsequent predictions.
+Experiments on the CityNav [3] benchmark demonstrate that
+SURE achieves strong navigation performance, highlight-
+ing the value of jointly modeling semantic and geometric
+uncertainty for reliable use of historical evidence in aerial
+navigation.
+To summarize, our main contributions are as follows:
+• We propose SURE, a dual-source uncertainty-aware his-
+torical memory model for AVLN that jointly estimates
+explicit semantic uncertainty and implicit geometric
+uncertainty from visual-language correspondence and
+instruction-conditioned depth evidence.
+• We introduce a joint reliability score to regulate his-
+torical aggregation and temporal goal updates, reducing
+the contribution of unreliable memories and moderating
+abrupt target changes during inference.
+• Experiments on the CityNav benchmark show that our
+method achieves state-of-the-art performance across all
+evaluation splits. These results demonstrate the value of
+uncertainty-aware historical memory.
+II. METHODOLOGY
+A. Task Formulation
+We use CityNav [3], a large-scale AVLN benchmark built
+from real-world urban scenes. CityNav requires agents to
+interpret visual evidence and reason about spatial relation-
+ships between landmarks and targets, providing a suitable
+setting for studying semantic and geometric uncertainty in
+navigation. At each navigation step t, the agent receives an
+egocentric top-down RGB image Vt, a corresponding depth
+image Dt, and its pose pt = (xt, yt, zt, θt, ψt) ∈R5, where
+(xt, yt, zt) denotes the spatial position, and θt and ψt denote
+the pitch and yaw angles, respectively.
+The environment provides a preconstructed landmark map
+containing geographic priors G. When the instruction I refers
+to a landmark (e.g., “Walsall road”), the map specifies
+its location and boundary, providing a spatial reference for
+target localization. The agent combines these priors with the
+instruction and observations collected along the trajectory
+to guide navigation. An episode is considered successful
+if the agent stops within 20 navigation steps and its final
+horizontal position is within 20 meters of the ground-truth
+target: ∥x′ −x⋆∥2 ≤20 m, where x′ and x⋆denote the
+final UAV position and the ground-truth target position,
+respectively.
+B. Model Overview
+The overall architecture of SURE is illustrated in Figure 2.
+The proposed Semantic Alignment Uncertainty Estimation
+and Geometric Consistency Uncertainty Estimation modules
+are detailed in Section II-C and Section II-D, respectively.
+Reliability-aware historical aggregation is subsequently in-
+troduced in Section II-E. Finally, Reliability-Guided Tempo-
+ral Goal Update is presented in Section II-G.
+C. Explicit Semantic Uncertainty Modeling
+Semantic Alignment Uncertainty Estimation (SAUE).
+Visually similar landmarks may support several plausible
+matches to an instruction, while occlusion may leave insuf-
+ficient evidence for a clear match. As shown in Figure 2(a),
+we characterize explicit semantic uncertainty through two
+aspects of visual-language correspondence: semantic mis-
+match and matching ambiguity.
+Let Fv and Fi contain M regional RGB features and
+N valid instruction features, respectively. Two independent
+mappings, ϕv and ϕl, project the features into a common
+space and apply row-wise ℓ2 normalization. The resulting
+correspondence cost is
+C = 1 −ϕv(Fv)ϕl(Fi)⊤,
+(1)
+where 1 is an M × N all-ones matrix. Each entry of C
+measures the cosine distance between a visual region and an
+instruction feature.
+To assess these correspondences jointly, we formulate
+alignment as an entropy-regularized optimal transport prob-
+lem [29]:
+P ⋆= arg min
+Q∈Π
+{⟨Q, C⟩F −εH(Q)} ,
+(2)
+where Q denotes the transport matrix to be optimized, and
+Π contains nonnegative matrices with row sums 1/M and
+column sums 1/N. These constraints assign equal total mass
+
+
+Fig. 2: Overview of SURE. (a) Semantic and geometric uncertainty are estimated from RGB–instruction alignment and
+instruction-conditioned depth evidence. (b) Instruction relevance and joint reliability guide historical aggregation within each
+grid cell, reducing the contribution of unreliable observations. (c) Temporal goal update moderates large target changes under
+low reliability during inference, while leaving other predictions unchanged.
+to each visual region and each valid instruction feature. The
+entropy H(Q) = −P
+i,j Qij log Qij controls the spread of
+the correspondence, with ε > 0 determining its regularization
+strength. We approximate the optimal transport plan P ⋆
+using log-domain Sinkhorn iterations [30].
+The transport cost measures how well the two modalities
+agree, while the transport entropy measures how broadly
+their correspondence is distributed. We obtain the mismatch
+score a and ambiguity score b as
+
+
+
+
+
+a = 1
+2 ⟨P ⋆, C⟩F ,
+b = H(P ⋆) −Hmin
+Hmax −Hmin
+,
+Hmin = log max(M, N),
+Hmax = log(MN).
+(3)
+The factor 1/2 scales the cosine cost to [0, 1]. For ambiguity,
+the uniform marginal constraints bound the entropy between
+log max(M, N) and log(MN); subtracting the lower bound
+accounts for the entropy imposed by these constraints. Both
+scores are clipped to [0, 1] for numerical stability, and b is set
+to zero when only one valid instruction feature is available.
+Finally, we combine the two scores and their interaction:
+uexp
+t
+= fexp(a, b),
+(4)
+where fexp(·) denotes a learnable weighted sum of the two
+scores and their interaction.
+D. Implicit Geometric Uncertainty Modeling
+Geometric Consistency Uncertainty Estimation (GCUE).
+Recognizing a landmark does not necessarily determine its
+spatial relationship to the target. We therefore use instruction-
+conditioned depth evidence to estimate implicit geometric
+uncertainty. We characterize this uncertainty through geo-
+metric mismatch and attention ambiguity.
+Let Fd ∈RR×Cd denote the R spatial depth features
+extracted by the depth encoder, and let Fi denote the in-
+struction features defined in Eq. 1. We project the depth
+and instruction features into a shared space and construct
+an instruction query as
+Z = Norm(ϕd(Fd)) , q = Norm
+ Mean
+ ϕd
+l (Fi)
+
+,
+(5)
+where ϕd and ϕd
+l are the depth and language projections,
+respectively. Norm(·) denotes ℓ2 normalization, and Mean(·)
+averages the valid instruction features.
+The instruction query attends to the depth features to
+obtain an instruction-conditioned depth representation:
+α = softmax
+Zq
+τa
+
+, g = Z⊤α,
+(6)
+where τa controls the attention concentration, and αr mea-
+sures the relevance of depth region r to the instruction.
+We measure geometric mismatch using the cosine distance
+between the aggregated depth representation and the in-
+struction query, while normalized attention entropy measures
+attention ambiguity:
+m = 1 −cos(g, q)
+2
+, h = −
+PR
+r=1 αr log αr
+log R
+.
+(7)
+A larger m indicates weaker geometric agreement with
+the instruction, while a larger h indicates more ambiguous
+attention over the depth regions.
+Attention entropy measures how broadly the attention is
+distributed, but does not reflect the variation among the
+attended depth features. We therefore further measure their
+dispersion around the aggregated representation:
+sr = αr∥zr −g∥2
+2, S = diag(s1, . . . , sR).
+(8)
+
+
+Finally, the implicit geometric uncertainty is obtained as
+uimp
+t
+= fimp(m, h),
+(9)
+where fimp(·) denotes a learnable weighted sum of the two
+scores and their interaction.
+E. Dual-Source Reliability-Aware Historical Aggregation
+As illustrated in Figure 2(b), instruction relevance de-
+termines which historical observations are useful, while
+reliability determines how much they should contribute. We
+therefore combine the semantic and geometric uncertainty
+estimates defined in Eq. 4 and Eq. 9 into an observation
+reliability score.
+For each historical observation j, we first combine the
+semantic and geometric uncertainty estimates as
+Ej = λeuexp
+j
++ λduimp
+j
++ λeduexp
+j
+uimp
+j
+,
+(10)
+where λe, λd, and λed control the contributions of the two
+uncertainty sources and their interaction.
+We then convert the uncertainty Ej into a reliability score
+using
+ρj = ρmin + (1 −ρmin) exp(−Ej),
+(11)
+where ρmin sets the minimum reliability. Thus, a larger
+uncertainty produces a smaller reliability score.
+We first assign a relevance score sj to each historical
+observation, using its highest dot-product similarity to the
+projected instruction features. The scores are normalized
+among observations in the same grid cell [28]:
+βj =
+exp(sj)
+P
+k∈Jc exp(sk),
+(12)
+where Jc indexes the observations stored in cell c. A larger
+βj indicates greater relevance to the instruction relative to
+other observations in that cell.
+We then combine instruction relevance and observation
+reliability to form the historical representation of each grid
+cell [28]:
+{(βj, ρj, vj)}j∈Jc 7−→Hc
+Here, vj denotes the projected historical feature. The rel-
+evance score βj determines how strongly an observation
+matches the instruction, while ρj reduces the contribution
+of unreliable evidence.
+Finally, the aggregated history is added to the candidate
+representation:
+˜ec = ec + Hc.
+(13)
+F. Auxiliary Uncertainty Learning
+Since direct uncertainty annotations are unavailable, we
+train the two uncertainty estimators using relative cross-
+modal consistency. For the semantic branch, the matched
+RGB–instruction pair (Fv, Fi) is treated as a positive ex-
+ample, while a negative pair is constructed by cyclically
+shifting the instruction features within the mini-batch. The
+same strategy is applied to the depth–instruction pair (Fd, Fi)
+for the geometric branch.
+For each branch k ∈{exp, imp}, the matched pair is
+expected to have lower uncertainty than the mismatched pair.
+We enforce this ordering with a margin-based ranking loss:
+Lk
+rank =
+1
+|A|
+X
+j∈A
+
+γk + u+
+j −u−
+j
+
++ ,
+(14)
+where u+
+j
+and u−
+j
+denote the uncertainty scores of the
+positive and negative pairs, respectively, γk is the ranking
+margin, and [x]+ = max(x, 0).
+The two ranking objectives are combined as
+Laux = ωexpLexp
+rank + ωimpLimp
+rank,
+(15)
+where ωexp and ωimp control the contributions of the seman-
+tic and geometric branches.
+The auxiliary objective is added to the original navigation
+loss [28]:
+Ltotal = λIL (Lnav + Laux) ,
+(16)
+where λIL is the imitation-learning scale.
+G. Reliability-Guided Temporal Goal Update
+Reliability-Guided
+Temporal
+Goal
+Update
+(RGTU).
+Reliability-aware aggregation reduces the contribution of
+uncertain history, but residual errors may still cause abrupt
+changes in the predicted target. We therefore also use re-
+liability after prediction to regulate temporal goal updates.
+As shown in Figure 2(c), this inference-time adjustment
+combines the previous accepted goal with the current pre-
+diction only when the evidence is unreliable and the target
+displacement is large.
+Let ˆgt ∈[0, 1]2 denote the predicted target in normalized
+global map coordinates, and let ˜gt−1 denote the previously
+accepted target. Using the current observation reliability ρt
+from Eq. 11, we define the target displacement and update
+rate as
+∆t = ∥ˆgt −˜gt−1∥2,
+ηt = ηmin + (1 −ηmin)ρt,
+(17)
+where 0 < ηmin ≤1 sets the minimum contribution of the
+current prediction. Higher reliability gives a larger update
+rate and places more weight on the newly predicted target.
+We trigger interpolation only when both ∆t > δg and
+ρt < τρ hold. Here, δg is a displacement threshold in
+normalized map coordinates, and τρ is a reliability threshold.
+The accepted target is
+˜gt =
+(
+(1 −ηt)˜gt−1 + ηtˆgt,
+if triggered,
+ˆgt,
+otherwise.
+(18)
+The first prediction is accepted directly because no previous
+goal is available. For later active steps, reliable predictions
+and small target changes remain unchanged. When interpola-
+tion is triggered, the refined target lies between the previous
+accepted goal and the raw prediction. The positive update
+rate retains a contribution from the new prediction rather than
+simply holding the previous goal; it does not impose a fixed
+UAV movement distance. The update introduces no trainable
+parameters and changes neither the training objective nor the
+direction and progress predictions.
+
+
+TABLE I: Comparison with state-of-the-art methods on the CityNav benchmark. SR is the primary evaluation metric.
+Underlined SR values indicate the best results on the original CityNav dataset [3], while † denotes results on the refined
+dataset [28]. Bold values indicate the best results.
+Val-Seen
+Val-Unseen
+Test-Unseen
+Category
+Methods
+NE↓
+SR↑
+OSR↑SPL↑
+NE↓
+SR↑
+OSR↑SPL↑
+NE↓
+SR↑
+OSR↑SPL↑Avg.SR↑
+Seq2Seq [CVPR18] 257.1
+1.8
+7.8
+1.6
+317.4
+0.8
+8.8
+0.6
+245.3
+1.5
+8.3
+1.3
+1.4
+CMA [ECCV20] 240.8
+1.0
+9.4
+0.9
+268.8
+0.7
+7.9
+0.6
+252.6
+0.8
+9.7
+0.8
+0.8
+Learning
+MGP [ICCV25]
+56.6
+10.2
+22.2
+7.9
+72.7
+6.4
+15.2
+5.1
+85.1
+6.7
+18.2
+5.2
+7.8
+NavGPT [AAAI24] 234.5
+0.0
+4.3
+0.0
+345.5
+0.0
+4.5
+0.0
+342.9
+0.0
+2.4
+0.0
+0.0
+Zero-shot
+QwenVL [arXiv23] 573.0
+0.0
+0.9
+0.0
+324.2
+0.0
+2.8
+0.0
+455.4
+0.0
+1.2
+0.0
+0.0
+AerialVLN [ICCV23]
+65.6
+9.8
+23.8
+8.6
+81.8
+6.8
+17.9
+5.7
+64.1
+8.1
+19.1
+5.9
+8.2
+FlightGPT [EMNLP25]
+66.1
+17.6
+30.3
+15.8
+68.1
+14.7
+29.3
+13.2
+76.2
+21.2
+35.4
+19.2
+17.8
+FLAME [AAAI25]
+59.3
+19.4
+29.5
+17.2
+69.6
+14.8
+28.3
+13.9
+80.4
+20.8
+32.4
+19.2
+18.4
+DroneNav [Neuro26]
+54.3
+18.9
+36.7
+17.4
+63.5
+15.1
+25.8
+13.3
+74.9
+22.5
+30.2
+20.4
+18.8
+GeoNav [PR26]
+58.6
+21.8
+39.9
+12.3
+64.1
+16.9
+35.5
+9.9
+73.5
+25.9
+41.6
+16.0
+21.5
+HETT [AAAI26]
+45.2
+25.2
+48.4
+23.0
+62.1
+17.5
+25.1
+14.5
+72.9
+23.0
+39.3
+17.0
+21.9
+HTNav [CVPR26]
+47.2
+28.3
+47.9
+25.1
+59.8
+15.9
+34.4
+13.6
+68.5
+22.2
+41.0
+19.6
+22.1
+Agentic
+HETT†
+[AAAI26]
+38.6
+29.0
+48.3
+24.4
+53.1
+18.7
+35.2
+15.5
+42.7
+25.7
+46.6
+20.8
+24.5
+SURE
+38.6
+28.9↑0.6
+47.9
+24.6
+57.3
+19.5↑3.6
+33.5
+16.6
+43.5
+27.8↑5.6
+46.6
+22.8
+25.4↑3.3
+Ours
+SURE†
+37.8
+30.5↑1.5
+48.8
+26.3
+52.9
+20.2↑1.5
+36.6
+17.7
+40.1
+30.8↑5.1
+50.7
+26.4
+27.2↑2.7
+TABLE II: Comparison with state-of-the-art methods on the CityNav test-unseen split across the Easy, Medium, and
+Hard subsets. SR is the primary evaluation metric. Bold values indicate the best results.
+Easy
+Medium
+Hard
+Methods
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+NE↓
+SR↑
+OSR↑
+SPL↑
+Avg.SR↑
+Seq2Seq [CVPR18]
+238.8
+3.07
+14.70
+2.64
+246.5
+0.43
+3.87
+0.38
+253.1
+0.48
+4.38
+0.44
+1.5
+CMA [ECCV20]
+260.7
+0.49
+16.69
+0.44
+241.2
+1.10
+7.67
+1.09
+253.8
+0.96
+1.64
+0.95
+0.8
+MGP [ICCV25]
+98.9
+6.15
+39.89
+5.48
+90.9
+6.29
+21.47
+6.21
+90.0
+6.80
+12.10
+6.78
+6.7
+GeoNav [PR26]
+66.1
+26.11
+40.17
+15.29
+53.8
+22.90
+39.67
+17.19
+68.9
+16.79
+22.92
+12.58
+21.9
+HTNav [CVPR26]
+68.9
+19.99
+45.18
+14.94
+68.2
+20.40
+39.44
+18.69
+68.1
+21.91
+34.14
+21.11
+22.2
+HETT [AAAI26]
+41.08
+28.58
+51.43
+20.38
+44.13
+24.02
+45.02
+20.93
+45.36
+23.22
+41.92
+21.28
+25.7
+SURE
+40.75 31.49↑2.9
+53.39
+24.27
+40.68 30.01↑6.0
+48.87
+26.89
+39.81
+31.33↑8.1
+49.18
+29.16
+30.8↑5.1
+III. EXPERIMENTS
+A. Experimental Settings
+1) Datasets. We evaluate SURE on the original CityNav
+benchmark [3] and its refined version [28]. The original
+dataset contains 5,850 target objects and 32,637 instruction–
+trajectory pairs collected through human demonstrations. It
+comprises four splits: Training, Validation Seen, Validation
+Unseen, and Test Unseen. Evaluation episodes are further
+grouped into Easy, Medium, and Hard subsets according
+to the straight-line distance between the starting position
+and the target [31]. The refined version corrects landmark
+annotations and removes 311 instruction–trajectory pairs
+without valid landmark references, retaining 32,326 pairs.
+The navigation environment uses orthographic RGB and
+depth images generated from SensatUrban point clouds [32],
+covering 13 urban blocks in Birmingham and 33 in Cam-
+bridge. These images provide the visual and geometric obser-
+vations available to the UAV during navigation. Geographic
+priors, including landmark locations and polygon boundaries,
+are obtained from CityRefer [33].
+2) Evaluation Metrics. We report four standard navigation
+metrics [9]: Navigation Error (NE), Success Rate (SR),
+Oracle Success Rate (OSR), and Success weighted by Path
+Length (SPL). NE measures the mean horizontal distance
+between the final agent position and the target. SR is the
+percentage of episodes ending within 20 meters of the target,
+while OSR measures the percentage that reach this threshold
+at any point along the trajectory. SPL evaluates navigation
+success while accounting for path efficiency.
+3) Implementation Details. In our experiments, RGB fea-
+tures are extracted using Darknet [34], while instructions are
+encoded with BERT [35]. Depth features are obtained from a
+ResNet-50 encoder initialized with DD-PPO pretraining [36].
+The historical grid size [28] is set to 5 × 5, and both
+uncertainty branches use 256-dimensional projection spaces.
+The model is trained for 5 epochs on a single NVIDIA
+A100 GPU using Adam [37], with a batch size of 12 and
+a learning rate of 10−4. For SAUE, we use seven Sinkhorn
+iterations [29] with an entropy regularization coefficient of
+0.1. The attention temperature in GCUE is set to 0.1. Both
+auxiliary ranking losses use a margin of 0.1 and a weight of
+
+
+0%
+10%
+20%
+30%
+40%
+Corrupted historical observations (%)
+15
+20
+25
+30
+Success rate (%)
+(a) Robustness to corrupted history
+Relevance only
+Constant reliability
+Joint reliability
+0
+20
+40
+60
+Raw goal prediction error (m)
+0
+15
+30
+45
+60
+Refined goal prediction error (m)
+(b) Reliability-guided goal updates
+Improved
+Worsened
+Fig. 3: Quantitative analysis of reliability-aware naviga-
+tion. (a) Navigation performance under increasing historical
+corruption. Shaded bands indicate standard deviations across
+seeds. (b) Goal prediction errors before and after reliability-
+guided updates. Points below the diagonal indicate reduced
+errors.
+0.05. We set the reliability floor to 0.2, with λe = λd = 0.5
+and λed = 0.25. The UAV altitude is fixed at 50 meters, and
+each episode contains at most 20 navigation steps. During
+inference, RGTU uses a minimum update rate of 0.5, a target
+displacement threshold of 0.1, and a reliability threshold of
+0.8. The displacement threshold is measured in normalized
+map coordinates.
+B. Comparison with State-of-the-Art
+1) Overall Comparison. Table I reports navigation re-
+sults on Val-Seen, Val-Unseen, and Test-Unseen. We com-
+pare three groups of baselines: learning-based methods
+(Seq2Seq, CMA, and MGP), zero-shot methods (NavGPT
+and QwenVL), and agentic methods (AerialVLN, FlightGPT,
+FLAME, DroneNav, GeoNav, HETT, and HTNav). On the
+original CityNav dataset, SURE achieves SR of 28.9%,
+19.5%, and 27.8%, with absolute gains of 0.6%, 3.6%, and
+5.6% over HTNav [31], respectively. HTNav has the highest
+average SR among the original-setting baselines, and our
+method raises this average from 22.1% to 25.4%. On the
+test-unseen split, NE decreases from 68.5 to 43.5 meters,
+while SPL increases from 19.6% to 22.8%.
+On the refined CityNav dataset, SURE† achieves absolute
+SR gains of 1.5%, 1.5%, and 5.1% over HETT† [28] across
+the same three splits. Average SR increases from 24.5% to
+27.2%. On the test-unseen split, SPL rises from 20.8% to
+26.4%, an absolute gain of 5.6%, while NE decreases by
+2.6 meters. These results show improvements in both target
+localization and path efficiency across the two data settings.
+2) Comparison across Task Difficulties. Table II re-
+ports results on the Easy, Medium, and Hard subsets of
+the test-unseen split, the most challenging evaluation split
+in CityNav. SURE achieves SR of 31.49%, 30.01%, and
+31.33%, with absolute gains of 2.91%, 5.99%, and 8.11%
+over HETT [28], respectively. The corresponding absolute
+SPL gains are 3.89%, 5.96%, and 7.88%. On Hard tasks,
+our method reduces NE from 45.36 to 39.81 meters while
+raising SPL from 21.28% to 29.16%. The larger gains
+on Medium and Hard tasks suggest that uncertainty-aware
+historical memory is particularly beneficial for long-horizon
+navigation.
+TABLE III: Ablation experiments of key components. All
+entries refer to the test-Unseen split. ∆denotes SR gains
+over Baseline + Depth in percentage points.
+Methods
+NE↓
+OSR↑
+SPL↑
+SR↑
+∆
+Baseline
+42.7
+46.6
+20.8
+25.7
+–
++ Depth
+43.1
+47.1
+21.5
+26.3
+–
++ SAUE §II-C
+41.5
+48.1
+22.8
+28.1
++1.8
++ GCUE §II-D
+42.3
+47.2
+22.1
+27.1
++0.8
++ Aggregation §II-E
+40.5
+49.9
+25.2
+29.8
++3.5
++ RGTU §II-G
+40.1
+50.7
+26.4
+30.8
++4.5
+C. Quantitative and Qualitative Analysis
+1) Quantitative Analysis of Reliability-Aware Navi-
+gation. Figure 3(a) compares three historical aggregation
+strategies under increasing corruption. Joint reliability con-
+sistently achieves higher SR than relevance-only aggregation
+and constant reliability weighting. Its advantage becomes
+more pronounced as corruption increases, suggesting that
+observation-dependent reliability helps limit the influence of
+unreliable history beyond uniform downweighting.
+Figure 3(b) compares goal prediction errors before and
+after RGTU at steps where the update is triggered. Most
+points lie below the diagonal, indicating reduced prediction
+errors, although some updates increase them. Together, these
+trends suggest that reliability-aware aggregation and tem-
+poral goal updates help address unreliable evidence during
+memory retrieval and target prediction, respectively.
+2) Qualitative Analysis of Long-horizon Navigation. To
+examine navigation behavior over long distances, we visu-
+alize two Test-Unseen episodes in Cambridge. As shown in
+Figure 4, our predicted endpoints lie close to the ground-truth
+destinations in both examples. The predicted trajectories also
+take more direct routes, avoiding several turns present in the
+reference trajectories. The consecutive observations below
+each example show the changing local views during naviga-
+tion. These cases illustrate that our method can approach the
+intended targets without closely reproducing the reference
+paths, supporting the quantitative gains in navigation success
+and path efficiency.
+D. Ablation Study
+1) Effect of Key Components. To examine how uncertainty
+estimation, historical aggregation, and temporal goal updates
+contribute to navigation, we conduct ablation experiments
+On the test-unseen split. We use Baseline + Depth as the
+reference to distinguish the benefits of uncertainty modeling
+from those of additional geometric input. As shown in
+Table III, adding depth alone improves SR from 25.7% to
+26.3%, but slightly increases NE from 42.7 to 43.1 meters.
+This suggests that additional geometric information does not
+necessarily lead to more accurate target localization.
+Adding SAUE or GCUE individually raises SR to 28.1%
+or 27.1%, corresponding to gains of 1.8 and 0.8 percentage
+points over the reference. Both components also improve
+SPL and reduce NE, supporting the value of assessing the
+reliability of semantic and geometric evidence. The larger
+
+
+Fig. 4: Long-horizon navigation on the test-unseen split. Two examples in Cambridge compare ground-truth trajectories
+(red) with predicted trajectories (blue). Red and orange pins mark the ground-truth and predicted endpoints, respectively.
+The lower panels show observations at three consecutive navigation steps.
+gain from SAUE indicates that semantic ambiguity is par-
+ticularly relevant in this setting. Combining both estimators
+through reliability-aware historical aggregation achieves an
+SR of 29.8% and an SPL of 25.2%, suggesting that the two
+sources provide useful information for selecting historical
+evidence.
+RGTU further increases SR from 29.8% to 30.8% and SPL
+from 25.2% to 26.4%, while reducing NE from 40.5 to 40.1
+meters. These improvements suggest that controlling target
+updates remains beneficial even after unreliable history has
+been downweighted. The full model achieves the best results
+across all four metrics, supporting the use of reliability
+during both historical aggregation and target prediction.
+TABLE IV: Comparison of visual encoders. Results are
+reported on the Val-Unseen split of the original CityNav
+dataset. NE is measured in meters; SR, OSR, and SPL are
+percentages. ∆denotes SR differences relative to CLIP in
+percentage points.
+Methods
+NE↓
+SR↑
+OSR↑
+SPL↑
+∆
+CLIP
+55.87
+14.05
+34.15
+10.46
+–
+DINOv2
+55.32
+17.46
+32.81
+15.09
++3.41
+Darknet
+57.30
+19.50
+33.50
+16.60
++5.45
+2) Effect of different visual encoders. To examine the
+influence of visual representations, we evaluate CLIP [38]
+and DINOv2 [39] alongside our default Darknet encoder
+on the Val-Unseen split of the original CityNav dataset.
+All parameters of the CLIP and DINOv2 visual encoders
+remain frozen during training. As shown in Table IV, Darknet
+achieves the highest SR of 19.50% and SPL of 16.60%,
+exceeding CLIP by 5.45 and 6.14 percentage points and
+DINOv2 by 2.04 and 1.51 percentage points, respectively.
+DINOv2 yields the lowest NE, while CLIP achieves the
+highest OSR, indicating that the encoder ranking depends
+on the evaluation metric.
+IV. CONCLUSION
+In
+this
+paper,
+we
+presented
+SURE,
+a
+dual-source
+uncertainty-aware historical memory model for AVLN. The
+model estimates explicit semantic uncertainty from RGB–
+instruction alignment and implicit geometric uncertainty
+from instruction-conditioned depth evidence. These estimates
+guide historical aggregation to reduce the contribution of
+unreliable observations. We further introduced a reliability-
+guided temporal goal update that moderates abrupt target
+changes under low reliability without adding trainable pa-
+rameters. Experiments on CityNav datasets show state-of-
+the-art performance across all evaluation splits, with larger
+gains on more difficult tasks. These results demonstrate the
+value of assessing historical reliability for aerial navigation.
+REFERENCES
+[1] S. Liu, H. Zhang, Y. Qi, P. Wang, Y. Zhang, and Q. Wu, “AerialVLN:
+Vision-and-language navigation for UAVs,” in Proceedings of the
+IEEE International Conference on Computer Vision, 2023, pp. 15 384–
+15 394.
+[2] Y. Fan, W. Chen, T. Jiang, C. Zhou, Y. Zhang, and X. Wang,
+“Aerial vision-and-dialog navigation,” in Findings of the Association
+for Computational Linguistics, 2023.
+[3] J. Lee, T. Miyanishi, S. Kurita, K. Sakamoto, D. Azuma, Y. Matsuo,
+and N. Inoue, “CityNav: A large-scale dataset for real-world aerial
+navigation,” in Proceedings of the IEEE International Conference on
+Computer Vision, 2025, pp. 5912–5922.
+
+
+[4] Y. Gao, C. Li, Z. You, J. Liu, Z. Li, P. Chen, Q. Chen, Z. Tang,
+L. Wang, P. Yang, Y. Tang, Y. Tang, S. Liang, S. Zhu, Z. Xiong,
+Y. Su, X. Ye, J. Li, Y. Ding, D. Wang, X. Li, Z. Wang, and B. Zhao,
+“Openfly: A comprehensive platform for aerial vision-language navi-
+gation,” in Proceedings of the International Conference on Learning
+Representations, 2026.
+[5] R. Wu, Y. Zhang, J. Chen, L. Huang, S. Zhang, X. Zhou, L. Wang,
+and S. Liu, “Aeroduo: Aerial duo for uav-based vision and language
+navigation,” in Proceedings of the ACM International Conference on
+Multimedia, 2025.
+[6] W. Jiang, L. Wang, K. Huang, W. Fan, J. Liu, S. Liu, H. Duan,
+B. Xu, and X. Ji, “Longfly: Long-horizon uav vision-and-language
+navigation with spatiotemporal context integration,” arXiv preprint
+arXiv:2512.22010, 2025.
+[7] Y. Ning, G. Zhao, Y. Qin, S. Liu, Y. Liu, L. Lin, and G. Li,
+“Lookasidevln: Direction-aware aerial vision-and-language naviga-
+tion,” in Proceedings of the IEEE Conference on Computer Vision
+and Pattern Recognition, 2026.
+[8] Y. Liu, C. Xu, K. Xiao, Y. Wu, and Z. Li, “Gpod: Geographic priors
+and object detection for candidate-guided target localization in city-
+scale uav vision-and-language navigation,” Drones, 2026.
+[9] P. Anderson, Q. Wu, D. Teney, J. Bruce, M. Johnson, N. S¨underhauf,
+I. Reid, S. Gould, and A. Van Den Hengel, “Vision-and-language nav-
+igation: Interpreting visually-grounded navigation instructions in real
+environments,” in Proceedings of the IEEE Conference on Computer
+Vision and Pattern Recognition, 2018.
+[10] Y. Qi, Q. Wu, P. Anderson, X. Wang, W. Y. Wang, C. Shen, and
+A. van den Hengel, “REVERIE: Remote embodied visual referring
+expression in real indoor environments,” in Proceedings of the IEEE
+Conference on Computer Vision and Pattern Recognition, 2020.
+[11] A. Ku, P. Anderson, R. Patel, E. Ie, and J. Baldridge, “Room-
+across-room: Multilingual vision-and-language navigation with dense
+spatiotemporal grounding,” in Proceedings of the Conference on
+Empirical Methods in Natural Language Processing, 2020.
+[12] J. Krantz, E. Wijmans, A. Majumdar, D. Batra, and S. Lee, “Beyond
+the nav-graph: Vision-and-language navigation in continuous environ-
+ments,” in Proceedings of the European Conference on Computer
+Vision.
+Springer International Publishing, 2020, pp. 104–120.
+[13] D. An, Y. Qi, Y. Li, Y. Huang, L. Wang, T. Tan, and J. Shao, “Bevbert:
+Multimodal map pre-training for language-guided navigation,” in Pro-
+ceedings of the IEEE International Conference on Computer Vision,
+2023.
+[14] A. Kamath, P. Anderson, S. Wang, J. Y. Koh, A. Ku, A. Waters,
+Y. Yang, J. Baldridge, and Z. Parekh, “A new path: Scaling vision-
+and-language navigation with synthetic instructions and imitation
+learning,” in Proceedings of the IEEE Conference on Computer Vision
+and Pattern Recognition, 2023.
+[15] A. Majumdar, A. Shrivastava, S. Lee, P. Anderson, D. Parikh, and
+D. Batra, “Improving vision-and-language navigation with image-text
+pairs from the web,” in Proceedings of the European Conference on
+Computer Vision, 2020.
+[16] S. Shen, L. H. Li, H. Tan, M. Bansal, A. Rohrbach, K. Chang, Z. Yao,
+and K. Keutzer, “How much can CLIP benefit vision-and-language
+tasks?” in Proceedings of the International Conference on Learning
+Representations, 2022.
+[17] Q. Zheng, D. Liu, C. Wang, J. Zhang, D. Wang, and D. Tao, “Esceme:
+Vision-and-language navigation with episodic scene memory,” Inter-
+national Journal of Computer Vision, vol. 133, no. 1, pp. 254–274,
+2025.
+[18] X. Wang, D. Yang, Z. Wang, H. Kwan, J. Chen, W. Wu, H. Li,
+Y. Liao, and S. Liu, “Towards realistic UAV vision-language naviga-
+tion: Platform, benchmark, and methodology,” in Proceedings of the
+International Conference on Learning Representations, 2025.
+[19] Y. Gao, Z. Wang, P. Han, L. Jing, D. Wang, and B. Zhao, “Exploring
+spatial representation to enhance LLM reasoning in aerial vision-
+language navigation,” arXiv preprint arXiv:2410.08500, 2024.
+[20] H. Cai, J. Dong, J. Tan, J. Deng, S. Li, Z. Gao, H. Wang, Z. Su,
+A. Sumalee, and R. Zhong, “FlightGPT: Towards generalizable and in-
+terpretable UAV vision-and-language navigation with vision-language
+models,” in Proceedings of the Conference on Empirical Methods
+in Natural Language Processing.
+Association for Computational
+Linguistics, 2025, pp. 6659–6676.
+[21] S. Chen, P.-L. Guhur, C. Schmid, and I. Laptev, “History aware mul-
+timodal transformer for vision-and-language navigation,” in Advances
+in Neural Information Processing Systems, vol. 34, 2021.
+[22] Y. Qiao, Y. Qi, Y. Hong, Z. Yu, P. Wang, and Q. Wu, “HOP: History-
+and-order aware pre-training for vision-and-language navigation,” in
+Proceedings of the IEEE Conference on Computer Vision and Pattern
+Recognition, 2022.
+[23] H. Wang, W. Wang, W. Liang, C. Xiong, and J. Shen, “Structured
+scene memory for vision-language navigation,” in Proceedings of the
+IEEE Conference on Computer Vision and Pattern Recognition, 2021,
+pp. 8455–8464.
+[24] S. Chen, P.-L. Guhur, M. Tapaswi, C. Schmid, and I. Laptev, “Think
+global, act local: Dual-scale graph transformer for vision-and-language
+navigation,” in Proceedings of the IEEE Conference on Computer
+Vision and Pattern Recognition, 2022.
+[25] Z. Wang, X. Li, J. Yang, Y. Liu, and S. Jiang, “GridMM: Grid
+memory map for vision-and-language navigation,” in Proceedings of
+the IEEE International Conference on Computer Vision, 2023, pp.
+15 625–15 636.
+[26] R. Liu, X. Wang, W. Wang, and Y. Yang, “Bird’s-eye-view scene
+graph for vision-language navigation,” in Proceedings of the IEEE
+International Conference on Computer Vision, 2023.
+[27] R. Liu, W. Wang, and Y. Yang, “Volumetric environment represen-
+tation for vision-language navigation,” in Proceedings of the IEEE
+Conference on Computer Vision and Pattern Recognition, 2024.
+[28] X. Ding, J. Gao, C. Pan, W. Wang, and J. Qin, “History-enhanced
+two-stage transformer for aerial vision-and-language navigation,” in
+Proceedings of the AAAI Conference on Artificial Intelligence, vol. 40,
+no. 22, 2026, pp. 18 225–18 233.
+[29] M. Cuturi, “Sinkhorn distances: Lightspeed computation of optimal
+transport,” in Advances in Neural Information Processing Systems,
+vol. 26, 2013.
+[30] G. Peyr´e and M. Cuturi, “Computational optimal transport,” Founda-
+tions and Trends in Machine Learning, vol. 11, no. 5–6, pp. 355–607,
+2019.
+[31] C. Fan, C. Pan, Z. Liu, N. Liu, and J. Qin, “HTNav: A hybrid
+navigation framework with tiered structure for urban aerial vision-
+and-language navigation,” in Proceedings of the IEEE Conference on
+Computer Vision and Pattern Recognition, 2026, pp. 10 976–10 985.
+[32] Q. Hu, B. Yang, S. Khalid, W. Xiao, N. Trigoni, and A. Markham,
+“SensatUrban: Learning semantics from urban-scale photogrammetric
+point clouds,” International Journal of Computer Vision, vol. 130,
+no. 2, pp. 316–343, 2022.
+[33] T. Miyanishi, F. Kitamori, S. Kurita, J. Lee, M. Kawanabe, and
+N. Inoue, “CityRefer: Geography-aware 3D visual grounding dataset
+on city-scale point cloud data,” in Advances in Neural Information
+Processing Systems, 2023.
+[34] J. Redmon and A. Farhadi, “YOLOv3: An incremental improvement,”
+arXiv preprint arXiv:1804.02767, 2018.
+[35] J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova, “BERT: Pre-
+training of deep bidirectional transformers for language understand-
+ing,” in Proceedings of the Conference of the North American Chapter
+of the Association for Computational Linguistics: Human Language
+Technologies, 2019, pp. 4171–4186.
+[36] E. Wijmans, A. Kadian, A. Morcos, S. Lee, I. Essa, D. Parikh,
+M. Savva, and D. Batra, “DD-PPO: Learning near-perfect PointGoal
+navigators from 2.5 billion frames,” in Proceedings of the International
+Conference on Learning Representations, 2020.
+[37] D. P. Kingma and J. Ba, “Adam: A method for stochastic optimiza-
+tion,” in Proceedings of the International Conference on Learning
+Representations, 2015.
+[38] A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal,
+G. Sastry, A. Askell, P. Mishkin, J. Clark, G. Krueger, and I. Sutskever,
+“Learning transferable visual models from natural language supervi-
+sion,” in Proceedings of the International Conference on Machine
+Learning, vol. 139.
+PMLR, 2021, pp. 8748–8763.
+[39] M. Oquab, T. Darcet, T. Moutakanni, H. Vo, M. Szafraniec, V. Khali-
+dov, P. Fernandez, D. Haziza, F. Massa, A. El-Nouby, M. Assran,
+N. Ballas, W. Galuba, R. Howes, P. Huang, S. Li, I. Misra, M. G.
+Rabbat, V. Sharma, G. Synnaeve, H. Xu, H. J´egou, J. Mairal, P. La-
+batut, A. Joulin, and P. Bojanowski, “Dinov2: Learning robust visual
+features without supervision,” arXiv preprint arXiv:2304.07193, 2023.

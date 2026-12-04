@@ -1,0 +1,1929 @@
+World Models on Segmentation Features enable Mask-Guided Planning
+Lorenzo Bianchi1,2
+Luca Barsellotti1
+Fabrizio Falchi1
+Nicola Messina1
+Fabio Carrara1
+1CNR-ISTI, Italy
+2University of Pisa, Italy
+{name.surname}@isti.cnr.it
+Abstract
+Latent world models typically rely on full RGB goal im-
+ages to guide trajectory optimization, an assumption that
+is impractical in real-world scenarios and highly sensitive
+to task-irrelevant visual shifts. In this work, we show that
+mask-based visual planning offers a robust and practical
+alternative, provided the optimization landscape is guided
+by an informative geometric cost function. By employing
+distance-aware formulations like Generalized Intersection
+over Union (gIoU), the planner receives continuous, non-
+local optimization signals across the scene to drive effec-
+tive trajectory search. Building on this principle, we in-
+troduce SAM-WM, an action-conditioned world model that
+replaces goal images with language-grounded destination
+masks.
+By learning forward dynamics directly over the
+dense latent representations of a frozen Segment Anything 3
+(SAM3) backbone, SAM-WM pairs action-conditioned fea-
+ture forecasting with promptable mask decoding to evalu-
+ate candidate plans under a gIoU objective via the Cross-
+Entropy Method.
+Across four diverse navigation, reach-
+ing, and manipulation benchmarks, SAM-WM substantially
+outperforms naive mask-adapted world models baselines,
+while matching or exceeding privileged RGB-goal mod-
+els on complex spatial tasks without ever observing a tar-
+get image.
+The source code is available at: https:
+//lorebianchi98.github.io/SAM-WM/.
+1. Introduction
+Predictive world models have emerged as a transformative
+paradigm for robotic decision making. By learning environ-
+ment transitions from offline data, these architectures fore-
+cast future latent states conditioned on past observations
+and candidate actions. This enables real-time Model Pre-
+dictive Control (MPC): rather than relying on reactive poli-
+cies or physical trial-and-error, an agent internally simulates
+rollouts to optimize trajectories directly toward a desired
+outcome. Because physical domains cannot easily be re-
+duced to low-dimensional state vectors, recent frameworks
+successfully execute MPC directly over learned visual rep-
+resentations, driving control from raw camera observations.
+Despite these advances, current visual world models suf-
+fer from a fundamental deployment bottleneck: the visual
+goal-image assumption. Existing methods treat control as a
+visual matching game, requiring a pixel-perfect photograph
+of the completed target scene to serve as a latent feature
+goal. In practical robotics, capturing such an image in ad-
+vance is often unfeasible, and matching across full feature
+representations inevitably forces the optimizer to account
+for irrelevant background details alongside the object of in-
+terest.
+Humans do not specify goals through photographs, but
+through language and spatial arrangements (e.g., ”move the
+blue block into the center slot”). Bridging this gap demands
+a world model that disregards visual clutter and plans purely
+through the lens of semantic geometry.
+We argue that visual world modeling should move away
+from the restrictive assumption of goal images, which may
+be difficult, if not impossible, to obtain in practical robotic
+scenarios. We deem that an alternative, more practical goal
+specification is preferable in many downstream scenarios.
+Specifically, in this work, we explore textual descriptions
+and binary masks as a more realistic way to identify the
+object of interest and its desired target location. By jointly
+exploiting semantic identity and geometric positioning, the
+planning objective can be more directly defined around the
+task-relevant entities.
+Crucially, we demonstrate that open-vocabulary mask
+planning is practically feasible and achieves comparable
+performance with image-conditioned approaches despite
+requiring significantly less information at test time—as des-
+tination masks can simply be drawn or sketched by a hu-
+man user on the initial frame.
+This parity is achievable
+through an action-conditioned latent world model that ac-
+curately forecasts dynamics and decodes masks from lan-
+guage prompts, paired with an appropriate geometric cost
+function that supplies well-behaved distance signals during
+trajectory optimization.
+To realize this formulation in practice, we introduce
+SAM-WM (SAM-World Model). Our system learns action-
+arXiv:2612.01651v1  [cs.CV]  1 Dec 2026
+
+
+conditioned transition dynamics directly over the dense fea-
+ture representations of a frozen foundation model (SAM3),
+decoding open-vocabulary target masks on the fly to guide
+zero-order Model Predictive Control via Generalized Inter-
+section over Union (gIoU).
+In summary, our key contributions are as follows:
+• We formulate the visual planning problem around
+language-queried destination masks, eliminating the im-
+practical requirement of pixel-perfect target images.
+• We analyze the optimization dynamics of mask-based
+planning, demonstrating that Generalized Intersection
+over Union (gIoU) provides a well-behaved, non-local
+cost landscape across disjoint states.
+• We instantiate this paradigm with SAM-WM, an action-
+conditioned world model trained directly on the dense
+feature space of a frozen SAM3 backbone. Across four
+diverse 2D and 3D control environments, SAM-WM sub-
+stantially outperforms existing mask-adapted baselines
+and matches or exceeds the success rates of models that
+rely on privileged, full-scene RGB goal images.
+2. Related Work
+2.1. Joint Embedding Predictive Architectures for
+Visual Planning
+Joint Embedding Predictive Architectures (JEPAs) [15] of-
+fer an effective paradigm for visual world modeling by fore-
+casting transitions directly in representation space rather
+than generating pixels. Operating entirely in feature space
+avoids the heavy compute, visual artifacts, and training in-
+stability of generative video rollouts.
+A natural substrate for JEPA-style world models is pro-
+vided by the DINO family of self-supervised vision trans-
+formers [8, 10, 19, 22]. These foundation models learn rep-
+resentations that naturally combine semantic understand-
+ing with fine spatial and geometric structure, such as ob-
+ject boundaries and scene layout, all without manual labels.
+DINO-WM [27] trains a transition model over frozen DI-
+NOv2 patch features and plans by rolling the model for-
+ward and matching predicted features against those ex-
+tracted from a goal image.
+DINO-World [2] scales the
+same idea to large, uncurated video datasets and fine-tunes
+the predictor into an action-conditioned planner. A related
+family of Joint Embedding Predictive Architectures [15],
+including V-JEPA [1, 4, 17], learns comparable dynamics
+through video feature prediction at a much larger scale.
+Other work asks how much of this machinery is actu-
+ally necessary. LeWM [16] trains an end-to-end JEPA di-
+rectly from pixels using only two loss terms, while plan-
+ning up to 48 times faster than world models built on
+frozen foundation-model backbones. PLDM [24], follow-
+ing an earlier analysis of failure modes in JEPA training un-
+der static distractors [23], compares JEPA-based planning
+with offline reinforcement learning on reward-free data. C-
+JEPA [18] further extends masked feature prediction from
+patches to object-level slots.
+Despite architectural differences, these world models
+rely on target visual observations, requiring users to supply
+a complete goal image to guide feature matching. This rigid
+dependence motivates approaches that preserve the spatial
+richness of visual features while enabling more flexible,
+non-image goal specifications.
+2.2. Forecasting Segmentation and Scene Structure
+A complementary line of work uses pretrained visual fea-
+tures not for planning toward an image goal, but for fore-
+casting the future structure of a scene. While state-of-the-
+art promptable segmentation relies predominantly on the
+Segment Anything family [7, 13, 21] to query representa-
+tions and extract dense object masks, existing approaches
+that forecast future scene structure still depend almost ex-
+clusively on self-supervised representations such as DI-
+NOv2. For instance, DINO-Foresight [12] and VFMF [6]
+forecast future DINOv2 features to anticipate downstream
+scene-understanding outputs like semantic segmentation
+and depth, with VFMF employing flow matching to sam-
+ple multiple plausible futures.
+These methods confirm that feature-space forecasting
+can remain grounded in dense, per-pixel semantics rather
+than relying only on an abstract global representation. This
+property is especially relevant for tasks in which the desired
+outcome refers to particular objects or regions of a scene.
+However, existing future-segmentation methods do not
+explore whether features from promptable segmentation
+models like SAM-3 [7], which natively support open-
+vocabulary text querying, can themselves serve as an ef-
+fective substrate for forward predictive modeling. More-
+over, they are neither action-conditioned nor integrated into
+closed-loop control: they predict how a fixed, closed set of
+semantic categories will evolve passively, rather than fore-
+casting the consequences of specific agent actions. Con-
+sequently, while they demonstrate that dense spatial pre-
+dictions are feasible in latent space, they do not con-
+nect those representations to controllable actions, language-
+guided prompting, or flexible goal-directed planning.
+3. Method
+We introduce a mask-based visual planning framework that
+enables robotic control directly from language queries and
+spatial destination masks, bypassing the need for complete
+target images. In Section 3.1, we formalize our problem
+setting and mask-based task specification. Section 3.2 intro-
+duces our planning framework, describing its core architec-
+ture components (Section 3.2.1), the feature-space training
+objective (Section 3.2.2), and the geometric cost functions
+used for trajectory optimization (Section 3.2.3).
+
+
+Encoder
+(SAM3)
+⋯
+Decoder
+(SAM 3)
+“the T-shaped block”
+“the blue dot”
+Goal speciﬁcation:
+●Object description
+●Destination Mask
+(no goal image needed)
+Optimized at inference-time via MPC
+Planning Cost Function (e.g., gIoU)
+Figure 1. Architecture of SAM-WM. At timestep t, given a history of H recent RGB observations ot−H+1:t, the frozen SAM3 image
+encoder encϕ extracts dense feature maps ft−H+1:t. Conditioned on candidate action sequences at:t+T −1, the transition model pθ forecasts
+future latent features ˆft+1:t+T . Guided by textual query l, the frozen SAM3 mask decoder decψ decodes predicted object masks ˆ
+Mk.
+During MPC, candidate plans are evaluated by computing the gIoU between the terminal predicted mask ˆ
+Mt+T and the target mask Mg.
+3.1. Problem Setting and Formulation
+Preliminaries.
+Following prior work in visual world
+models [16, 24, 27], we consider vision-based control tasks
+under partial observability. At timestep t, the agent receives
+a raw visual observation in the form of an RGB image
+ot ∈O and executes a continuous action at ∈A. The en-
+vironment dynamics follow an unknown transition distribu-
+tion p(ot+1 | o≤t, a≤t), which governs future observations
+given the history of interactions. The goal is to learn an
+action-conditioned predictive world model from an offline
+dataset of unannotated trajectories and deploy it for online
+closed-loop planning.
+Problem Formulation.
+Unlike conventional visual world
+models that require a complete, photorealistic goal image
+og ∈O at test time [16, 24, 27], our system specifies
+tasks via an object-centric interface. Specifically, each task
+is defined by a natural-language query l ∈L identifying
+the object of interest (e.g., “the T-shaped block”) together
+with a binary destination mask Mg ∈{0, 1}Ho×Wo delin-
+eating its target footprint in image space. Given an initial
+observation o0, the agent aims to optimize an action se-
+quence a0:T −1 = (a0, . . . , aT −1) such that the predicted fi-
+nal state aligns the queried object with the destination mask
+Mg, guiding planning purely in geometric space rather than
+matching global visual appearance.
+3.2. Mask-based World Model
+Following the predictive paradigm of DINO-WM [27], our
+framework encodes observations into dense feature maps
+and forecasts their forward evolution under candidate ac-
+tions. Unlike standard visual world models that plan via
+full goal-image feature matching, we introduce a prompt-
+able mask decoder that extracts the spatial segmentation of
+a language-queried object from predicted features, enabling
+direct geometric planning against a destination mask. An
+overview of this overall workflow is illustrated in Figure 1.
+3.2.1. Framework Components
+Formally, this architecture is defined by three modular op-
+erators:
+• Visual Feature Encoding: A deterministic visual en-
+coder encϕ : O →RN×E, parameterized by weights
+ϕ, maps a high-dimensional observation ot ∈O to a spa-
+tially structured latent representation:
+ft = encϕ(ot),
+ft ∈RN×E,
+(1)
+where N denotes the total number of spatial feature to-
+kens and E represents the token embedding dimension.
+• Latent Feature Transition Modeling:
+An action-
+conditioned dynamics predictor pθ, parameterized by
+learnable weights θ, forecasts the temporal evolution of
+visual features over a discrete history window of length
+H ∈N≥1. Conditioned on a sequence of consecutive
+latent feature maps ˆfk−H+1:k and corresponding control
+inputs ak−H+1:k, the model autoregressively predicts the
+future feature representation for each step k ∈{t, . . . , t+
+T −1}:
+ˆfk+1 = pθ
+
+ˆfk−H+1:k, ak−H+1:k
+
+,
+(2)
+
+
+where ˆf denotes a predicted latent state, with ˆfi = fi for
+all observed historical timesteps i ≤t.
+• Language-Grounded Mask Decoding: A promptable
+decoding operator decψ, parameterized by weights ψ,
+projects a predicted latent feature map ˆfk into a spatial
+binary mask conditioned on a textual query l ∈L:
+ˆ
+Mk = decψ
+
+ˆfk, l
+
+,
+ˆ
+Mk ∈{0, 1}Ho×Wo,
+(3)
+where Ho and Wo denote the spatial height and width
+of the target image canvas, and ˆ
+Mk(u, v) = 1 indicates
+that pixel coordinate (u, v) belongs to the semantic entity
+referenced by query l.
+3.2.2. Training Objective
+The transition model is trained entirely offline via teacher
+forcing
+on
+unannotated
+observation-action
+sequences.
+Given ground-truth targets ft+1 = encϕ(ot+1) and model
+predictions ˆft+1, the network is optimized by minimizing
+the feature-space mean squared error
+Lpred =
+ ˆft+1 −ft+1
+
+2
+2 .
+(4)
+Crucially, training is performed purely in feature space,
+avoiding the cost and instability of pixel-level reconstruc-
+tion and bypassing decoder evaluations during training.
+3.2.3. Trajectory Optimization via Geometric Costs
+During deployment, following prior works [16, 24, 27], on-
+line planning is performed using receding-horizon Model
+Predictive Control (MPC) with the Cross-Entropy Method
+(CEM) over a planning horizon T. At each decision step,
+CEM samples Ncand candidate action sequences a(j)
+t:t+T −1,
+unrolls the feature transition model forward to predict ter-
+minal representations ˆf (j)
+t+T , and decodes corresponding
+candidate destination masks ˆ
+M (j)
+t+T . Candidate trajectories
+are then scored by a cost function C( ˆ
+M (j)
+t+T , Mg) that di-
+rectly quantifies the geometric alignment between the pre-
+dicted mask and the target destination.
+In principle, several mask-based objectives can guide tra-
+jectory evaluation:
+• IoU: C = 1 −IoU( ˆ
+M, Mg) = 1 −| ˆ
+M∩Mg|
+| ˆ
+M∪Mg|, measuring
+the direct overlap between binary masks.
+• MSE: The mean squared error across discrete binary
+mask pixels, C = ∥ˆ
+M −Mg∥2
+2.
+• Generalized IoU (gIoU): C = 1 −gIoU( ˆ
+M, Mg). For
+two binary masks A and B, letting D(A, B) denote the
+convex hull of their union, the metric is defined as:
+gIoU(A, B) = |A ∩B|
+|A ∪B| −|D(A, B) \ (A ∪B)|
+|D(A, B)|
+.
+(5)
+Among these candidates, we find that Generalized Inter-
+section over Union (gIoU) provides significantly superior
+optimization dynamics (see Appendix 4.4.1 for a detailed
+comparative ablation). While standard overlap objectives
+and pixel MSE flatten into uninformative plateaus whenever
+masks do not intersect, the second term in Eq. (5) penalizes
+the unoccupied volume within D(A, B). This guarantees
+a smooth, distance-aware gradient that can guide the opti-
+mizer toward the target even across completely disjoint ini-
+tial configurations. Accordingly, we adopt the gIoU plan-
+ning cost:
+C
+
+a(j)
+t:t+T −1
+
+= 1 −gIoU
+
+ˆ
+M (j)
+t+T , Mg
+
+.
+(6)
+For tasks involving multiple destination targets (M > 1),
+individual mask penalties are combined into a single scalar
+cost via area-proportional weighting (see Appendix A.3 for
+details and analysis). The agent executes the first action of
+the best-performing trajectory and replans at the subsequent
+timestep in a receding-horizon fashion.
+4. Experiments
+We evaluate our mask-based visual planning framework on
+four vision-based control environments spanning naviga-
+tion, reaching, and object manipulation: Two-Room [23],
+Reacher [26], Push-T [9], and OGBench-Cube [20]. Our
+experiments address two questions: (i) whether language-
+grounded destination masks provide a viable alternative to
+complete goal images, and (ii) whether visual features from
+segmentation models like SAM3 are rich enough to predict
+future states while still allowing accurate mask extraction
+from those predictions.
+4.1. Implementation Details
+To ensure a fair and rigorous comparison, our predictor ar-
+chitecture, training hyperparameters, and planning solver
+configuration strictly mirror those established by LeWorld-
+Model (LeWM) [16] and are shared identically across
+all evaluated baselines. Detailed per-environment dataset
+statistics, textual prompts, and CEM parameters are sum-
+marized in Table 13 (Appendix E).
+4.1.1. Evaluated Models
+Oracle Planner
+To isolate the structural efficacy of mask-
+level geometric planning from potential neural approxima-
+tion errors, we formalize an Oracle Planner.
+Consider the setting of a perfect transition model and a
+perfect language-conditioned mask segmentator. Under this
+oracle setup, candidate action sequences a(j)
+t:t+T −1 sampled
+during MPC are simulated directly within the underlying
+environment simulator instead of being rolled out through
+a learned transition model pθ.
+The resulting true future
+state is then mapped directly to its exact ground-truth ob-
+ject mask M ∗(j)
+t+T :
+Coracle
+
+a(j)
+t:t+T −1
+
+= C
+
+M ∗(j)
+t+T , Mg
+
+,
+(7)
+
+
+where C(·, ·) is the general trajectory cost function (instan-
+tiated via gIoU in Eq. 6). This oracle formulation estab-
+lishes an empirical reference for zero-order trajectory opti-
+mization guided by destination masks. Comparing learned
+predictive models against this setup under identical search
+budgets allows us to assess the extent to which downstream
+performance is governed by learned dynamics and mask
+quality versus broader factors inherent to the planning prob-
+lem itself.
+SAM-WM
+We instantiate the general mask-based frame-
+work via SAM-WM, leveraging the dense visual represen-
+tations and promptable decoding capabilities of Segment
+Anything 3 (SAM3) [7]. We specifically choose SAM3 be-
+cause, in addition to being a strong foundation model for vi-
+sual segmentation, its mask decoder operates solely on the
+final dense feature maps without requiring skip connections
+or intermediate backbone features. This design is critical for
+our predictive setting, as the transition model only needs to
+forecast a single feature representation rather than multiple
+intermediate layer activations
+For the visual encoder encϕ, we use the frozen SAM3
+image backbone to project raw observations ot into dense
+spatial token grids ft ∈RN×E without task-specific fine-
+tuning. The action-conditioned transition model pθ is pa-
+rameterized as a decoder-only Vision Transformer that un-
+rolls these feature maps autoregressively using causal atten-
+tion, fusing projected action vectors directly into the trans-
+former blocks. Following the training protocol described
+in Section 3.2.2, the transition model is optimized purely
+on feature prediction errors via teacher forcing, bypassing
+pixel-level reconstruction and decoder forward passes dur-
+ing training.
+At inference time, the target mask is extracted from
+the predicted terminal representation ˆft+T using the frozen
+SAM3 mask decoder decψ conditioned on the text prompt l.
+The decoder produces candidate probability maps alongside
+predicted confidence scores; we retain candidates above
+confidence threshold δconf, binarize them at threshold δmask,
+and take their pixel-wise union to yield the final predicted
+mask ˆ
+Mt+T . This mask is then directly evaluated against
+the destination mask Mg via the geometric cost in Eq. (6).
+Baselines
+We compare SAM-WM against two families
+of methods: (i) feature-space JEPA world models (DINO-
+WM [27], PLDM [24], and LeWM [16]), which optimize
+actions via latent MPC; and (ii) goal-conditioned policy
+and offline RL methods (GCBC [11], GCIQL [14], and
+GCIVL [20]), which condition actor-critic networks on DI-
+NOv2 goal embeddings (see Appendix F).
+Both baseline families operate under additional assump-
+tions with respect to our framework: at test time, they re-
+quire complete, photorealistic goal images capturing full
+appearance. Goal-conditioned RL methods have the fur-
+ther advantage of explicit goal-directed trajectory supervi-
+sion during training, making them dependent on structured
+demonstrations. In contrast, predictive world models, both
+standard JEPAs and SAM-WM, remain task-agnostic dur-
+ing training, learning dynamics solely from unannotated
+transitions. Because these methods rely on a much richer
+goal specification, they serve as reference points rather than
+directly equivalent comparisons.
+To establish direct mask-based comparisons, we adapt
+DINO-WM and the goal-conditioned policy suite by feed-
+ing them binary destination canvases encoded via DINOv2.
+End-to-end JEPAs (PLDM, LeWM) cannot be adapted be-
+cause their task-specialized encoders collapse on synthetic
+binary inputs (Appendix A.6). While synthetic masks cause
+an out-of-distribution shift for DINOv2 and lack language
+grounding to disambiguate identical geometries (e.g., a rub-
+ber ball vs. a plastic ball), these baselines probe whether
+standard frameworks can handle mask goals directly or if
+dedicated promptable segmentation models and geometric
+costs are necessary. Finally, we report a random-action pol-
+icy to measure baseline task difficulty.
+4.1.2. Model Configurations
+Our visual processing relies on the frozen SAM3 backbone
+operating on input frames at 224 × 224 resolution (match-
+ing the input resolution used by all image-based baselines).
+Across both SAM-WM and the JEPA baselines, the action-
+conditioned predictor uses an identical architecture: a stan-
+dard Transformer network consisting of 6 layers and 16
+attention heads, totaling approximately 10M parameters.
+We apply a dropout rate of 0.1 across the transition lay-
+ers. Robotic actions are mapped to the latent space via a
+Multi-Layer Perceptron (MLP) and integrated dynamically
+into the transformer blocks using Adaptive Layer Normal-
+ization (AdaLN), with modulation parameters initialized to
+zero to stabilize early gradient updates. The history context
+window H is set to 3 frames for the spatially complex Push-
+T, OGBench-Cube, and Reacher environments, and reduced
+to 1 frame for the simpler Two-Room navigation layout.
+To calibrate the mask decoding hyperparameters, we
+tune the pixel-wise mask threshold δmask and candidate con-
+fidence threshold δconf independently for each environment
+on a held-out validation set of 500 episodes (evaluating one
+frame per episode at t = 0).
+Specifically, we perform
+a 2D grid search with a step size of 0.02 to identify the
+pair (δconf, δmask) that maximizes the mean Intersection over
+Union (mIoU) against ground-truth object segmentations;
+the resulting optimal thresholds are reported in Appendix D.
+4.1.3. Training Setup
+The transition model is trained entirely offline using teacher
+forcing on sequence slices extracted from unannotated be-
+havioral trajectories provided by Maes et al. [16]. Training
+
+
+is optimized using the Adam optimizer with a batch size of
+128 and a learning rate of 10−2. Trajectories are sampled
+as sub-trajectories containing 4 consecutive frames and 4
+blocks of actions. Following the frame-skip strategy out-
+lined in Maes et al. [16] and Zhou et al. [27], we group 5
+consecutive environment steps into a single action block,
+accelerating the temporal lookahead capacity of the predic-
+tor. Each world model is trained for 10 epochs on its re-
+spective offline dataset.
+4.1.4. Planning Solver Configuration
+During deployment, online planning is guided by the Cross-
+Entropy Method [16] within a receding-horizon framework.
+At each step, CEM samples 300 action sequences from a
+time-correlated Gaussian distribution and iteratively refines
+them, using 30 iterations for Push-T and 10 for the remain-
+ing environments, by updating distribution parameters from
+the top 30 elite candidates.
+Planning uses a horizon of
+T = 5 steps (a 25-timestep physical lookahead via 5-frame
+action skipping), with the agent executing only the first ac-
+tion before replanning from the updated visual state.
+4.2. Evaluation Protocol
+We evaluate all planning methods using empirical task suc-
+cess rate, averaged over three independent training seeds
+across 50 fixed evaluation episodes (for the random pol-
+icy and Oracle Planner, results are averaged over three ex-
+ecution seeds) with identical initial states and goals. An
+episode succeeds when the environment satisfies prede-
+fined geometric tolerances.
+For Reacher, Push-T, and
+OGBench-Cube, goals are sampled with a 25-step off-
+set and executed within a 50-step budget. In Two-Room,
+standard short horizons cause performance to saturate near
+100% (Appendix A.2); we therefore evaluate over a longer
+horizon with a 100-step goal offset and a 150-step budget to
+expose meaningful representational differences, reproduc-
+ing all baseline results directly rather than taking them from
+Maes et al. [16], unlike the other environments. While goal-
+image baselines receive full visual goal scenes at test time,
+SAM-WM and mask-based baselines receive only a binary
+spatial mask, with SAM-WM additionally ingesting a text
+query to specify target identity. Detailed benchmark speci-
+fications are provided in Appendix E.
+4.3. Results
+4.3.1. Comparison Against JEPA World Models
+We report the comparison between SAM-WM and predic-
+tive Joint-Embedding Predictive Architecture (JEPA) world
+models in Table 1.
+Oracle Planner.
+First, results from the mask-based Or-
+acle Planner confirm that planning directly toward spatial
+Table 1. Comparison against JEPA world models. Success rates
+across the four evaluation environments. Goal-image methods re-
+ceive complete images of the desired final scene and use a richer
+goal specification. Red down arrows (↓) denote goal-image meth-
+ods that achieve equal or worse performance compared to SAM-
+WM (mask-based).
+Bold values indicate the best performance
+among methods using mask-based goals.
+Model
+Goal Type
+Two-Room*
+Reacher
+Push-T
+Cube
+Random
+–
+0 ± 0
+10 ± 5
+2 ± 2
+48 ± 3
+Oracle
+Masks
+74 ± 2
+62 ± 1
+84 ± 2
+66 ± 2
+DINO-WM
+Image
+63 ± 1 ↓
+79 ± 6
+74 ± 4 ↓
+86 ± 5
+LeWM
+Image
+16 ± 2 ↓
+86 ± 5
+96 ± 3
+74 ± 3
+PLDM
+Image
+51 ± 2 ↓
+78 ± 6
+78 ± 5 ↓
+65 ± 3
+DINO-WM
+Masks
+45 ± 2
+22 ± 5
+19 ± 1
+42 ± 2
+SAM-WM
+Masks
+74 ± 2
+61 ± 2
+83 ± 2
+64 ± 2
+∗Reproduced by us; all other baseline results are taken from Maes et al. [16].
+Table 2. Comparison against goal-conditioned policy and of-
+fline RL methods. Success rates across the three evaluation en-
+vironments. Goal-image methods receive complete images of the
+desired final scene and use a richer goal specification. Red down
+arrows (↓) denote goal-image methods that achieve equal or worse
+performance compared to SAM-WM (mask-based). Bold values
+indicate the best performance among methods using mask-based
+goals.
+Model
+Goal Type
+Two-Room*
+Push-T
+Cube
+Random
+–
+0 ± 0
+2 ± 2
+48 ± 3
+Oracle
+Masks
+74 ± 2
+84 ± 2
+66 ± 2
+GCBC
+Image
+100 ± 0
+75 ± 3 ↓
+84 ± 3
+GCIQL
+Image
+91 ± 2
+20 ± 4 ↓
+64 ± 0 ↓
+GCIVL
+Image
+100 ± 0
+33 ± 4 ↓
+56 ± 2 ↓
+GCBC
+Masks
+43 ± 1
+59 ± 1
+76 ± 2
+GCIQL
+Masks
+42 ± 7
+34 ± 0
+67 ± 5
+GCIVL
+Masks
+44 ± 0
+22 ± 6
+63 ± 1
+SAM-WM
+Masks
+74 ± 2
+83 ± 2
+64 ± 2
+∗Reproduced by us; all other baseline results are taken from Maes et al. [16].
+destination masks is a viable and often superior alterna-
+tive to privileged image-based planning, despite relying on
+strictly less information.
+On long-horizon tasks such as
+Two-Room, the Oracle Planner establishes a new state of
+the art (74%, surpassing LeWM at 16%, PLDM at 51%,
+and DINO-WM at 63%), where latent feature matching flat-
+tens into uninformative regions when the target is distant,
+whereas our distance-aware gIoU cost provides an informa-
+tive optimization landscape throughout the rollout. Con-
+versely, the lower ceiling on OGBench-Cube (66%) indi-
+cates that planar 2D mask projections may lose depth infor-
+mation in 3D manipulation, suggesting that extending ge-
+ometric cost formulations to full 3D representations could
+further elevate performance. Second, generic latent world
+models adapted to our setting (DINO-WM using masks as
+
+
+Agent
+Agent
+Agent
+Agent
+Figure 2. Qualitative online trajectories executed by the SAM-WM MPC planner across all four evaluation benchmarks. Frames are
+subsampled every 5 timesteps for Push-T, OGBench-Cube, and Reacher, and every 15 timesteps for Two-Room.
+goals instead of images) collapse across all environments
+(only 19% on Push-T and 22% on Reacher), supporting
+that existing predictive architectures cannot natively support
+non-image goals.
+SAM-WM.
+Finally, powered by SAM3 representations,
+SAM-WM nearly matches the Oracle Planner across all
+benchmarks (within 1–2%), reaching 74% on Two-Room
+and 83% on Push-T. Notably, on Two-Room, SAM-WM
+outperforms every goal-image baseline, while on Push-T it
+ranks second only to LeWM despite relying on strictly less
+visual information at test time. While decoded masks over
+extended rollouts may not be geometrically perfect (see Ap-
+pendix A.1 for an in-depth analysis of predicted mask qual-
+ity), within the local MPC lookahead horizon they supply
+sufficiently rich optimization signals to drive effective tra-
+jectory search, explaining the close parity to the ideal oracle
+setting. This confirms that our mask-based paradigm is ro-
+bust and that SAM3 feature maps preserve the necessary
+spatial structure to support both accurate forward dynamics
+forecasting and reliable promptable mask decoding.
+4.3.2. Comparison Against Goal-Conditioned and Of-
+fline RL Methods
+Table 2 compares SAM-WM with goal-conditioned pol-
+icy and offline RL approaches.
+Under full-image goals,
+methods such as GCBC, GCIQL, and GCIVL achieve high
+success on Two-Room (91%–100%) and OGBench-Cube
+(56%–84%), benefiting from explicit goal-directed trajec-
+tory supervision during offline training.
+However, when
+restricted to destination masks, these policy architectures
+degrade sharply: GCBC falls from 100% to 43% on Two-
+Room and from 75% to 59% on Push-T, while GCIQL
+and GCIVL achieve at most 34% and 22% on Push-T.
+Lacking an explicit transition model and geometric spa-
+tial reasoning, standard actor-critic networks struggle to
+generalize when conditioned on abstract binary canvas in-
+puts. In contrast, by decoupling dynamics modeling in fea-
+ture space from geometric trajectory optimization via gIoU,
+SAM-WM substantially outperforms all mask-adapted pol-
+icy baselines on complex multi-stage tasks (e.g., 83% vs.
+59% on Push-T and 74% vs. 44% on Two-Room).
+4.4. Ablation Studies
+In this section, we isolate and analyze the two core pil-
+lars of our framework: (i) the geometric trajectory cost
+formulation, evaluated via the Oracle Planner, and (ii) the
+visual backbone representation, comparing SAM3 against
+DINOv2 under both image- and mask-based planning
+paradigms.
+4.4.1. Impact of Geometric Cost Function
+To assess how different geometric objectives guide trajec-
+tory optimization under Model Predictive Control, we eval-
+uate the cost functions defined in Section 3.2.3 within CEM
+while holding all dynamics and task setups fixed. Because
+these objectives are evaluated using the Oracle Planner, this
+comparison isolates the pure optimization landscape of each
+cost function independent of rollout prediction error.
+As shown in Table 3, the results highlight the critical
+role of non-local geometric gradients across different task
+regimes. Across long-horizon and contact-rich manipula-
+tion tasks, such as Two-Room (74% for gIoU vs. 22% for
+IoU and 7% for MSE) and Push-T (84% vs. 52% and 12%),
+gIoU provides a decisive advantage. In these settings, can-
+didate action sequences frequently yield zero physical over-
+lap with the target footprint, causing standard IoU to flatten
+
+
+Table 3. Ablation on mask planning cost functions. Planning
+success rates (%) across different optimization objectives evalu-
+ated using the Oracle Planner.
+Cost Function
+Goal
+Two-Room
+Reacher
+Push-T
+Cube
+MSE
+Masks
+7 ± 1
+32 ± 4
+12 ± 2
+52 ± 1
+IoU
+Masks
+22 ± 0
+68 ± 0
+52 ± 0
+63 ± 2
+gIoU
+Masks
+74 ± 2
+62 ± 1
+84 ± 2
+66 ± 2
+into an uninformative plateau (C = 1). Meanwhile, pixel
+MSE collapses almost entirely: on a 224 × 224 canvas, lo-
+calized object masks occupy only a small fraction of the
+area, leaving MSE heavily dominated by matching back-
+ground zeros and providing negligible signal toward spatial
+alignment. In contrast, the convex hull term in gIoU explic-
+itly penalizes empty space between disjoint masks, deliver-
+ing a continuous, distance-aware signal that reliably guides
+CEM toward the target.
+The only environment where standard IoU achieves
+higher performance is Reacher (68% vs. 62% for gIoU,
+while MSE reaches only 32%). Because the robotic arm op-
+erates in constant spatial proximity to its workspace, zero-
+overlap plateaus are rare; instead, the task demands fine
+alignment of thin robotic links where the exact overlap re-
+warded by IoU offers a sharper objective than the broader
+convex hull penalty of gIoU. Nonetheless, gIoU remains
+the most effective and versatile cost function overall, ex-
+celling across complex manipulation and long-range navi-
+gation where alternative mask metrics fail.
+4.4.2. Visual Backbone: SAM3 vs. DINOv2
+To measure the potential of SAM3 representation in world
+modeling, we compare it to DINOv2. We train an image-
+conditioned world model using SAM3 feature maps within
+the standard DINO-WM framework [27], replacing DI-
+NOv2 while keeping the latent distance cost and full goal
+observations identical.
+Table 4. Ablation on feature representation and goal formu-
+lation. Comparison of world model performance using DINOv2
+versus SAM3 visual backbones under full image goals (latent fea-
+ture distance cost) and our proposed mask-guided planning frame-
+work (gIoU cost). Last row represents our SAM-WM model.
+Backbone
+Goal
+Two-Room
+Reacher
+Push-T
+Cube
+DINOv2
+Image
+63 ± 1
+79 ± 6
+74 ± 4
+86 ± 5
+SAM3
+Image
+34 ± 2
+69 ± 3
+66 ± 3
+72 ± 3
+SAM3
+Masks
+74 ± 2
+61 ± 2
+83 ± 2
+64 ± 2
+Table 4 shows that segmentation features can be used
+to model latent dynamics reasonably, despite being weaker
+(roughly 10% lower success rate) than self-supervised fea-
+tures from DINOv2.
+Conversely, DINOv2 features can-
+not support mask-based planning in these environments,
+as extracting masks using open-vocabulary methods like
+Talk2DINO [5] leads to severe segmentation errors and
+planning failure (Appendix A.4). In contrast, SAM3 pro-
+vides both predictable dynamics and reliable mask ex-
+traction, enabling our gIoU-guided planner to operate ef-
+fectively. On structured geometric environments such as
+Two-Room and Push-T, SAM-WM substantially outper-
+forms both image-conditioned variants (exceeding DINOv2
+image-planning by +11% and +9%, respectively). Here,
+geometric mask alignment provides a more focused opti-
+mization signal than global latent matching, directly mea-
+suring task progress through spatial destination overlap.
+Conversely, image-based feature matching maintains an
+edge in domains where fine single-view masks face arm oc-
+clusions or thin-link segmentation noise.
+5. Conclusion
+In this work, we show that mask-based world model plan-
+ning provides a practical alternative to conventional goal-
+image matching when paired with an appropriate geomet-
+ric cost function. Our analysis shows that non-local ob-
+jectives like gIoU supply the smooth, distance-aware signal
+to help effective trajectory optimization across long hori-
+zons. Building on this formulation, we introduce SAM-
+WM, showing that the rich, promptable representations
+of a frozen SAM3 backbone can effectively model for-
+ward action-conditioned dynamics while natively support-
+ing language-grounded mask decoding.
+Across four di-
+verse navigation and manipulation environments, SAM-
+WM closes the gap to an Oracle Planner (within 1–2%), de-
+cisively outperforms naive mask-adapted baselines, and ri-
+vals or exceeds privileged full-image world models on com-
+plex spatial tasks. These results confirm that promptable
+segmentation features serve as a robust substrate for world
+modeling without requiring pixel-perfect target scenes.
+Limitations and Future Work.
+Our framework presents
+a few natural trade-offs. Without a sufficiently long hori-
+zon, distance-aware objectives can become trapped in local
+minima when navigating around obstacles that exceed the
+rollout window. Furthermore, as seen on OGBench-Cube,
+purely 2D metrics can be suboptimal in 3D settings where
+depth and spatial orientation are critical. Crucially, our sys-
+tem incurs substantial computational latency: unlike mod-
+els operating over a single global [CLS] token, running the
+mask decoder requires forecasting full spatial patch token
+grids across all rollout candidates, compounded by repeated
+mask decodings at every iteration. Destination masks serve
+as an initial step away from image goals, and promising fu-
+ture directions include extending the geometric objective to
+3D, exploring direct text-conditioned latent goal generation,
+and accelerating inference towards real-time planning.
+
+
+LLM Usage Statement.
+Large Language Models (LLMs) were used solely as as-
+sistive writing aids to refine text clarity, polish phrasing,
+and improve grammatical flow throughout this manuscript.
+They were not used to conduct research, formulate hypothe-
+ses, or generate scientific claims. All core concepts and em-
+pirical analyses were conceived and executed entirely by the
+authors, who assume full responsibility for all content and
+conclusions presented in this work.
+References
+[1] Mahmoud Assran, Adrien Bardes, David Fan, Quentin Gar-
+rido, Russell Howes, Mojtaba Komeili, et al. V-JEPA 2: Self-
+Supervised Video Models Enable Understanding, Prediction
+and Planning. arXiv preprint arXiv:2506.09985, 2025. 2
+[2] Federico Baldassarre, Marc Szafraniec, Basile Terver, Vasil
+Khalidov, Francisco Massa, Yann LeCun, Patrick Labatut,
+Maximilian Seitzer, and Piotr Bojanowski. Back to the Fea-
+tures: DINO as a Foundation for Video World Models. arXiv
+preprint arXiv:2507.19468, 2025. 2
+[3] Adrien Bardes, Jean Ponce, and Yann LeCun.
+VI-
+CReg:
+Variance-invariance-covariance regularization for
+self-supervised learning.
+In International Conference on
+Learning Representations, 2022. 6
+[4] Adrien Bardes, Quentin Garrido, Jean Ponce, Xinlei Chen,
+Michael Rabbat, Yann LeCun, Mahmoud Assran, and Nico-
+las Ballas. Revisiting Feature Prediction for Learning Visual
+Representations from Video. TMLR, 2024. 2
+[5] Luca Barsellotti, Lorenzo Bianchi, Nicola Messina, Fabio
+Carrara, Marcella Cornia, Lorenzo Baraldi, Fabrizio Falchi,
+and Rita Cucchiara.
+Talking to dino:
+Bridging self-
+supervised vision backbones with language for open-
+vocabulary segmentation. In Proceedings of the IEEE/CVF
+International Conference on Computer Vision, pages 22025–
+22035, 2025. 8, 2
+[6] Gabrijel Boduljak, Yushi Lan, Christian Rupprecht, and
+Andrea Vedaldi.
+VFMF: World Modeling by Forecast-
+ing Vision Foundation Model Features.
+arXiv preprint
+arXiv:2512.11225, 2025. 2
+[7] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoubhik
+Debnath, Ronghang Hu, Didac Suris, et al. Sam 3: Segment
+anything with concepts. In ICLR, 2026. 2, 5
+[8] Mathilde Caron, Hugo Touvron, Ishan Misra, Herv´e J´egou,
+Julien Mairal, Piotr Bojanowski, and Armand Joulin. Emerg-
+ing Properties in Self-Supervised Vision Transformers. In
+ICCV, 2021. 2
+[9] Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun
+Du, Benjamin Burchfiel, Russ Tedrake, and Shuran Song.
+Diffusion policy: Visuomotor policy learning via action dif-
+fusion. The International Journal of Robotics Research, 44
+(10-11):1684–1704, 2025. 4, 5
+[10] Timoth´ee Darcet, Maxime Oquab, Julien Mairal, and Piotr
+Bojanowski. Vision Transformers Need Registers. In ICLR,
+2024. 2
+[11] Dibya Ghosh, Abhishek Gupta, Ashwin Reddy, Justin Fu,
+Coline Devin, Benjamin Eysenbach, and Sergey Levine.
+Learning to reach goals via iterated supervised learning.
+arXiv preprint arXiv:1912.06088, 2019. 5, 7
+[12] Efstathios Karypidis, Ioannis Kakogeorgiou, Spyros Gidaris,
+and Nikos Komodakis. Dino-foresight: Looking into the fu-
+ture with dino. In NeurIPS, 2025. 2
+[13] Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao,
+Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer White-
+head, Alexander C. Berg, Wan-Yen Lo, Piotr Doll´ar, and
+Ross Girshick. Segment Anything. In ICCV, 2023. 2
+[14] Ilya Kostrikov, Ashvin Nair, and Sergey Levine. Offline re-
+inforcement learning with implicit q-learning. arXiv preprint
+arXiv:2110.06169, 2021. 5, 7
+[15] Yann LeCun. A Path Towards Autonomous Machine Intelli-
+gence. OpenReview, 2022. 2
+[16] Lucas Maes, Quentin Le Lidec, Damien Scieur, Yann Le-
+Cun, and Randall Balestriero. LeWorldModel: Stable End-
+to-End Joint-Embedding Predictive Architecture from Pix-
+els. arXiv preprint arXiv:2603.19312, 2026. 2, 3, 4, 5, 6,
+1
+[17] Lorenzo Mur-Labadia, Matthew Muckley, Amir Bar, Mido
+Assran, Koustuv Sinha, Mike Rabbat, Yann LeCun, Nicolas
+Ballas, and Adrien Bardes. V-JEPA 2.1: Unlocking Dense
+Features in Video Self-Supervised Learning. arXiv preprint
+arXiv:2603.14482, 2026. 2
+[18] Heejeong Nam, Quentin Le Lidec, Lucas Maes, Yann Le-
+Cun, and Randall Balestriero. Causal-JEPA: Learning World
+Models through Object-Level Latent Masking.
+In ICML,
+2026. 2
+[19] Maxime Oquab, Timoth´ee Darcet, Th´eo Moutakanni, Huy V.
+Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez,
+Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, et al.
+DINOv2: Learning Robust Visual Features without Supervi-
+sion. TMLR, 2024. 2
+[20] Seohong Park, Kevin Frans, Benjamin Eysenbach, and
+Sergey Levine.
+OGBench: Benchmarking Offline Goal-
+Conditioned RL. In ICLR, 2025. 4, 5, 7
+[21] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang
+Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman
+R¨adle, et al.
+SAM 2: Segment Anything in Images and
+Videos. In ICLR, 2025. 2
+[22] Oriane Sim´eoni, Huy V. Vo, Maximilian Seitzer, Federico
+Baldassarre, Maxime Oquab, et al. DINOv3. TMLR, 2026.
+2
+[23] Vlad Sobal, Jyothir S V, Siddhartha Jalagam, Nicolas Carion,
+Kyunghyun Cho, and Yann LeCun. Joint Embedding Pre-
+dictive Architectures Focus on Slow Features. In NeurIPS
+Workshop, 2022. 2, 4
+[24] Vlad Sobal, Wancong Zhang, Kyunghyun Cho, Randall
+Balestriero, Tim G. J. Rudner, and Yann LeCun. Learning
+from Reward-Free Offline Data: A Case for Planning with
+Latent Dynamics Models. In NeurIPS, 2025. 2, 3, 4, 5
+[25] Vlad Sobal, Wancong Zhang, Kyunghyun Cho, Randall
+Balestriero, Tim G. J. Rudner, and Yann LeCun.
+Stress-
+testing offline reward-free reinforcement learning: A case for
+planning with latent dynamics models. In 7th Robot Learn-
+ing Workshop: Towards Robots with Human-Level Abilities,
+2025. 5, 6
+
+
+[26] Yuval Tassa, Yotam Doron, Alistair Muldal, Tom Erez,
+Yazhe Li, Diego de Las Casas, David Budden, Abbas Ab-
+dolmaleki, Josh Merel, Andrew Lefrancq, et al. DeepMind
+Control Suite. arXiv preprint arXiv:1801.00690, 2018. 4, 5
+[27] Gaoyue Zhou, Hengkai Pan, Yann LeCun, and Lerrel Pinto.
+DINO-WM: World Models on Pre-trained Visual Features
+enable Zero-shot Planning. In ICML, 2025. 2, 3, 4, 5, 6, 8
+
+
+World Models on Segmentation Features enable Mask-Guided Planning
+Supplementary Material
+A. Additional Experimental Results and Abla-
+tions
+In this section, we provide supplementary analyses and ab-
+lations to complement our primary findings.
+A.1. Long-Horizon Prediction Quality
+To evaluate transition model fidelity and quantify autore-
+gressive drift in SAM-WM, we assess the geometric accu-
+racy of decoded masks over extended rollouts. Specifically,
+across 50 evaluation episodes per environment, we initial-
+ize the model from the ground-truth observation at t = 0
+and unroll latent dynamics autoregressively conditioned on
+the executed ground-truth actions. At each step, we decode
+the target mask from the forecasted SAM3 feature maps and
+compute the Mean Intersection over Union (mIoU) against
+the ground-truth mask extracted from the real environment
+frame.
+0%
+20%
+40%
+60%
+80%
+100%
+Rollout Horizon (%)
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+mIoU
+TwoRoom (N=20)
+Reacher (N=5)
+Push-T (N=5)
+Cube (N=5)
+Figure 3. Decoded mask fidelity over rollout horizon. Decoded
+mask quality (mIoU) as a function of normalized rollout horizon
+across 50 test episodes per environment. Latent dynamics are un-
+rolled autoregressively from the initial frame (t = 0) conditioned
+on executed ground-truth actions, and decoded masks are com-
+pared against ground-truth segmentations extracted from the cor-
+responding real visual frames.
+As shown in Figure 3, the rate of drift closely reflects
+task dynamics.
+In Two-Room, where motion is linear
+and contact-free, decoded mask quality remains remark-
+ably stable throughout the entire trajectory (mIoU ≈0.45);
+this consistent geometric fidelity directly explains why
+Two-Room is the environment where SAM-WM matches
+the oracle planner success rate.
+In contact-rich environ-
+ments like Push-T and OGBench-Cube, mIoU declines
+smoothly as the horizon expands due to compounding er-
+rors in multi-body and 3D interactions. The steeper decay
+in Reacher stems primarily from rapid articulated motion
+under tight spatial tolerances, alongside a slight initial res-
+olution gap on thin synthetic links.
+Importantly, these findings demonstrate that while open-
+loop rollouts do not sustain high mIoU over extended hori-
+zons in complex domains, perfect long-range visual fi-
+delity is not required for successful control. Within the lo-
+cal lookahead window of receding-horizon MPC, the fore-
+casted masks supply an informative optimization signal that
+is sufficient to achieve downstream performance compara-
+ble to the perfect setting of an oracle planner.
+A.2. Two-Room Performance Under Short Hori-
+zons
+In the original benchmark protocol [16],
+Two-Room
+episodes are configured with a short goal offset of 25 steps
+and an evaluation budget of 50 steps.
+As shown in Ta-
+ble 5, this setup causes nearly all goal-image baselines and
+our mask-guided planner to saturate at or near 100% suc-
+cess.
+Even an unguided random policy achieves a non-
+trivial 26% success rate due to the environment’s compact
+workspace and low intrinsic dimensionality. This ceiling
+effect masks meaningful distinctions between representa-
+tional paradigms, motivating the extended 100-step offset
+and 150-step budget adopted in our main evaluation to gen-
+uinely stress-test long-horizon spatial reasoning.
+Table 5. Two-Room success rates under the short-horizon set-
+ting (goal offset of 25 steps, evaluation budget of 50 steps) across
+3 seeds. Bold indicates the best result among mask-based plan-
+ners.
+Model
+Goal Type
+JEPA
+Two-Room (Short)
+Random
+–
+–
+26 ± 7
+Oracle
+–
+–
+100 ± 0
+GCBC
+Image
+✗
+100 ± 0
+GCIQL
+Image
+✗
+100 ± 0
+GCIVL
+Image
+✗
+100 ± 0
+DINO-WM
+Image
+✓
+100 ± 0
+PLDM
+Image
+✓
+97 ± 1
+LeWM
+Image
+✓
+87 ± 5
+GCBC
+Masks
+✗
+61 ± 2
+GCIQL
+Masks
+✗
+64 ± 3
+GCIVL
+Masks
+✗
+59 ± 2
+DINO-WM
+Masks
+✓
+83 ± 1
+SAM-WM
+Masks
+✓
+100 ± 0
+
+
+A.3. Multi-Goal Cost Weighting: Area-Weighted
+vs. Uniform
+In multi-goal settings where the task specifies M > 1 si-
+multaneous destination targets (e.g., simultaneously plac-
+ing a robotic end-effector and one or more manipulated
+objects), candidate action sequences are evaluated by ag-
+gregating individual mask costs Cm(a(j)
+t:t+T −1) = 1 −
+gIoU( ˆ
+M (j)
+t+T,m, Mg,m).
+Rather than treating each goal
+uniformly, we define the total trajectory cost as an area-
+weighted combination of individual penalties:
+C
+
+a(j)
+t:t+T −1
+
+=
+M
+X
+m=1
+wm Cm
+
+a(j)
+t:t+T −1
+
+,
+with
+wm =
+|M (m)
+g
+|
+PM
+i=1 |M (i)
+g |
+.
+(8)
+To evaluate how individual objectives should be aggre-
+gated in multi-goal settings (M > 1), we compare our nor-
+malized area-weighted scheme against uniform averaging
+(wm = 1/M) on Push-T and Reacher.
+Table 6. Ablation on multi-goal cost aggregation. Success rates
+across multi-target benchmarks under uniform averaging versus
+our proposed area-weighted scheme (Eq. 8). Results report mean
+± standard deviation across 3 seeds.
+Model
+Cost weights
+Goal Type
+Push-T
+Reacher
+SAM-WM
+Uniform
+Masks
+79 ± 2
+57 ± 7
+SAM-WM
+Area
+Masks
+83 ± 2
+61 ± 2
+As reported in Table 6, area weighting consistently im-
+proves task success on both Push-T (83% vs. 79%) and
+Reacher (61% vs. 57%), while also markedly reducing vari-
+ance across seeds on Reacher. This dynamic is particu-
+larly evident in Push-T: because the circular pusher is much
+smaller than the T-shaped block, its convex hull shrinks far
+more rapidly, causing its individual gIoU penalty to fluc-
+tuate steeply with small displacements.
+Under uniform
+weighting, the optimizer often prioritizes moving the pusher
+into its destination zone first, becoming stuck in a local
+minimum where the end-effector is correctly positioned but
+never applies additional pushes to transport the larger T-
+block. Scaling each objective by its relative mask area miti-
+gates this imbalance, ensuring sustained optimization pres-
+sure on the manipulated object throughout the rollout.
+A.4. Talk2DINO vs. SAM3
+To examine whether alternative open-vocabulary segmen-
+tation architectures can support our mask-based plan-
+ning framework, we benchmark against Talk2DINO [5].
+Talk2DINO aligns language and vision by projecting frozen
+CLIP text embeddings into the DINOv2 latent space via a
+lightweight projection network.
+To integrate Talk2DINO into our action-conditioned
+planning pipeline under an identical protocol, we adopt
+a frozen DINOv2 visual encoder (ViT-S/14, matching the
+setup of DINO-WM [27]). We train our autoregressive tran-
+sition model pθ to predict future DINOv2 spatial patch to-
+kens conditioned on agent actions. During planning, mask
+decoding is performed by taking the candidate future patch
+tokens predicted by the world model and computing their
+spatial cosine similarity against the projected CLIP tex-
+tual query embedding. The resulting patch-level similarity
+heatmaps are upsampled and thresholded to produce binary
+segmentation masks, which are then evaluated via our iden-
+tical gIoU MPC objective.
+As shown in Table 7, Talk2DINO struggles across all
+control tasks, collapsing to near-zero success in Two-Room
+(2%), Reacher (8%), and Push-T (2%), and performing on
+par with an unguided random policy in Cube (49%).
+The root cause of this failure lies in the severe perceptual
+degradation of patch-level similarity at control-compatible
+resolutions. To keep multi-step autoregressive rollouts com-
+putationally tractable during MPC sampling, visual en-
+coders must process frames at 224 × 224 pixels (while
+Talk2DINO is trained at 448 × 448). With a patch size of
+14, this yields a coarse spatial grid of only 16 × 16 tokens,
+which lacks localized high-frequency spatial detail. Fur-
+thermore, while Talk2DINO is pretrained on natural scenes,
+our evaluation benchmarks feature synthetic, stylized simu-
+lation graphics with thin or low-contrast objects.
+This domain and resolution shift severely compromises
+mask decoding: as detailed in Table 8, Talk2DINO achieves
+less than 1.5% mIoU even on static, ground-truth visual
+frames (t = 0). Without a discernible target mask at step
+zero, the MPC planner receives virtually no informative ge-
+ometric signal, causing closed-loop execution to collapse.
+In contrast, SAM3’s specialized promptable mask archi-
+tecture maintains high segmentation fidelity (40.7%–59.8%
+mIoU at t = 0) even on downsampled synthetic frames,
+confirming that dedicated high-fidelity mask decoders are
+indispensable for mask-based visual world modeling.
+A.5. Impact of Proprioceptive State Encoding
+Table 9 investigates the reliance of world models on explicit
+low-level state signals by ablating proprioceptive coordinate
+inputs, which are typically encoded and appended to the vi-
+sual feature tokens prior to temporal rollout prediction.
+The results reveal a stark contrast in architectural depen-
+dencies. DINO-WM relies heavily on explicit propriocep-
+tion, suffering severe performance degradations when coor-
+dinate inputs are removed—dropping from 75% to 45% on
+Two-Room and collapsing from 45% to 19% on Push-T. Be-
+cause DINO-WM drives planning via latent-space match-
+
+
+Table 7. Planning success with different segmentation backbones. Comparison of closed-loop planning success rates when guiding
+MPC using masks derived from Talk2DINO versus SAM3 under the identical gIoU planning objective. Results report mean ± standard
+deviation across 3 seeds.
+Backbone
+Goal Type
+Two-Room
+Reacher
+Push-T
+OGBench-Cube
+Talk2DINO
+Masks
+2 ± 0
+8 ± 0
+2 ± 2
+49 ± 1
+SAM3 (SAM-WM)
+Masks
+74 ± 2
+61 ± 2
+83 ± 2
+64 ± 2
+Table 8. Initial segmentation quality (t = 0). Mean IoU (%)
+computed on the initial ground-truth frame (t = 0) against ground-
+truth object annotations across all benchmark suites.
+Environment
+Talk2DINO
+SAM3 (SAM-WM)
+Two-Room
+0.7
+48.6
+Reacher
+0.6
+40.7
+Push-T
+1.4
+59.8
+OGBench-Cube
+0.5
+55.4
+Table 9. Ablation on proprioceptive state inputs. Planning suc-
+cess rates with and without explicit low-level proprioceptive coor-
+dinates across mask-based models.
+Model
+Proprio Goal Type Two-Room Push-T
+DINO-WM mask-based
+✓
+Masks
+75 ± 1
+45 ± 2
+SAM-WM
+✓
+Masks
+73 ± 2
+85 ± 2
+DINO-WM mask-based
+✗
+Masks
+45 ± 2
+19 ± 1
+SAM-WM
+✗
+Masks
+74 ± 2
+83 ± 2
+ing, coordinate embeddings actively bias both transition dy-
+namics and cost calculation, leaving the planner vulnerable
+to spatial ambiguity when deprived of explicit coordinates.
+In contrast, SAM-WM demonstrates near-complete in-
+variance to proprioceptive signals, maintaining practically
+identical success rates on Two-Room (73% vs. 74%) and
+Push-T (85% vs. 83%). Because our planner evaluates cost
+directly on decoded geometric masks rather than feature-
+space distances, coordinate embeddings do not interfere
+with goal verification.
+Consequently, in the absence of
+proprioception, SAM-WM decisively outperforms DINO-
+WM across all benchmarks (e.g., 83% vs. 19% on Push-T),
+demonstrating superior spatial robustness from visual infor-
+mation alone.
+A.6. Failure Modes of End-to-End JEPAs Under
+Mask Goals
+To empirically validate why end-to-end JEPA architec-
+tures cannot be readily adapted to mask-based planning,
+we evaluate mask-conditioned variants of PLDM [24] and
+LeWM [16].
+In this setting, the terminal goal image is
+replaced with a synthetic binary canvas of the destination
+mask, identical to the protocol used for DINO-WM mask-
+based.
+As shown in Table 10, both LeWM and PLDM com-
+pletely collapse when conditioned on binary destination
+masks, yielding success rates indistinguishable from a ran-
+dom policy across all evaluated environments.
+Unlike
+DINO-WM, which relies on a frozen foundation model (DI-
+NOv2) trained on extensive, diverse imagery, LeWM and
+PLDM train their visual encoders entirely from scratch on
+domain-specific environment rollouts. Consequently, their
+learned latent representations are highly overfitted to the
+continuous visual distribution of the environment. Ingesting
+an artificial, high-contrast binary canvas induces severe out-
+of-distribution representational distortion, destroying the
+latent geometry and rendering latent MPC distance costs
+completely uninformative. This empirical collapse justifies
+focusing our primary world model baseline on DINO-WM.
+B. Runtime and Computational Overhead
+Table 11 reports the average evaluation times across all
+benchmarks.
+Comparing DINO-WM to our latent MSE
+variant highlights the baseline architectural overhead: our
+framework builds on SAM 3, which features a substan-
+tially larger parameter count (840.4M vs. 22.1M) and latent
+embedding dimension (1024 vs. 384) than the lightweight
+DINOv2-Small backbone. Here, the heavier backbone in-
+creases the cost of initial frame encoding, whereas the
+higher embedding dimension directly amplifies the compu-
+tational burden of rollout predictions during planning. Fur-
+thermore, transitioning from latent-space evaluation (SAM-
+WM (MSE)) to full mask-based planning (SAM-WM) in-
+curs additional overhead from the explicit mask decoding
+step required at every candidate rollout.
+This highlights
+a fundamental design trade-off: moving away from the
+rigid requirement of privileged goal images toward a more
+practical and user-friendly interface necessitates accepting
+higher computational overhead during trajectory optimiza-
+tion, driven by the demands of larger vision backbones and
+repeated mask decodings.
+C. Failure Cases Analysis
+To better understand the practical boundaries of mask-based
+visual planning, we examine failure modes across each en-
+vironment (concrete rollout failure examples are illustrated
+
+
+Table 10. Task success rates (%) across benchmarks for JEPA world models adapted to binary destination mask goals. Both end-to-end
+models collapse to performance comparable to a random policy due to representational breakdown on non-natural visual inputs.
+Model
+Goal Type
+JEPA
+Two-Room
+Reacher
+Push-T
+OGBench-Cube
+Random
+–
+–
+0 ± 0
+10 ± 5
+2 ± 2
+48 ± 3
+LeWM
+Masks
+✓
+4 ± 0
+9 ± 2
+5 ± 2
+45 ± 5
+PLDM
+Masks
+✓
+0 ± 0
+11 ± 3
+1 ± 2
+42 ± 2
+DINO-WM
+Masks
+✓
+45 ± 2
+22 ± 5
+19 ± 1
+42 ± 2
+Table 11. Inference and planning runtimes across benchmarks. Average evaluation time (s) across different task environments. Latent-
+based models plan directly in feature space from image goals, while our full model evaluates explicit mask targets.
+Model
+Goal Type
+Two-Room
+Reacher
+Push-T
+OGBench-Cube
+DINO-WM
+Image
+714.3 ± 8.8
+1380.8 ± 49.7
+3335.6 ± 38.8
+1280.7 ± 13.0
+SAM-WM (MSE)
+Image
+1518.3 ± 17.2
+2212.9 ± 76.2
+5544.0 ± 159.8
+1920.3 ± 10.9
+SAM-WM
+Mask
+2056.9 ± 38.3
+3190.1 ± 95.0
+7213.6 ± 38.2
+2320.6 ± 27.8
+in Figure 4):
+• Circumnavigation
+and
+Multi-Objective
+Minima
+(Push-T): Failures in Push-T primarily arise from my-
+opic local minima during path search. When the circular
+pusher must maneuver behind the T-block to push it
+effectively, direct trajectories toward the target would
+disrupt the block’s current alignment and temporarily
+degrade the gIoU. Because the planner operates over a
+finite horizon T, it often struggles to discover paths that
+circumnavigate the block when doing so causes transient
+convex hull expansion. Additionally, the optimizer occa-
+sionally settles into single-objective minima—bringing
+the pusher into position while leaving the T-block largely
+untouched.
+• Non-Convex
+Path
+Obstacles
+(Two-Room):
+In
+Two-Room, failures occur when the goal in the ad-
+joining room is physically close in Euclidean distance,
+but the dividing wall requires detouring through a distant
+doorway.
+Trajectories that move toward the doorway
+temporarily divert away from the destination, expanding
+the enclosing convex hull and worsening the immediate
+gIoU cost within the planning window. This leads the
+agent to press against the partitioning wall rather than
+committing to the circuitous path through the opening.
+• Fine
+Spatial
+Alignment
+and
+Terminal
+Jitter
+(Reacher):
+In Reacher, the agent reliably navigates
+close to the target configuration but frequently fails to
+stabilize within the tight tolerance threshold. Because the
+environment demands high-precision angular alignment
+of thin articulated links, the optimizer tends to exhibit
+micro-oscillations near the goal rather than converging
+cleanly. This sensitivity is fundamentally tied to the cost
+landscape: as shown in Table 3, exact overlap metrics
+(standard IoU) provide a sharper objective than convex
+hull penalties for fine-grained endpoint positioning,
+explaining why both learned models and the Oracle
+Planner face challenges under gIoU. In addition, for
+SAM-WM, this sensitivity is further compounded by
+boundary noise on thin links and the lowest rollout mIoU
+among all benchmarks (Figure 3.
+• Planar
+Ambiguity
+and
+Gripper
+Occlusions
+(OGBench-Cube):
+In the 3D manipulation setting
+of OGBench-Cube, failures stem primarily from the
+inherent limitations of 2D planar projections and visual
+occlusions. Because the geometric cost operates purely
+on 2D masks, the predicted cube mask can achieve a good
+overlap with the destination mask even when positioned
+substantially in front of or behind the actual target along
+the depth axis. This depth ambiguity creates deceptive
+local optima that could be resolved by extending the
+geometric cost formulation to 3D representations.
+In
+addition, physical occlusions compound this difficulty:
+when the end-effector approaches or grasps the cube, the
+gripper frequently obscures the object from the camera’s
+line of sight. This reduces visible surface area and causes
+the decoded mask to shrink or fall below the confidence
+threshold δconf, starving the MPC optimizer of reliable
+guidance during critical alignment phases.
+D. Mask Decoding Hyperparameters Calibra-
+tion
+To extract sharp binary target masks from candidate prob-
+ability maps produced by the frozen SAM3 mask decoder,
+we calibrate the pixel-wise mask threshold δmask and can-
+didate confidence threshold δconf per environment.
+Cali-
+bration is performed using a held-out validation set of 500
+episodes, evaluating the initial observation at t = 0 for each
+episode against ground-truth object segmentations.
+We conduct a grid search over δconf and δmask with a step
+
+
+A)
+B)
+C)
+D)
+Figure 4. Qualitative failure mode analysis across benchmarks. Representative failure episodes illustrating key planning and perceptual
+challenges: A) Push-T: The planner gets trapped in a local minimum where navigating around the block to achieve an effective push-
+ing angle is penalized by temporary convex hull expansion; B) OGBench-Cube: Planar 2D mask projections create depth ambiguities
+where foreground and background cubes overlap deceptively, compounded by end-effector occlusions that degrade decoded mask quality
+during interaction; C) Reacher: The task demands fine angular alignment where gIoU struggles to reward millimeter-level corrections,
+compounded by boundary noise and lower rollout mIoU on thin articulated links; D) Two-Room: The agent presses against the partition
+wall toward a destination that is close in Euclidean distance, failing to take the circuitous path through the distant doorway within the finite
+planning horizon.
+size of 0.02, selecting the parameter pair that maximizes the
+mean Intersection over Union (mIoU). The resulting opti-
+mal thresholds used across all planning experiments are re-
+ported in Table 12.
+Table 12. Calibrated mask decoding thresholds. Optimal can-
+didate confidence threshold (δconf) and pixel binarization thresh-
+old (δmask) selected via grid search on held-out validation episodes
+(t = 0).
+Environment
+Conf. Thresh. (δconf)
+Mask Thresh.(δmask)
+Two-Room
+0.16
+0.66
+Reacher
+0.08
+0.48
+Push-T
+0.06
+0.64
+Cube
+0.04
+0.64
+E. Environment Details & Success Criteria
+Table 13 summarizes the environment specifications,
+dataset characteristics, textual prompt queries used for mask
+extraction, and online Model Predictive Control hyperpa-
+rameters across all benchmarks. Below, we describe each
+environment along with its formal success termination cri-
+teria:
+• Two-Room [25] is a continuous 2D navigation task where
+a point-mass agent (red disc) must navigate from one
+room to a destination in the adjoining room through a
+narrow doorway, achieving success when the agent’s Eu-
+clidean distance to the goal is within a radius of 16 pixels.
+• Push-T [9] is a planar manipulation benchmark where a
+circular pusher (blue disc) maneuvers a free-floating T-
+shaped block into a target pose; an episode is successful
+when the combined pusher-and-block translation error is
+below 20 pixels and the block’s angular orientation error
+is strictly within π/9 radians (≈20◦) of the target pose.
+• OGBench-Cube [20] is a continuous 3D tabletop ma-
+nipulation task where a robotic manipulator must grasp a
+cube and transport it to a designated spatial position, reg-
+istering success whenever the cube’s 3D Euclidean dis-
+tance to the target coordinates falls within a 4 cm radius.
+• Reacher [26] is a continuous control benchmark from the
+DeepMind Control Suite where a two-joint planar arm
+must reach a target configuration, registering a successful
+execution only when every joint component of the arm
+lies within 0.05 radians of the target configuration vector.
+F. Baselines
+We contextualize our method against two primary classes
+of goal-conditioned visual control approaches: latent world
+models based on Joint-Embedding Predictive Architectures
+(JEPAs) and model-free offline policy extraction methods.
+
+
+Table 13. Implementation details and planning solver hyperparameters. Environment-specific dataset statistics, evaluation horizons,
+textual prompt queries, and CEM solver parameters across the four benchmark suites. Parameters denoted with a single value across all
+columns represent shared planning configurations.
+Parameter
+Two-Room
+Reacher
+Push-T
+OGBench-Cube
+Environment & Dataset Specifications
+Dataset size
+10,000 ep.
+(∼92 steps/ep.)
+10,000 ep.
+(200 steps/ep.)
+20,000 ep.
+(∼196 steps/ep.)
+10,000 ep.
+(200 steps/ep.)
+Goal offset steps
+100
+25
+25
+25
+Evaluation budget
+150
+50
+50
+50
+Evaluation episodes
+50
+Textual prompt queries
+red circle
+orange circle
+yellow stick
+gray block
+blue circle
+red cube
+Model Predictive Control (CEM) Configuration
+Context length (H)
+1
+3
+3
+3
+Optimization iterations
+10
+10
+30
+10
+Sampled sequences (Nsamples)
+300
+Elites (K)
+30
+Planning horizon (T)
+5 steps (25 environment timesteps)
+Frame skip
+5
+Replanning execution step (Kexec)
+1 (Receding-horizon MPC)
+F.1.
+Joint-Embedding
+Predictive
+Architectures
+(JEPAs)
+Rather than generating raw pixels, JEPA-based world mod-
+els learn an action-conditioned transition model directly in
+a compact visual embedding space. At test time, planning is
+formulated as trajectory optimization via the Cross-Entropy
+Method (CEM), searching for action sequences that mini-
+mize the distance between predicted future states and the
+encoded goal:
+• DINO-WM [27]: To avoid representation collapse with-
+out training an encoder from scratch, DINO-WM lever-
+ages a frozen, self-supervised DINOv2 backbone.
+A
+transformer predictor is trained exclusively via mean
+squared error to model dynamics over patch tokens con-
+ditioned on past actions:
+LDINO-WM =
+1
+BT
+B
+X
+i=1
+T
+X
+t=1
+ˆz(i)
+t+1 −z(i)
+t+1
+
+2
+2 ,
+(9)
+where zt represents the ground-truth patch embeddings
+and ˆzt+1 is the predicted representation. In downstream
+planning, candidate action sequences are optimized to
+minimize the cosine distance or ℓ2 error between the final
+predicted rollout embedding ˆzH and the target image’s la-
+tent representation zg. For fair comparison across vision-
+centric baselines, we evaluate DINO-WM without extra
+proprioceptive coordinate inputs.
+• PLDM [25]: PLDM trains an action-conditioned world
+model end-to-end from pixels without relying on pre-
+trained representations. Because jointly training the vi-
+sual encoder and transition predictor is prone to catas-
+trophic representational collapse, PLDM introduces an
+expanded regularization suite inspired by VICReg [3]:
+LPLDM = Lpred + αLvar + βLcov + γLtime-sim
++ ζLtime-var + νLtime-cov + µLIDM. (10)
+Here, Lvar and Lcov maintain variance and decorrela-
+tion across the feature dimensions within a batch, while
+Ltime-var and Ltime-cov enforce similar statistics across the
+temporal horizon. Temporal smoothness is encouraged
+via Ltime-sim, and an auxiliary inverse dynamics model
+(IDM) objective LIDM predicts intermediate actions from
+consecutive latent pairs to preserve controllable informa-
+tion.
+• LeWM [16]: LeWorldModel simplifies end-to-end JEPA
+learning by replacing multi-term heuristic regularization
+with a two-component objective:
+LLeWM = Lpred + λ SIGReg(Z).
+(11)
+To prevent collapse, the Sketched-Isotropic-Gaussian
+Regularizer (SIGReg) maps the distribution of latent em-
+beddings toward an isotropic Gaussian prior.
+It does
+so tractably by projecting representations onto M ran-
+dom unit-norm 1D directions and minimizing the univari-
+ate Epps-Pulley test statistic against standard normality.
+Planning proceeds by rolling out latent trajectories and
+optimizing action plans against the encoded goal embed-
+ding via CEM.
+
+
+F.2. Offline Reinforcement Learning & Imitation
+Learning
+In contrast to world models that plan in imagination at test
+time, model-free approaches learn a direct mapping from
+visual states and goals to action distributions using offline
+trajectory datasets. Crucially, unlike predictive world mod-
+els that learn task-agnostic dynamics purely from unanno-
+tated transitions—and can thus be trained on arbitrary or ex-
+ploratory trajectories—these goal-conditioned policy meth-
+ods require explicit access to goal images already during
+training and rely on structured, goal-directed demonstration
+data, rendering them incapable of being trained effectively
+on random policies.
+In all implementations, current ob-
+servations and goal images are pre-encoded into DINOv2
+patch features to supply a structured semantic state space:
+• GCBC [11]: Goal-Conditioned Behavioral Cloning acts
+as a supervised imitation learning baseline. The policy
+network πθ(st, g) is trained to minimize the mean squared
+error against demonstrated actions:
+LGCBC = E(st,at,g)∼D
+h
+∥πθ(st, g) −at∥2
+2
+i
+,
+(12)
+conditioned jointly on the encoded current observation st
+and goal embedding g.
+• GCIQL [14]: Goal-Conditioned Implicit Q-Learning is
+an offline actor-critic framework that avoids querying out-
+of-distribution actions during training. The state-action
+value critic Qψ(st, at, g) is updated via standard Bellman
+regression against a target value network V¯θ, while the
+value network Vθ(st, g) is learned via expectile regres-
+sion:
+LV = E(st,at,g)∼D
+
+L2
+τ
+ Q ¯
+ψ(st, at, g) −Vθ(st, g)
+
+,
+(13)
+where L2
+τ(u) = |τ −1(u < 0)|u2 places asymmet-
+ric weight on positive prediction errors.
+Downstream
+policies πθ(st, g) are subsequently extracted through
+advantage-weighted regression (AWR).
+• GCIVL [20]: Goal-Conditioned Implicit Value Learning
+eliminates the Q-function entirely, directly estimating the
+optimal value landscape by fitting Vθ(st, g) through boot-
+strapped expectile regression against a target value net-
+work V¯θ:
+LV = E(st,st+1,g)∼D
+
+L2
+τ
+ r(st, g) + γV¯θ(st+1, g)
+−Vθ(st, g)
+
+.
+(14)
+The policy is similarly extracted via AWR using the ad-
+vantage computed directly from the learned state-value
+network.

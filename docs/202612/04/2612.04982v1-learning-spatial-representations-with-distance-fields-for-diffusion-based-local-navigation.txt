@@ -1,0 +1,736 @@
+Learning Spatial Representations with Distance
+Fields for Diffusion-Based Local Navigation
+Eunjin Son
+Sang Jun Lee*
+Jeonbuk National University, Republic of Korea
+{eunjinson, sj.lee}@jbnu.ac.kr
+Abstract—Visual local planning aims to navigate robots toward
+target destinations using visual observations. Recent diffusion-
+based methods have shown promise in modeling multiple trajec-
+tories toward the same goal. However, existing methods mainly
+rely on camera-view features with limited spatial context for
+trajectory generation and critics for selecting the best candidate.
+Limited spatial awareness can compromise obstacle-aware trajec-
+tory generation. This poses a challenge for critic-based selection,
+whose effectiveness depends on the quality of the generated candi-
+dates. In this paper, we propose DifiNav, a diffusion-based naviga-
+tion framework that incorporates distance-field information into
+both spatial conditioning and trajectory learning. Specifically,
+we construct a robot-centric bird’s-eye-view representation from
+sequential depth observations and enhance it with distance-field
+cues. Furthermore, we introduce a differentiable collision-energy
+regularization objective that penalizes insufficient obstacle clear-
+ance, encouraging safer trajectory generation during training.
+We evaluate DifiNav on the InternVLA-N1 System-1 benchmark,
+achieving superior performance in terms of navigation success
+and path efficiency on both ClutteredEnv and InternScenes.
+Experimental results demonstrate that our method enables safer
+and more reliable navigation with improved obstacle clearance.
+I. INTRODUCTION
+Visual navigation aims to enable robots to reach target desti-
+nations while avoiding obstacles based on visual observations.
+It is a fundamental capability for autonomous robotic systems
+and is particularly important in complex environments. Re-
+cent learning-based approaches [1]–[5] have focused on local
+planning, directly generating feasible trajectories from sensory
+observations and relative goal positions. A key characteristic
+of local planning is that the solution is not necessarily unique,
+as multiple feasible trajectories may exist toward the same
+goal, reflecting diverse navigation behaviors and alternative
+routes around obstacles. With their ability to capture this
+multimodality, diffusion models [6]–[9] have emerged as a
+promising approach to robot planning and control.
+Diffusion-based navigation policies [10]–[12] commonly
+condition trajectory generation on forward-facing visual ob-
+servations. While depth observations provide geometric cues,
+their features are organized in the camera view rather than in a
+robot-centric spatial representation. To address this limitation,
+recent works have explored spatially structured geometric
+modeling for navigation, including 3D reconstruction [13]
+and bird’s-eye-view (BEV) occupancy prediction [14]. These
+approaches provide richer spatial context by capturing the
+geometric structure of the surrounding environment. In partic-
+ular, BEV representations offer a robot-centric top-down view,
+facilitating more intuitive reasoning about obstacle locations
+and traversable regions for local planning.
+Building
+on
+multimodal
+trajectory
+generation,
+recent
+diffusion-based methods employ trajectory evaluation to se-
+lect the optimal path from multiple candidates. Specifically,
+NavDP [12] introduces a critic trained with privileged ge-
+ometric information, while SanD-Planner [11] generates B-
+spline trajectories and evaluates them using a Euclidean Signed
+Distance Field (ESDF)-based critic. Although these evaluation
+strategies consider trajectory safety and goal proximity, their
+effectiveness remains constrained by the quality of the gen-
+erated candidates. If none of the generated trajectories main-
+tain sufficient obstacle clearance, even critic-based selection
+cannot ensure safe navigation. This limitation motivates the
+direct integration of geometric safety constraints into trajectory
+generation rather than relying solely on post-hoc evaluation.
+In this paper, we propose DifiNav, a diffusion-based local
+planning framework that leverages distance-field information
+for spatial representation learning and trajectory generation.
+Our work stems from the idea that incorporating obstacle
+clearance into both spatial conditioning and trajectory learn-
+ing can improve the safety of generated trajectories, thereby
+enabling reliable navigation. To this end, we construct a robot-
+centric BEV representation from historical depth observations,
+extending spatial awareness beyond the current field of view.
+The representation is enhanced with distance-field cues to
+encode obstacle geometry and clearance. In addition, we intro-
+duce a differentiable collision-energy regularization objective
+that penalizes insufficient clearance along predicted trajecto-
+ries, encouraging the diffusion policy to learn safer navigation
+behaviors. We evaluate DifiNav through online simulations
+on ClutteredEnv and InternScenes from the InternVLA-N1
+System-1 benchmark [12]. Experimental results show that
+DifiNav achieves the best navigation performance, with suc-
+cess rates of 89.0% and 76.4% on ClutteredEnv-Hard and
+InternScenes-Commercial, respectively, while exhibiting more
+stable planning in challenging scenarios. To summarize, our
+main contributions are as follows:
+• We propose DifiNav, a diffusion-based local navigation
+framework that builds a robot-centric BEV representa-
+tion from historical depth observations and incorporates
+distance-field cues to encode obstacle clearance.
+• We introduce a differentiable collision-energy regular-
+ization that penalizes collision risks along generated
+trajectories to encourage safer planning during training.
+arXiv:2612.04982v1  [cs.RO]  3 Dec 2026
+
+
+• DifiNav achieves the best navigation performance across
+diverse environments, with reliable obstacle avoidance
+around corners and through narrow passages.
+II. RELATED WORKS
+A. Visual navigation
+Recent learning-based visual navigation works have ad-
+vanced toward end-to-end local trajectory planning [2], [3],
+[10]–[12]. In particular, diffusion-based policies have gained
+attention for their ability to model multimodal trajectory
+distributions [6]–[12]. NoMaD [10] employs goal masking
+to unify goal-conditioned navigation and goal-agnostic ex-
+ploration within a single diffusion policy, while NavDP [12]
+leverages privileged geometric information and contrastive
+negative samples to train a critic for trajectory selection.
+More recently, SanD-Planner [11] introduces a compact B-
+spline trajectory representation and employs an ESDF-based
+geometric critic for trajectory evaluation. Nevertheless, critic-
+based trajectory selection remains constrained by the quality
+of the generated candidates, as it cannot directly improve
+trajectories with insufficient obstacle clearance. This motivates
+the introduction of geometric safety objectives to encourage
+safer trajectory generation.
+B. BEV representation for navigation
+BEV representations transform visual features into a top-
+down view to capture spatial relationships. Established ap-
+proaches [15], [16] construct BEV features from multi-view
+observations using calibration-based projection. To reduce de-
+pendence on explicit geometric modeling, ViGT [17] learns an
+implicit image-to-BEV transformation through attention-based
+feature aggregation, enabling 3D occupancy prediction. Recent
+navigation approaches [13], [14], [18], [19] have also explored
+spatial representations for local planning. LoGoPlanner [13]
+reconstructs 3D scene geometry and estimates ego-state from
+image sequences to support diffusion-based trajectory plan-
+ning. EchoNav [14] addresses BEV occupancy completion by
+selectively fusing historical observations to predict occupied
+and free regions, with the resulting maps further evaluated
+through Dijkstra-based path planning. Inspired by these ad-
+vances, we construct a robot-centric BEV representation from
+historical depth observations and enhance it with distance-field
+information to encode obstacle geometry and clearance for
+local planning.
+C. Differentiable planning objectives
+Differentiable planning objectives enable trajectory op-
+timization under collision avoidance and task constraints.
+In conventional motion planning, GPMP2 [20] employs
+smoothness priors and signed-distance-based obstacle costs
+for continuous-time motion planning. Recent diffusion-based
+methods have also employed differentiable objectives, with
+Motion Planning Diffusion [21] applying cost gradients dur-
+ing inference and PRESTO [22] introducing collision penal-
+ties during training. In visual navigation, learning-based ap-
+proaches leverage geometric costs for trajectory learning [2],
+with further consideration of semantic traversability [3].
+Building on these advances, we introduce a noise-weighted
+collision-energy regularization to promote obstacle avoidance
+during training for visual local navigation.
+III. METHODS
+Visual local navigation aims to generate a feasible trajectory
+toward target goals while avoiding surrounding obstacles. At
+time t, the robot receives four consecutive depth images Ot =
+[Dt−3, Dt−2, Dt−1, Dt] and a target goal gt = [xt, yt, zt]⊤
+expressed in the current robot frame. To capture planning
+multimodality, we employ a diffusion policy πθ as follows:
+τt ∼πθ(τ | Ot, gt),
+(1)
+where τt denotes a local trajectory. Our key idea is to learn
+a spatial representation of the surrounding environment and
+exploit geometric information to generate safer trajectories.
+To this end, we build a BEV representation from historical
+observations and enhance it with distance-field cues to en-
+code obstacle clearance. We further introduce differentiable
+collision-energy regularization to improve the safety of gen-
+erated trajectories during policy training. An overview of our
+framework is shown in Fig. 1.
+A. Conditioning encoder
+Each depth image Di ∈Ot is encoded by a shared ResNet-
+18 into spatial tokens Fi ∈RHW ×C, where H, W, and C
+denote the height, width, and channel dimension, respectively.
+To account for robot motion, we encode the relative pose of
+each observation using an MLP and add the resulting embed-
+ding to its depth tokens. The normalized goal coordinates are
+separately encoded into a goal token through another MLP.
+B. Distance-field-aware spatial representation
+To capture spatial context beyond the current camera view,
+we build a robot-centric BEV representation from historical
+depth observations. Specifically, we use learnable BEV queries
+to aggregate pose-aware depth features through cross-attention
+into a spatially structured BEV memory Mt. This approach en-
+ables BEV construction without explicit geometric projection.
+Distance-field BEV enhancement. Since the BEV memory
+is constructed through implicit projection, its features are not
+directly constrained to align with the surrounding geometry. To
+model obstacle clearance, we predict a local ESDF ˆEt from the
+BEV memory using a 1×1 convolutional head. For geometry
+supervision, we extract a local 2D ESDF E2D
+t
+in the current
+robot frame from a precomputed global 3D ESDF E3D. The
+geometry loss is defined as
+Lgeo = Ex∈Ωt
+h
+SmoothL1
+
+ˆEt(x), E2D
+t
+(x)
+i
+,
+(2)
+where x = [x, y]⊤denotes a BEV grid location in the robot
+frame, and Ωt is the set of valid GT grid locations.
+We then enhance Mt with predicted ESDF, their spatial
+gradients, and BEV coordinates using an MLP ϕgeo:
+˜
+Mt = Mt + ϕgeo
+
+ˆEt, ∇ˆEt, Cb
+sb
+
+,
+(3)
+
+
+Fig. 1.
+Overview of DifiNav. Given sequential depth frames, relative poses, and a goal, the framework builds a BEV representation through implicit projection
+and enhances it with predicted distance-field cues. A goal-conditioned BEV readout extracts goal-relevant spatial features, which are combined with the current
+depth tokens and the goal token to condition the diffusion policy. The diffusion policy generates multiple B-spline trajectories, and a critic module selects the
+best trajectory. During training only, collision-energy regularization is introduced to encourage sufficient obstacle clearance along generated trajectories.
+where Cb denotes the BEV coordinate map, sb is a scaling
+factor, and the spatial gradients are computed via finite differ-
+ences.
+Goal-conditioned BEV readout. To efficiently extract goal-
+relevant spatial information, we employ a goal-conditioned
+BEV readout instead of using the entire BEV memory for
+diffusion conditioning. Specifically, we use 16 learnable read-
+out queries Qread ∈R16×C, each augmented with the goal
+token. These queries attend to the enhanced BEV memory
+˜
+Mt through cross-attention to extract goal-relevant spatial
+features. The resulting readout tokens are concatenated with
+the current depth tokens and the goal token to form the
+diffusion condition ct. This enables the diffusion policy to
+leverage both immediate visual observations and historically
+aggregated spatial context for trajectory generation.
+C. Diffusion policy
+We use a conditional diffusion policy πθ(τ | ct) to model
+the trajectory distribution conditioned on ct. Following SanD-
+Planner [11], we parameterize trajectories as B-splines with N
+control points. Let X0 ∈RN×3 denote the normalized control
+points of an expert trajectory in the current robot frame, with
+the first control point fixed at the robot origin. During training,
+a diffusion step n and Gaussian noise ϵ ∼N(0, I) are sampled
+to perturb the expert control points:
+Xn = √¯αnX0 +
+√
+1 −¯αnϵ,
+(4)
+where ¯αn is the cumulative noise-schedule coefficient. A
+conditional 1D U-Net is trained to predict the velocity target
+vn = √¯αnϵ −
+√
+1 −¯αnX0.
+(5)
+The diffusion objective is defined as
+Ldiff = EX0,n,ϵ
+h
+∥vθ(Xn, n, ct) −vn∥2
+2
+i
+.
+(6)
+The first control point is excluded from the loss and remains
+fixed at the origin throughout noising and denoising.
+D. Differentiable collision-energy regularization
+While the diffusion objective learns the distribution of
+expert trajectories, it does not directly account for collisions
+in generated trajectories. To encourage safer trajectory gen-
+eration, we introduce a differentiable collision-energy regu-
+larization that penalizes insufficient obstacle clearance along
+generated trajectories using the distance field.
+For collision evaluation, we extract a local 3D ESDF E3D
+t
+from the global ESDF E3D. We then resample the trajectory
+τt at uniform arc-length intervals, where τt(s) ∈R3 denotes a
+point along the trajectory at arc length s. Given the signed
+distance d = E3D
+t
+(τt(s)), the collision penalty is defined
+as ψδ(d) = [δ −d]2
++, where δ denotes an additional safety
+margin and [a]+ = max(a, 0). The collision energy along the
+trajectory is formulated as
+Ecol(τt; E3D
+t
+) =
+1
+Lτt
+Z Lτt
+0
+ψδ(E3D
+t
+(τt(s)))ds,
+(7)
+where Lτt = min(Lmax, Length(τt)) specifies the evaluated
+local segment.
+For each sampled trajectory point, the negative spatial
+gradient of the collision penalty is given by
+−∇τt(s)ψδ(E3D
+t
+(τt(s)))
+= 2[δ −E3D
+t
+(τt(s))]+∇τt(s)E3D
+t
+(τt(s)).
+(8)
+This negative gradient encourages trajectory points to move
+toward regions of greater clearance. Since the trajectory is
+differentiable with respect to the B-spline control points,
+collision-energy gradients can propagate to the diffusion net-
+work to improve its obstacle avoidance capability.
+During training, we recover the clean control points from
+the predicted velocity vθ(Xn, n, ct) as follows:
+ˆX0 = √¯αnXn −
+√
+1 −¯αn vθ(Xn, n, ct).
+(9)
+The denoised control points are inverse-normalized and used to
+obtain a B-spline trajectory τt for collision-energy regulariza-
+tion. To reduce the influence of unreliable trajectory estimates
+at higher noise levels, we apply a timestep-dependent weight
+w(n) = ¯αn. The overall training objective is
+L = Ldiff + λgLgeo + λcEX0,n,ϵ
+
+w(n)Ecol(τt; E3D
+t
+)
+
+, (10)
+
+
+Fig. 2.
+Qualitative comparison between existing diffusion-based planners and DifiNav on ClutteredEnv and InternScenes.
+where λg and λc are the weights for the geometry and collision
+losses, respectively.
+E. Online inference
+During inference, DPM-Solver++ [23] generates K candi-
+date trajectories τ (k)
+t
+conditioned on ct, where k = 1, . . . , K.
+After inverse normalization, each candidate is represented by
+control points Q(k)
+t
+∈RN×3, defining a B-spline trajectory as
+τ (k)
+t
+(u) =
+N−1
+X
+j=0
+Bj,p(u)Q(k)
+t,j ,
+u ∈[0, 1],
+(11)
+where Q(k)
+t,j denotes the j-th control point of candidate k, and
+Bj,p is the corresponding B-spline basis function of degree p,
+defined by a clamped uniform knot vector. Each trajectory is
+uniformly resampled along its arc length over a local planning
+horizon. We adopt the same critic as SanD-Planner [11] to
+evaluate candidates using an obstacle clearance cost Cclear and
+a goal proximity cost Cgoal. The clearance cost is computed
+using a 3D ESDF obtained from the current depth observation.
+The total critic cost is formulated as
+C(τ (k)
+t
+) = λclearCclear(τ (k)
+t
+) + λgoalCgoal(τ (k)
+t
+).
+(12)
+The candidate with the lowest critic cost is selected, and
+planning is repeated as new observations become available.
+IV. EXPERIMENTS
+A. Implementation details
+All experiments are conducted on a single NVIDIA RTX
+6000 Ada Generation GPU. Training data are collected in Isaac
+Sim, yielding 454 episodes with expert trajectories generated
+through A* planning and spline interpolation. We use four
+consecutive depth images, repeating the first if history is
+insufficient. We define an 8×8 m BEV region with x ∈[−1, 7]
+m and y ∈[−4, 4] m on a 64×64 grid, using a spatial scaling
+factor of sb = 4. Following SanD-Planner [11], trajectories are
+represented as cubic B-splines with N = 8 control points and
+degree p = 3. We set λg = 1.0 and λc = 5.0, and evaluate
+collision energy over the first Lmax = 3 m with δ = 0.1
+m. During inference, K = 16 candidates are generated using
+TABLE I
+QUANTITATIVE COMPARISON ON CLUTTEREDENV AND INTERNSCENES.
+ClutteredEnv
+InternScenes
+Easy
+Hard
+Home
+Commercial
+Method
+SR
+SPL
+SR
+SPL
+SR
+SPL
+SR
+SPL
+iPlanner [2]
+89.8
+88.3
+81.4
+79.6
+43.4
+40.9
+50.2
+47.9
+ViPlanner [3]
+76.2
+75.8
+56.6
+56.2
+50.0
+47.1
+64.6
+61.5
+NavDP [12]
+90.8
+87.9
+84.4
+81.1
+63.0
+56.6
+67.8
+62.6
+SanD-Planner [11]
+91.4
+86.2
+84.2
+77.9
+62.6
+53.6
+76.2
+66.3
+Ours
+93.4
+90.2
+89.0
+84.6
+69.8
+59.8
+76.4
+67.4
+DPM-Solver++ with 10 denoising steps, reduced to 5 with
+warm-start initialization. Our online planner operates at 8.33
+Hz with a latency of 120.0 ms.
+B. Benchmark and evaluation metrics
+We evaluate our method on the InternVLA-N1 System-1
+benchmark [12] through online navigation in Isaac Sim. The
+benchmark includes two environments: ClutteredEnv, consist-
+ing of Easy and Hard categories, and InternScenes, consisting
+of Home and Commercial categories. We select 10 scenes per
+category and sample 50 episodes per scene, yielding a total of
+2,000 evaluation episodes. We report Success Rate (SR), which
+measures the proportion of successfully completed episodes,
+and Success weighted by Path Length (SPL), which measures
+path efficiency relative to the straight-line distance between
+the start and goal positions.
+C. Experimental results
+We compare our method with existing learning-based lo-
+cal planners: iPlanner, ViPlanner, NavDP, and SanD-Planner.
+All compared methods are evaluated on the same sampled
+episodes under identical simulation settings. Table I presents
+the quantitative comparison on the ClutteredEnv and Intern-
+Scenes benchmarks. Diffusion-based planners generally out-
+perform other learning-based methods, suggesting the benefit
+of modeling diverse navigation behaviors. In particular, our
+method achieves the best SR and SPL across all categories,
+with substantial SR improvements of 4.6 and 6.8 percentage
+points over the second-best methods on Hard and Home,
+
+
+TABLE II
+ABLATION STUDY OF THE PROPOSED COMPONENTS ON THE HARD
+CATEGORY. COL. DENOTES COLLISION-ENERGY REGULARIZATION.
+Temporal
+BEV
+Col.
+SR (%)
+SPL (%)
+82.4
+78.2
+✓
+83.2
+79.5
+✓
+✓
+86.8
+81.4
+✓
+✓
+✓
+89.0
+84.6
+TABLE III
+COMPARISON OF CANDIDATE TRAJECTORY SAFETY ON THE HARD AND
+COMMERCIAL CATEGORIES.
+Category
+Method
+SCR (%)
+MMC (m)
+Hard
+SanD-Planner
+68.94
+0.130
+Ours w/o Col.
+76.51
+0.149
+Ours
+78.82
+0.162
+Commercial
+SanD-Planner
+51.95
+-0.015
+Ours w/o Col.
+60.68
+0.029
+Ours
+62.22
+0.029
+respectively. The corresponding improvements in SPL indicate
+that our method improves navigation success without compro-
+mising path efficiency.
+We also qualitatively compare our method with existing
+diffusion-based planners. As shown in Fig. 2, DifiNav ex-
+hibits more stable navigation in challenging environments
+with narrow passages and complex obstacles. The benefit
+of our spatial representation is particularly evident when
+large obstacles block the current camera view. While NavDP
+struggles to find alternative paths around these obstacles, our
+method successfully bypasses them by leveraging historical
+observations to capture spatial context beyond the current
+field of view. Similarly, when the goal lies in a separate
+room, DifiNav identifies a feasible route by considering the
+surrounding layout, whereas NavDP often enters an incorrect
+room and attempts to cross walls toward the goal. These results
+highlight the benefits of modeling obstacle clearance in spatial
+representations and learning collision-aware trajectories for
+reliable navigation in complex environments.
+D. Ablation studies
+We conduct an ablation study on the Hard category to
+assess the contribution of each component. As shown in
+Table II, a simple diffusion planner conditioned on a single
+depth image and a goal serves as the baseline. Using four
+consecutive frames improves navigation performance by pro-
+viding temporal context. Adding the distance-field-enhanced
+BEV representation leads to further improvements in SR and
+SPL, indicating the value of spatial conditioning with obstacle
+clearance information. Finally, collision-energy regularization
+yields the best performance, achieving 89.0% SR and 84.6%
+SPL. These results demonstrate the effectiveness of each
+component in improving local trajectory planning.
+Moreover, we evaluate the safety of generated trajectories
+before critic-based selection. For this evaluation, we use 50
+fixed episodes from each of Hard and Commercial. To isolate
+Fig. 3.
+Qualitative comparison of candidate trajectory safety.
+candidate generation from closed-loop navigation behavior, all
+methods receive identical depth histories, relative poses, and
+goals. Given each input, K = 16 candidates are generated
+using 10 denoising steps without warm-start initialization.
+We define two metrics: Safe Candidate Ratio (SCR) and
+Mean Minimum Clearance (MMC). Let τ (k)
+e,t (s) denote the
+position along candidate k at planning step t in episode e.
+The minimum clearance and safety indicator are defined as
+d(k)
+e,t = min
+s∈S(k)
+e,t
+E3D
+e,t (τ (k)
+e,t (s)),
+a(k)
+e,t = 1[d(k)
+e,t ≥0],
+(13)
+where S(k)
+e,t is the set of sampled arc-length values and 1
+is the indicator function. SCR measures the percentage of
+collision-free candidates, while MMC measures the average
+minimum clearance across all candidates. Both are averaged
+across candidates, planning steps, and episodes.
+As shown in Table III, our method achieves the highest
+SCR in both categories, indicating its ability to generate
+collision-free trajectories more consistently. Compared with
+the variant without collision-energy regularization, our full
+model shows further improvements in SCR, demonstrating the
+additional benefit of collision-energy regularization. DifiNav
+also achieves safer clearance margins than SanD-Planner in
+both categories, suggesting a reduced risk of obstacle contact.
+It is worth noting that a negative MMC value indicates that the
+generated trajectories pass through obstacles on average. Fig. 3
+provides a qualitative comparison of generated candidates.
+While SanD-Planner often produces obstacle-intersecting tra-
+jectories, our method generates more collision-free trajecto-
+ries, particularly when navigating around corners or passing
+through narrow passages.
+V. CONCLUSION
+In this paper, we propose DifiNav, a diffusion-based local
+navigation framework that incorporates distance-field informa-
+tion into spatial representation learning and trajectory genera-
+tion. To this end, our method constructs a robot-centric BEV
+representation from historical depth observations and enhances
+it with distance-field cues. We also introduce differentiable
+collision-energy regularization to directly account for obstacle
+clearance during training. Experiments on the InternVLA-N1
+System-1 simulation benchmark demonstrate superior naviga-
+tion performance across diverse environments. In particular,
+our method generates safer and more stable trajectories when
+
+
+maneuvering around complex obstacles and passing through
+narrow passages. These results highlight the effectiveness of
+combining spatial representations with collision-aware learn-
+ing for reliable local navigation.
+REFERENCES
+[1] D. Shah, A. Sridhar, A. Bhorkar, N. Hirose, and S. Levine, “Gnm: A
+general navigation model to drive any robot,” in 2023 IEEE International
+Conference on Robotics and Automation (ICRA).
+IEEE, 2023, pp.
+7226–7233.
+[2] F. Yang, C. Wang, C. Cadena, and M. Hutter, “iPlanner: Imperative Path
+Planning,” in Proceedings of Robotics: Science and Systems, Daegu,
+Republic of Korea, July 2023.
+[3] P. Roth, J. Nubert, F. Yang, M. Mittal, and M. Hutter, “Viplanner:
+Visual semantic imperative learning for local navigation,” in 2024 IEEE
+International Conference on Robotics and Automation (ICRA).
+IEEE,
+2024, pp. 5243–5249.
+[4] E. Wijmans, A. Kadian, A. Morcos, S. Lee, I. Essa, D. Parikh, M. Savva,
+and D. Batra, “Dd-ppo: Learning near-perfect pointgoal navigators from
+2.5 billion frames,” arXiv preprint arXiv:1911.00357, 2019.
+[5] D. Shah, A. Sridhar, N. Dashora, K. Stachowicz, K. Black, N. Hirose,
+and S. Levine, “ViNT: A foundation model for visual navigation,” in
+7th Annual Conference on Robot Learning, 2023. [Online]. Available:
+https://arxiv.org/abs/2306.14846
+[6] M. Janner, Y. Du, J. Tenenbaum, and S. Levine, “Planning with diffusion
+for flexible behavior synthesis,” in International Conference on Machine
+Learning, 2022.
+[7] C. Chi, S. Feng, Y. Du, Z. Xu, E. Cousineau, B. Burchfiel, and S. Song,
+“Diffusion policy: Visuomotor policy learning via action diffusion,” in
+Proceedings of Robotics: Science and Systems (RSS), 2023.
+[8] Y. Ze, G. Zhang, K. Zhang, C. Hu, M. Wang, and H. Xu, “3d
+diffusion policy: Generalizable visuomotor policy learning via simple
+3d representations,” in Proceedings of Robotics: Science and Systems
+(RSS), 2024.
+[9] Y. Wang, Y. Zhang, M. Huo, R. Tian, X. Zhang, Y. Xie, C. Xu, P. Ji,
+W. Zhan, M. Ding et al., “Sparse diffusion policy: A sparse, reusable,
+and flexible policy for robot learning,” arXiv preprint arXiv:2407.01531,
+2024.
+[10] A. Sridhar, D. Shah, C. Glossop, and S. Levine, “Nomad: Goal masked
+diffusion policies for navigation and exploration,” in 2024 IEEE Inter-
+national Conference on Robotics and Automation (ICRA).
+IEEE, 2024,
+pp. 63–70.
+[11] J. Wang, L. Bao, T. Yang, D. M. Plasencia, J. Jiao, and D. Kanoulas,
+“Sand-planner: Sample-efficient diffusion planner in b-spline space
+for robust local navigation,” in Proceedings of Robotics: Science
+and Systems XXII, Sydney, Australia, July 2026. [Online]. Available:
+https://roboticsconference.org/program/papers/69/
+[12] W. Cai, J. Peng, Y. Yang, Y. Zhang, M. Wei, H. Wang, Y. Chen, T. Wang,
+and J. Pang, “Navdp: Learning sim-to-real navigation diffusion policy
+with privileged information guidance,” in 2026 IEEE International
+Conference on Robotics and Automation (ICRA).
+IEEE, 2026, pp.
+5233–5240.
+[13] J. Peng, W. Cai, Y. Yang, T. Wang, Y. Shen, and J. Pang, “Logoplan-
+ner: Localization grounded navigation policy with metric-aware visual
+geometry,” in 2026 IEEE International Conference on Robotics and
+Automation (ICRA).
+IEEE, 2026, pp. 19 777–19 784.
+[14] D. Liu, Y. Shao, B. Wang, C. Zhang, and Y. Liu, “Echonav: Evidential
+bev completion from historical observations for visual navigation,” arXiv
+preprint arXiv:2610.27616, 2026.
+[15] J. Philion and S. Fidler, “Lift, splat, shoot: Encoding images from
+arbitrary camera rigs by implicitly unprojecting to 3d,” in European
+conference on computer vision.
+Springer, 2020, pp. 194–210.
+[16] Z. Li, W. Wang, H. Li, E. Xie, C. Sima, T. Lu, Y. Qiao, and J. Dai, “Bev-
+former: Learning bird’s-eye-view representation from multi-camera im-
+ages via spatiotemporal transformers,” arXiv preprint arXiv:2203.17270,
+2022.
+[17] A. Shirokov, M. Kuznetsov, D. Stepochkin, E. Evdokimov, D. Glazkov,
+N. Patakin, A. Konushin, and D. Senushkin, “Visual implicit geometry
+transformer for autonomous driving,” arXiv preprint arXiv:2602.05573,
+2026.
+[18] S. K. Ramakrishnan, Z. Al-Halah, and K. Grauman, “Occupancy antici-
+pation for efficient exploration and navigation,” in European conference
+on computer vision.
+Springer, 2020, pp. 400–418.
+[19] L. Wang, H. Ye, Q. Wang, Y. Gao, C. Xu, and F. Gao, “Learning-based
+3d occupancy prediction for autonomous navigation in occluded envi-
+ronments,” in 2021 IEEE/RSJ International Conference on Intelligent
+Robots and Systems (IROS).
+IEEE, 2021, pp. 4509–4516.
+[20] M. Mukadam, J. Dong, X. Yan, F. Dellaert, and B. Boots, “Continuous-
+time gaussian process motion planning via probabilistic inference,” The
+International Journal of Robotics Research, vol. 37, no. 11, pp. 1319–
+1340, 2018.
+[21] J. Carvalho, A. T. Le, P. Kicki, D. Koert, and J. Peters, “Motion planning
+diffusion: Learning and adapting robot motion planning with diffusion
+models,” IEEE Transactions on Robotics, vol. 41, pp. 4881–4901, 2025.
+[22] M. Seo, Y. Cho, Y. Sung, P. Stone, Y. Zhu, and B. Kim, “Presto:
+Fast motion planning using diffusion models based on key-configuration
+environment representation,” in 2025 IEEE International Conference on
+Robotics and Automation (ICRA).
+IEEE, 2025, pp. 10 861–10 867.
+[23] C. Lu, Y. Zhou, F. Bao, J. Chen, C. Li, and J. Zhu, “Dpm-solver++: Fast
+solver for guided sampling of diffusion probabilistic models,” Machine
+Intelligence Research, vol. 22, no. 4, pp. 730–751, 2025.

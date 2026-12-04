@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-11-25 ~ 2026-12-04</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-04</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 21 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 12 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>10</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>11</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>9</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-04 02:48:51 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-04 19:57:01 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>本周期共筛选21篇无人机导航与视觉语言相关论文，精读10篇、速读11篇。最值得关注的是满分论文《End-to-End Image-Goal Navigation for Agile Quadrotors via Recurrent State Distillation》提出的端到端图像目标导航，以及《Localization Is Sufficient for GPS-Denied Aerial Navigation》强调的定位信息已足以支撑无GPS飞行。普通读者可以先从这两篇入手，再顺着SkySearcher、PAWN等速读论文了解机载推理与视觉语言导航的延伸思路。</p>
+<p>今日精读3篇、速读9篇，重点聚焦无人机视觉-语言-动作控制与掌上无人机边缘AI导航。最值得看的是两篇9分工作：前者应对室内无人机视觉失效场景，后者用单目嵌入式事件视觉实现受限空间导航。普通读者可先看这两篇的精读要点，再按兴趣跟进AeroOcc等速读方向。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">10 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="End-to-End Image-Goal Navigation for Agile Quadrotors via Recurrent State Distillation">End-to-End Image-Goal Navigation for Agile Quadrotors via Recurrent State Distillation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Localization Is Sufficient for GPS-Denied Aerial Navigation">Localization Is Sufficient for GPS-Denied Aerial Navigation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Tiny Dreamer: Lightweight World Models for RGB UAV Control">Tiny Dreamer: Lightweight World Models for RGB UAV Control</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="When Vision Falters: Vision-Language-Action Control for Indoor UAVs">When Vision Falters: Vision-Language-Action Control for Indoor UAVs</span></li><li><span class="dpr-home-dashboard-paper-title" title="PalmEV: Edge AI for Confined-Space Navigation on a Palm-Sized Drone Using Monocular Embedded Event-Based Vision">PalmEV: Edge AI for Confined-Space Navigation on a Palm-Sized Drone Using Monocular Embedded Event-Based Vision</span></li><li><span class="dpr-home-dashboard-paper-title" title="SURE: Dual-Source Uncertainty-Aware Historical Memory for Aerial Vision-Language Navigation">SURE: Dual-Source Uncertainty-Aware Historical Memory for Aerial Vision-Language Navigation</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>10</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>3</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">11 篇</strong>
+    <strong class="dpr-home-dashboard-count">9 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="SkySearcher: High-Altitude Onboard VLM Reasoning for Aerial Semantic Search">SkySearcher: High-Altitude Onboard VLM Reasoning for Aerial Semantic Search</span></li><li><span class="dpr-home-dashboard-paper-title" title="PAWN: Progress-Aware World Action Models for UAV Vision-and-Language Navigation">PAWN: Progress-Aware World Action Models for UAV Vision-and-Language Navigation</span></li><li><span class="dpr-home-dashboard-paper-title" title="Alt-UAV: Altitude-Aware Agent for UAV Navigation">Alt-UAV: Altitude-Aware Agent for UAV Navigation</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="AeroOcc: Geometry-Aware 4D Occupancy Generation for Aerial World Modeling">AeroOcc: Geometry-Aware 4D Occupancy Generation for Aerial World Modeling</span></li><li><span class="dpr-home-dashboard-paper-title" title="LoGo: Look-to-Go via Task-Aware Active Perception for End-to-End Legged Mobility">LoGo: Look-to-Go via Task-Aware Active Perception for End-to-End Legged Mobility</span></li><li><span class="dpr-home-dashboard-paper-title" title="AeroSkill: From Composable Skills to Long-Horizon Aerial Autonomy">AeroSkill: From Composable Skills to Long-Horizon Aerial Autonomy</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>11</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>9</strong></span></div>
 </section>
 </div>
 

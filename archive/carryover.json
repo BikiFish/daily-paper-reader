@@ -1,105 +1,12 @@
 {
-  "generated_at": "2026-12-04T02:44:28.157476+00:00",
-  "updated_date": "20261125-20261204",
+  "generated_at": "2026-12-04T19:55:01.515598+00:00",
+  "updated_date": "20261204",
   "carryover_days": 9,
   "tag_states": {
     "uav-vision": {
-      "updated_date": "20261125-20261204",
+      "updated_date": "20261204",
       "carryover_days": 9,
-      "items": [
-        {
-          "id": "2612.03092v1",
-          "source": "arxiv",
-          "title": "When Vision Falters: Vision-Language-Action Control for Indoor UAVs",
-          "abstract": "In indoor applications such as inspection and search, unmanned aerial vehicles (UAVs) need to execute precise flight maneuvers following language instructions. However, visual degradation can weaken spatial and motion cues in observations, affecting the instruction-following accuracy and trajectory quality of vision-language-action (VLA) models. To mitigate this issue, we draw on cross-frame relationships in visual sequences and introduce the prediction of future correspondence distributions as an auxiliary task for action learning. Our method represents similarities between local features across frames as correspondence distributions, preserving relative similarity information among multiple candidate matches within each neighborhood. The auxiliary prediction objective is jointly optimized with the action prediction objective. We evaluate the method on IndoorUAV-VLA under different types and severity levels of visual degradation. The experimental results show the method's potential for improving indoor UAV control under degraded visual conditions.",
-          "authors": [
-            "Zhouyi Zheng",
-            "Yaoyang Xu",
-            "Hongde Shen",
-            "Xin Ge",
-            "Bi Yuanjie",
-            "Yong-Sheng Huang"
-          ],
-          "primary_category": "cs.CV",
-          "categories": [
-            "cs.CV"
-          ],
-          "published": "2026-12-02T03:51:53+00:00",
-          "link": "https://arxiv.org/pdf/2612.03092v1",
-          "tags": [
-            "keyword:uav-vision",
-            "query:uav-vision"
-          ],
-          "llm_score": 8.0,
-          "llm_evidence_en": "VLA control for indoor UAVs with cross-frame correspondence prediction under visual degradation",
-          "llm_evidence_cn": "面向室内无人机的视觉-语言-动作控制，用跨帧对应预测应对视觉退化",
-          "llm_evidence": "面向室内无人机的视觉-语言-动作控制，用跨帧对应预测应对视觉退化",
-          "canonical_evidence": "面向室内无人机的视觉-语言-动作控制，用跨帧对应预测应对视觉退化",
-          "llm_tldr_en": "When Vision Falters tackles visual degradation in indoor UAV vision-language-action control by adding future cross-frame correspondence prediction as an auxiliary task, improving instruction following and trajectory quality.",
-          "llm_tldr_cn": "室内巡检与搜索场景中，无人机需按语言指令执行精细飞行，但视觉退化会削弱观测中的空间与运动线索，影响视觉-语言-动作模型的指令跟随精度与轨迹质量。本文利用视觉序列的跨帧关系，将未来对应分布预测作为动作学习的辅助任务，保留邻域内多个候选匹配的相对相似性信息。实验表明该辅助任务在视觉退化条件下提升了指令跟随准确率与轨迹质量。",
-          "llm_tldr": "室内巡检与搜索场景中，无人机需按语言指令执行精细飞行，但视觉退化会削弱观测中的空间与运动线索，影响视觉-语言-动作模型的指令跟随精度与轨迹质量。本文利用视觉序列的跨帧关系，将未来对应分布预测作为动作学习的辅助任务，保留邻域内多个候选匹配的相对相似性信息。实验表明该辅助任务在视觉退化条件下提升了指令跟随准确率与轨迹质量。",
-          "llm_title_zh": "当视觉失效时：面向室内无人机的视觉-语言-动作控制",
-          "llm_motivation_cn": "室内无人机按语言指令飞行时，视觉退化会削弱空间与运动线索，降低视觉-语言-动作模型表现。",
-          "llm_method_cn": "引入跨帧未来对应分布预测作为辅助任务，与动作学习联合训练。",
-          "llm_result_cn": "在视觉退化条件下提升了指令跟随准确率与轨迹质量。",
-          "llm_conclusion_cn": "跨帧对应建模可增强无人机视觉语言动作策略对视觉退化的鲁棒性。",
-          "llm_tags": [
-            "query:uav-vision"
-          ],
-          "matched_query_tag": "query:uav-vision",
-          "matched_query_text": "visual perception and scene understanding for UAV autonomous navigation",
-          "matched_requirement_id": "req-3",
-          "selection_source": "carryover_cache",
-          "paper_id": "2612.03092v1",
-          "carry_days": 1
-        },
-        {
-          "id": "2612.03878v1",
-          "source": "arxiv",
-          "title": "SURE: Dual-Source Uncertainty-Aware Historical Memory for Aerial Vision-Language Navigation",
-          "abstract": "Aerial vision-and-language navigation (AVLN) relies on historical observations to maintain scene context over long trajectories. However, relevance to an instruction does not guarantee the reliability of an observation. Ambiguous visual correspondences and uncertain geometric evidence can accumulate in historical memory and repeatedly interfere with subsequent target predictions. This paper presents SURE, a dual-source uncertainty-aware historical memory model that addresses explicit semantic uncertainty and implicit geometric uncertainty. Specifically, we propose Semantic Alignment Uncertainty Estimation (SAUE), which quantifies semantic mismatch and correspondence ambiguity through entropy-regularized optimal transport between RGB regions and instruction features, and Geometric Consistency Uncertainty Estimation (GCUE), which assesses geometric uncertainty using instruction-conditioned depth evidence. Both modules are trained with an auxiliary cross-modal ranking objective. Their estimates are fused into a joint reliability score to reduce the contribution of unreliable observations during historical aggregation. Furthermore, we introduce Reliability-Guided Temporal Goal Update (RGTU) to moderate abrupt target changes under low reliability during inference, without introducing trainable parameters. Experiments on the CityNav benchmark demonstrate state-of-the-art navigation performance across all evaluation splits, supporting the effectiveness of uncertainty-aware historical memory.",
-          "authors": [
-            "Heyu Sun",
-            "Hao Zhu",
-            "Wenbin Liao",
-            "Xingzhou Zhang",
-            "Wei Li",
-            "Taoying Liu"
-          ],
-          "primary_category": "cs.CV",
-          "categories": [
-            "cs.CV"
-          ],
-          "published": "2026-12-02T14:05:46+00:00",
-          "link": "https://arxiv.org/pdf/2612.03878v1",
-          "tags": [
-            "keyword:uav-vision",
-            "query:uav-vision"
-          ],
-          "llm_score": 8.0,
-          "llm_evidence_en": "aerial vision-language navigation with uncertainty-aware visual memory",
-          "llm_evidence_cn": "空中视觉语言导航与不确定性感知视觉记忆",
-          "llm_evidence": "空中视觉语言导航与不确定性感知视觉记忆",
-          "canonical_evidence": "空中视觉语言导航与不确定性感知视觉记忆",
-          "llm_tldr_en": "SURE improves aerial vision-language navigation by modeling semantic and geometric uncertainty in historical memory, using entropy-regularized optimal transport to filter unreliable observations and stabilize long-horizon target prediction.",
-          "llm_tldr_cn": "针对空中视觉语言导航中历史观测虽与指令相关却未必可靠、语义模糊和几何不确定会累积干扰目标预测的问题，SURE提出双源不确定性感知历史记忆模型，用熵正则最优传输估计语义对齐不确定性，并建模隐式几何不确定性。该方法在长轨迹中筛选和校正不可靠记忆，提升空中视觉语言导航的目标预测稳定性，为视觉记忆驱动的无人机导航提供了不确定性感知方案。",
-          "llm_tldr": "针对空中视觉语言导航中历史观测虽与指令相关却未必可靠、语义模糊和几何不确定会累积干扰目标预测的问题，SURE提出双源不确定性感知历史记忆模型，用熵正则最优传输估计语义对齐不确定性，并建模隐式几何不确定性。该方法在长轨迹中筛选和校正不可靠记忆，提升空中视觉语言导航的目标预测稳定性，为视觉记忆驱动的无人机导航提供了不确定性感知方案。",
-          "llm_title_zh": "SURE：面向空中视觉语言导航的双源不确定性感知历史记忆",
-          "llm_motivation_cn": "空中视觉语言导航依赖历史观测维持场景上下文，但模糊视觉对应和不确定几何证据会在记忆中累积并干扰目标预测。",
-          "llm_method_cn": "提出双源不确定性感知历史记忆模型，用语义对齐不确定性估计和几何不确定性建模过滤不可靠观测。",
-          "llm_result_cn": "通过熵正则最优传输量化语义错配与对应模糊，并显式处理几何不确定性以提升历史记忆可靠性。",
-          "llm_conclusion_cn": "为长轨迹空中视觉语言导航提供了同时建模语义与几何不确定性的记忆机制。",
-          "llm_tags": [
-            "query:uav-vision"
-          ],
-          "matched_query_tag": "query:uav-vision",
-          "matched_query_text": "vision-based navigation for aerial robots using camera imagery",
-          "matched_requirement_id": "req-1",
-          "selection_source": "carryover_cache",
-          "paper_id": "2612.03878v1",
-          "carry_days": 1
-        }
-      ]
+      "items": []
     }
   }
 }
