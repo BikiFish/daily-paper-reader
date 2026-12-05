@@ -1,0 +1,2034 @@
+1
+Autonomous UAV Landing on a Heaving Platform Using Gated
+Recurrent Unit Prediction and Control-Barrier-Constrained
+Optimization
+Chiranjeev Prachand∗, Ritwik Shankar∗, Abhishek, Soumya Ranjan Sahoo, and K. S. Venkatesh
+Abstract—We present a prediction-aided architecture for land-
+ing a multirotor uncrewed aerial system on a heaving ship deck.
+A gated recurrent unit forecasts 6 s of heave using 40 s of
+history, predicted-peak selection identifies a heave peak for low-
+deck-velocity touchdown, and a control-barrier-function (CBF)-
+constrained model predictive controller generates the descent.
+Unsafe or infeasible approaches return to hover for reattempt.
+Experiments evaluated motion-capture (MoCap) input and on-
+board vision configurations. Mean forecast RMSE was 8.7 cm
+with MoCap and 8.8 cm with vision. All 20 trials, ten per
+configuration, achieved relative touchdown speed below 1 m/s.
+Eight MoCap and six vision trials landed on the first attempt;
+the remainder on the second. Mean absolute relative touchdown
+speeds were 0.626 and 0.656 m/s, and mean landing durations
+were 15.1 and 12.4 s, respectively. CBF rejection prevented
+inaccurate vision-predicted peaks from producing an unsafe
+continued descent. Comparable platform velocities at touchdown
+indicated favorable heave-phase selection. Results demonstrate
+feasibility of prediction-aided landing with abort-and-reattempt
+logic on an emulated heaving platform.
+Index Terms—Autonomous landing, control barrier functions,
+gated recurrent units, model predictive control, motion predic-
+tion, unmanned aerial vehicles, ship-deck landing.
+I. INTRODUCTION
+A
+SHIP deck undergoes stochastic motion whose severity is
+influenced by environmental conditions, including wind
+and waves, and by local bathymetry. A heaving ship deck can
+rise into a descending VTOL UAV, so a safe landing requires
+the vehicle to anticipate the deck’s motion. However, both
+the onboard estimate of the deck’s current height and any
+forecast of its future height carry errors that can lead to an
+unsafe touchdown. While precision landing of a multi-rotor
+Uncrewed Aerial Vehicle (UAV) is a widely researched topic
+in academia and industry, it is mostly limited to landing on a
+stationary platform with only roll and pitch motions [1], [2]
+or a horizontally translating platform [3]–[5]. Landing a UAV
+on a heaving ship deck remains a challenging task.
+Some works [6], [7] continuously track the ship deck height
+while reducing the error in vertical position. However, the
+∗These authors contributed equally to this work.
+R. Shankar and Abhishek are with the Department of Aerospace Engineer-
+ing, Indian Institute of Technology Kanpur, Kanpur 208016, India.
+C. Prachand, S. R. Sahoo, and K. S. Venkatesh are with the Department
+of Electrical Engineering, Indian Institute of Technology Kanpur, Kanpur
+208016, India.
+Supplementary video: https://youtu.be/GB-uxwE1N9E.
+This work has been submitted to the IEEE for possible publication.
+Copyright may be transferred without notice, after which this version may
+no longer be accessible.
+UAV’s limited vertical control bandwidth, motor response
+time, thrust constraints, and inertia introduce phase delay when
+tracking oscillatory deck motion, which can increase relative
+touchdown velocity. Unlike lateral tracking errors, vertical
+tracking errors directly affect impact conditions. Therefore,
+rather than following the instantaneous height of the deck, the
+descent should be timed using the deck motion history so that
+touchdown occurs near a favorable heave phase, preferably
+when the deck’s vertical velocity is close to zero. For context,
+the nominal landing descent rate settings in widely used
+autopilots are, by default, 0.5 m/s in ArduCopter and 0.7 m/s
+in PX4. These commanded rates concern ordinary landing; for
+a heaving deck, the relevant touchdown measure is the UAV’s
+vertical velocity relative to the deck at first contact.
+We address this timing problem with onboard visual es-
+timation, a 6 s deck-heave forecast, and a controller that
+selects a predicted low-velocity heave peak for touchdown.
+During descent, a clearance constraint can reject an unsafe
+attempt and return the UAV to hover for another predicted
+peak. We evaluate the complete process on a heaving hardware
+platform, including touchdown velocity, rejected attempts,
+and landing time under vision and motion-capture sensing.
+The accompanying video presents the system workflow and
+representative MoCap- and vision-input landing trials. This
+study evaluates the feasibility of the integrated architecture
+under the tested conditions.
+Autonomous landing of vertical takeoff and landing (VTOL)
+UAVs has been approached using IR-LEDs, UWB, RTK-
+GPS, and vision. Vision is particularly attractive for landing
+on moving platforms because it provides relative deck pose
+using lightweight onboard sensing without requiring expensive
+localization infrastructure at the target [8]. Early approaches
+relied on engineered landing patterns: Xu et al. [9] used a T-
+shaped shipboard target, while Zhang et al. [10] demonstrated
+precise landing using fiducial-marker pose estimation. Subse-
+quent developments in ARTag, AprilTag, and ArUco improved
+marker detection robustness and speed [11]–[13], and marker-
+based landing was demonstrated on a moving ground vehicle
+in [14]. None of these studies addresses random heave motion
+of the landing surface.
+Ship-deck landing is substantially more challenging due to
+coupled translational and rotational motion. Venugopalan et
+al. [15] demonstrated landing on a kayak using colored targets,
+although the motion was primarily horizontal and ship-like
+roll, pitch, and heave were not quantified. Lin et al. [16]
+estimated four-DoF pose using an H-shaped marker and circle
+arXiv:2611.39076v1  [cs.RO]  28 Nov 2026
+
+
+2
+with partial-occlusion tolerance, but detection degraded below
+approximately 0.8 m and autonomous landing was not demon-
+strated. Wang and Bai [17] combined LEDs with an H-shaped
+target on a three-DoF platform, but short-range LED visibility
+and limited roll, pitch, and heave restricted terminal landing
+evaluation.
+Several later works improved pose estimation but retained
+similar limitations. Patruno et al. [18] used an H-shaped
+pattern with concentric circles for six-DoF estimation but
+did not demonstrate autonomous landing. Polvara et al. [19]
+demonstrated ARTag-based landing in Gazebo, although the
+simulated deck had small roll and no heave, and visual feed-
+back was lost near touchdown. Sanchez-Lopez et al. [20] used
+a neural network with a Stewart platform driven by stochastic
+ship-like motion, at the cost of training and computational
+requirements while still operating over a limited motion range.
+Similarly, a four-LED configuration in [21] provided six-DoF
+pose estimation on a Stewart platform, but only one landing
+with low-amplitude roll, pitch, and horizontal motion was
+demonstrated, without heave.
+More recent systems have increased platform mobility but
+still consider restricted deck dynamics. Lee et al. [22] mounted
+a Stewart platform on a ground vehicle and achieved accurate
+sway tracking using a rectangular visual target, although roll
+and heave remained limited. Shastry et al. [23] demonstrated
+ArUco-based tracking and landing on a swaying platform, but
+without roll or heave. Prachand et al. [24] showed that fractal
+ArUco markers provide deck-relative pose over a wide alti-
+tude range without independently managing multiple markers,
+while Shankar et al. [25] subsequently demonstrated vision-
+based landing on a simulated deck undergoing combined roll,
+pitch, and sway.
+Overall, existing vision-based ship-deck landing studies
+are commonly limited by restricted deck-motion amplitudes,
+incomplete motion models, loss of visual feedback during
+terminal descent, or lack of real-time hardware validation
+under coupled ship-like motion. Many studies focus primarily
+on six-DoF relative pose estimation or lateral tracking, while
+complete autonomous landing is either not demonstrated or
+evaluated only in simulation. Although simulation can incor-
+porate sensor noise, hardware-dependent effects such as sens-
+ing and communication latency, actuator dynamics, structural
+inertia, and unmodeled disturbances are difficult to reproduce
+accurately unless explicitly modeled.
+A further limitation is the restricted motion envelope of
+commonly used ship-deck emulators. Stewart platforms used
+in prior studies typically provide only a few centimeters of
+heave, commonly on the order of ±5–10 cm, whereas the
+platform developed in this work provides up to 70 cm of heave
+travel. The larger workspace enables hardware experiments
+with substantially higher-amplitude motions representative of
+more realistic sea conditions. Alternative experiments using
+kayaks or small boats [15] provide physical validation, but
+artificially generated waves do not reproduce the magnitude,
+aperiodicity, and stochastic characteristics of open-sea ship
+motion.
+The vision system introduces an additional challenge for ter-
+minal landing. Conventional fiducial markers generally require
+that all marker corners remain visible; therefore, a marker
+sized for long-range detection may leave the camera field
+of view during final descent, whereas a smaller marker may
+not be detectable from high altitude. Multiple-marker arrange-
+ments can extend the usable range, but require additional
+marker management and geometric transformations between
+marker and landing-platform reference frames. Therefore, this
+work adopts fractal ArUco markers [26], in which nested
+markers of different scales provide continuous pose estimation
+over a large altitude range while maintaining a common
+reference geometry.
+Prediction of ship motion and the occurrence of quiescent
+periods is itself an established research field with applications
+beyond UAV landing, particularly in naval engineering; a
+broad review is provided in [27]. Prediction methods can be
+broadly divided into model-based approaches, which incorpo-
+rate vessel or wave dynamics, and time-series approaches that
+infer future motion directly from measurement history. Early
+work by Sidar and Doolin [28] showed that aircraft-carrier
+pitch and heave could be predicted in real time using Kalman-
+filter-based methods. Kusters et al. [29] later fused ship-motion
+measurements, a vessel model, and Doppler-radar observations
+of the ocean surface to predict ship motion several minutes
+ahead. Spectral approaches instead estimate dominant motion
+components using adaptive filters, observers, or Kalman filters.
+Abu Joub et al. [30] combined adaptive spectral prediction
+with LiDAR sensing for simulated UAV landing and reported
+fewer landing attempts, although at increased landing time.
+Monneau et al. [31] used an adaptive notch filter to estimate
+frequency, amplitude, and phase, achieving a normalized root-
+mean-square error (RMSE) of 9.5% with low computational
+cost. Triantafyllou, Bodson, and Athans [32] used Kalman
+filtering to estimate and predict heave, pitch, roll, sway, and
+yaw for VTOL landing applications, although no landing
+controller was developed, while Richter et al. [33] proposed an
+adaptive IMU-based heave estimator that reduces phase error
+through online parameter adaptation but addresses only heave
+estimation.
+Model-based prediction has also been integrated directly
+with landing control. Gupta et al. [34] combined a Kalman-
+based ship-motion observer with model predictive control and
+demonstrated real-world landing on a platform mounted on a
+raft. However, the vertical motion was generated artificially
+and remained substantially more sinusoidal than ship motion
+in open-sea conditions. Hu et al. [35] combined motion estima-
+tion, time-optimal trajectory generation, and tracking control
+for a vertically moving platform, using a UKF with a known
+multi-sinusoidal heave model for prediction. Such approaches
+provide efficient real-time prediction when an appropriate
+motion model is available, but their performance depends on
+how well the assumed periodic or parametric model represents
+the quasi-periodic and stochastic nature of actual ship motion.
+Time-series methods can be further divided into statisti-
+cal and machine-learning approaches. Among statistical pre-
+dictors, autoregressive (AR) models and minor component
+analysis (MCA) are widely used. MCA-based prediction has
+been incorporated into UAV landing in [36], [37] and can
+achieve greater prediction accuracy than simpler spectral tech-
+
+
+3
+niques [31], although with higher computational cost; these
+studies were limited to simulation. AR models are compu-
+tationally lighter and more effective over short prediction
+horizons. Patel et al. [38] used AR prediction to identify
+quiescent periods and initiate landing when a sufficiently safe
+window was detected. AR-based predictions have also been
+used for shipboard path planning [39], while [40] coupled
+deck-heave forecasting with a quadratic-programming (QP)
+formulation for landing-trajectory generation and explicitly
+treated prediction as part of autonomous landing timing.
+Machine-learning-based ship-motion prediction has gained
+increasing attention as computational hardware has improved.
+Wang et al. [41] predicted heave using a regularized back-
+propagation neural network, while recurrent architectures such
+as RNNs, LSTMs, and GRUs have become common for non-
+linear time-series prediction. Keijzer [42] showed that LSTM
+networks can predict ship heave from motion history alone,
+without direct wave-excitation measurements, with stronger
+performance over shorter horizons. Del Aguila Ferrandis et
+al. [43] compared LSTM, GRU, and conventional RNN mod-
+els and reported superior prediction accuracy for LSTM. Lee
+et al. [44] combined LSTM-based motion-history prediction
+with a CNN operating on spatio-temporal ocean-wave im-
+agery obtained from marine radar. Geng et al. [45] combined
+empirical mode decomposition with an adaptive PSO–LSTM
+predictor in a sliding-window framework to address nonlinear
+and nonstationary motion. Skulstad et al. [46] used a hybrid
+LSTM and vessel-dynamics model and reported improved 30-
+s-ahead prediction relative to a standalone LSTM.
+Yang et al. [47] used reservoir computing (RC) for real-time
+prediction of ship-motion and reported better performance than
+their tested GRU baselines. However, the comparison used
+only one relatively small, validation-selected GRU architecture
+per sea state, with a single GRU layer of 64 or 128 hidden
+units. Moreover, computation times were evaluated on a lab-
+oratory computer equipped with an Intel Xeon E5-2678 CPU
+and NVIDIA RTX 2080 Ti GPU, rather than UAV-compatible
+embedded hardware.
+For autonomous landing, prediction accuracy alone is in-
+sufficient; the predictor must also operate at a rate compati-
+ble with closed-loop control. Spectral and low-order model-
+based methods generally have low computational cost and
+can support prediction rates of approximately 20–50 Hz,
+but their accuracy degrades when the actual motion of the
+deck deviates from the assumed periodic model. AR methods
+perform well over short horizons, typically a few seconds, but
+prediction quality deteriorates as the horizon increases. MCA
+and ML-based approaches can provide higher accuracy, but
+their computational requirements increase with input history,
+prediction horizon, and model size, creating a tradeoff between
+accuracy and real-time execution. Large neural networks may
+also require GPU-class hardware, which imposes significant
+mass and power penalties on small UAVs.
+A further limitation of several landing approaches is their
+dependence on detecting and waiting for a quiescent pe-
+riod [30], [38]. Although this can improve touchdown safety, it
+may increase landing time and, therefore, reduce the endurance
+available for the UAV’s primary mission in order to reserve
+adequate energy for landing. A more adaptable landing strat-
+egy would use short-horizon predictions to shape the descent
+trajectory and select a favorable touchdown phase without
+requiring a completely quiescent period to occur. This mo-
+tivates an integrated architecture that combines robust vision-
+based relative-state estimation, real-time deck-heave predic-
+tion, trajectory generation, and safety-aware touchdown logic.
+In contrast to the model-based formulation of [35], the present
+approach sacrifices guaranteed time optimality in favor of
+data-driven heave prediction, favorable-phase touchdown, and
+abort-and-reattempt capability under prediction uncertainty.
+In piloted helicopter ship-deck landings, pilots do not sim-
+ply follow the instantaneous deck motion but anticipate its
+future motion and time the final descent accordingly [48].
+Prediction can likewise provide an autonomous controller
+with a future deck-motion estimate from which to select a
+low-velocity touchdown window and shape the descent. The
+present experiments assess the feasibility of this prediction-
+aided strategy rather than its performance advantage over a
+reactive alternative.
+This paper proposes a heave-landing algorithm that uses
+augmented vision estimates from fractal ArUco markers and
+a Gated Recurrent Unit (GRU)-based recurrent neural net-
+work [49] to predict ship-deck heave. Based on these predic-
+tions, a landing window is estimated, and a descent trajectory
+is generated to land the UAV within it. To address prediction
+errors, a failsafe based on a control barrier function (CBF) [50]
+is implemented within the trajectory-generation module. The
+failsafe aborts an attempt when it detects insufficient clearance
+between the UAV and the platform, preventing the UAV from
+crashing into the ship deck platform. The main contributions
+of the paper are as follows:
+1) An integrated onboard perception–prediction–control
+architecture
+combining
+6-s
+GRU
+heave
+forecasts,
+predicted-peak selection, and deck-relative MPC descent
+generation.
+2) A stopping-distance CBF condition and supervisory
+state machine that reject an infeasible or unsafe descent,
+return the UAS to hover, and permit a subsequent
+attempt.
+3) A hardware feasibility evaluation under controlled heave
+using MoCap- and vision-based configurations, with
+forecast, selected-window, attempt-count, physical first-
+contact, and landing-duration measurements.
+The remainder of the paper is organized as follows: Section II
+provides an overview of the system setup. The prediction
+module is explained in Section III. Section IV develops the
+failsafe landing algorithm, including the estimation of the
+landing window. The experimental validation and results are
+presented in Section V. Finally, the conclusions are discussed
+in Section VI.
+II. SYSTEM OVERVIEW
+The proposed system comprises an aerial vehicle, an actu-
+ated landing platform, and the perception–prediction–control
+pipeline in Fig. 1. A downward-facing camera detects a fractal
+ArUco marker [26] fixed to the platform and estimates the
+
+
+4
+Camera
+Raw 
+Image
+Companion Computer
+ArduPilot
+Controller
+Landing
+Window
+Estimator
+ArduPilot
+Firmware
+    Raw  Relative 
+   Marker  Pose
+Vertical
+Trajectory
+Generator
+Z Velocity
+ Setpoint
+Deck Landing Protocol
+Extended
+Kalman
+Filter
+GRU
+(Heave
+Prediction)
+Fractal
+Marker
+Detector
+Current Relative
+Z Position
+Predicted
+Heave Motion
+Fig. 1.
+Perception–prediction–control architecture for heave-synchronized
+UAV landing.
+deck-relative pose. The calibrated camera-to-UAV transfor-
+mation expresses this measurement in the UAV frame, after
+which a constant-acceleration extended Kalman filter rejects
+outliers, filters the relative position, and estimates relative
+velocity. A guarded affine correction compensates for the
+measured temporal lag in the vertical position and velocity
+estimates. The resulting relative vertical state is combined with
+the UAV state to reconstruct the heave motion of the platform.
+These perception and filtering stages provide the state input
+to the Gated Recurrent Unit (GRU), which predicts the future
+heave sequence. The landing-window estimator selects a low-
+velocity peak, and the vertical trajectory generator solves the
+constrained descent problem and sends the velocity setpoints
+to the flight controller. If the selected window becomes infea-
+sible or violates the safety condition, the state machine aborts
+the descent, returns the UAV to hover, and evaluates a sub-
+sequent prediction. The hardware and test-specific parameters
+are reported in Section V-A.
+A. Reference Frames and Notation
+Four right-handed frames are used. The inertial frame FW
+has an upward-positive vertical axis zW . The UAV frame FU
+is attached to the vehicle, the camera frame FC is attached
+to the downward-facing camera, and the platform frame FP
+is attached to the center of the fractal marker at the landing
+surface. The camera measurements are transformed from FC
+through FU and expressed along zW . Although the flight
+controller may use its native navigation convention internally,
+all vertical quantities in this paper use the upward-positive
+convention.
+Let zW
+U and zW
+P denote the vertical positions of the UAV and
+platform expressed in FW . The measured vertical separation
+is
+zrel = zW
+U −zW
+P ,
+(1)
+which is positive when the UAV is above the platform. The
+vision-based platform-height estimate is therefore
+ˆzW
+P = zW
+U −zrel.
+(2)
+The controller later denotes the same geometric clearance
+between the UAV and the platform by d; thus, d = zW
+U −zW
+P ,
+while zrel denotes its measured counterpart. A superscript
+TABLE I
+REFERENCE FRAMES AND PRINCIPAL NOTATION.
+Symbol
+Definition
+FW
+Inertial/world frame; zW is positive upward.
+FU
+UAV-fixed frame.
+FC
+Downward-facing camera frame.
+FP
+Platform/marker frame at the landing surface.
+zW
+U , zW
+P
+UAV and platform vertical positions in FW .
+zrel
+Measured UAV–platform vertical separation.
+ˆzW
+P
+Estimated platform height reconstructed from vision.
+d
+Control clearance, zW
+U −zW
+P .
+vU, vP
+UAV and platform vertical velocities.
+aP , u
+Platform acceleration and commanded UAV accelera-
+tion.
+ˆzW +
+P,k (i)
+Platform-height prediction at horizon index i, issued
+at tk.
+fs
+Prediction sampling frequency.
+Nh, Np
+GRU history and prediction-horizon lengths.
+N
+MPC horizon length.
+Nw, Ns
+Smoothing- and peak-search-window lengths.
+zpeak, Tpeak
+Selected peak height and remaining time to the peak.
+vr
+Relative vertical velocity, vU −vP .
+dmin
+UAV-center clearance at landing-gear contact.
+arel,max, γ
+Relative braking bound and CBF gain.
+∆t
+Sampling interval.
+identifies the frame in which a quantity is expressed, a hat de-
+notes an estimate or prediction, and the superscript + denotes
+a future-horizon sequence. Table I summarizes the notation
+used throughout the prediction and landing formulations.
+B. Vision-State Filtering and Lag Compensation
+The transformed vision measurement is expressed using
+the upward-positive convention of Section II-A and SI units.
+A constant-acceleration multiplicative extended Kalman filter
+(MEKF) estimates the relative translational state, along with
+the marker orientation and angular velocity. Its vertical com-
+ponents are denoted by
+ˆxMEKF
+k
+=
+ˆzMEKF
+rel,k
+ˆvMEKF
+rel,k
+ˆaMEKF
+rel,k
+T .
+(3)
+The MEKF uses the standard constant-acceleration prediction
+followed by a measurement correction. Position innovations
+exceeding 0.35 m, or vertical innovations exceeding 0.12 m,
+are rejected.
+Filtering reduced measurement noise but left a system-
+atic lag in the estimated vertical position and velocity. A
+separate constant-acceleration Kalman filter was therefore
+applied to the transformed vertical measurement. Its state
+xL
+k = [zL
+k , vL
+z,k, aL
+z,k]T is propagated using
+F(∆t) =
+
+
+1
+∆t
+∆t2/2
+0
+1
+∆t
+0
+0
+1
+
+.
+(4)
+The process-noise covariance is QL
+=
+0.03I3, and the
+scalar measurement-noise variance is RL = 0.0005. Vertical
+innovations greater than 0.12 m are rejected. The filter is
+reinitialized from the current measurement after three consec-
+utive rejections. An acceleration feature is obtained from the
+
+
+5
+derivative of the filtered velocity and exponentially smoothed
+as
+˜ak = ˜ak−1 + αk
+ 
+vL
+z,k −vL
+z,k−1
+∆t
+−˜ak−1
+!
+,
+(5)
+αk = 1 −exp
+
+−∆t
+0.10
+
+.
+(6)
+The compensated relative position and velocity candidates are
+then calculated from
+zcorr,k = 0.0062265 + 0.9769471zL
+k + 0.0338166vL
+z,k
+−0.0055090˜ak,
+(7)
+vcorr,k = 0.0388227 −0.0364110zL
+k + 0.7425399vL
+z,k
++ 0.2268494˜ak.
+(8)
+The coefficients were fitted in a separate calibration experi-
+ment in which the marker remained stationary while the UAV
+moved vertically above it. Synchronized vision estimates were
+used as inputs, and measurements from a Qualisys motion-
+capture (MoCap) system provided the relative-state reference.
+The prediction-validation and landing datasets were not used
+to identify these coefficients.
+The corrected candidates are accepted only when both
+estimates are finite, the image age is no greater than 0.85 s,
+and
+zcorr,k −ˆzMEKF
+rel,k
+ ≤0.05 m,
+vcorr,k −ˆvMEKF
+rel,k
+ ≤0.25 m/s.
+(9)
+Otherwise, the output reverts to the MEKF estimate. Accepted
+outputs are additionally rate limited to 1.0 m/s in position and
+3.5 m/s2 in velocity. The resulting zrel and vrel are used to
+reconstruct the platform state as ˆzW
+P = zW
+U −zrel and ˆvW
+P =
+vW
+U −vrel. This reconstructed state supplies the GRU predictor
+and the vision-based landing controller.
+III. GRU-BASED MOTION PREDICTION
+A gated recurrent unit (GRU)-based prediction module
+maps the recent history of reconstructed platform height to a
+future heave sequence. The reference frames, sign convention,
+and reconstruction ˆzW
+P
+= zW
+U −zrel are defined once in
+Section II-A; therefore, a separate frame-definition subsection
+is not repeated here.
+A. Signal Conditioning
+The reconstructed platform height is normalized using
+x(t) = ˆzW
+P (t) −zb
+s
+,
+(10)
+where zb is the nominal platform level and s > 0 is the heave
+scale. For the reported experiments,
+zb = 1.983 m,
+s = 0.32 m.
+(11)
+Equations (2) and (10) give the vision-based input
+x(t) = zW
+U (t) −zrel(t) −zb
+s
+.
+(12)
+It can be observed that x(t) is dimensionless and approxi-
+mately zero-centered. The same zb and s used to normalize the
+training data are used for inference and output reconstruction.
+For deployment under a different nominal deck level or motion
+amplitude, these parameters may need to be recalibrated from
+an initial observation interval, provided that the resulting
+normalized signal remains within the training distribution.
+B. GRU Heave Predictor
+Let xk = x(k∆t) and let Nh denote the length of input
+time history. At prediction time k, the oldest-to-newest input
+vector is
+xk =
+xk−Nh+1
+· · ·
+xk
+T .
+(13)
+The trained GRU implements the sequence-to-sequence map-
+ping
+ˆx+
+k = fθ(xk) =
+ˆxk+1|k
+· · ·
+ˆxk+Np|k
+T ,
+(14)
+where Np is the prediction-horizon length and ˆxk+i|k denotes
+the normalized forecast for time k + i issued at time k.
+The conditioning index k distinguishes this forecast from one
+issued at a later sample k′.
+The predictor operates at fs
+= 20 Hz, using a 40-s
+history and a 6-s prediction horizon. The 6-s horizon provides
+sufficient time for peak detection, landing-window selection,
+and descent planning while keeping forecast error and onboard
+computation within acceptable bounds. Hence,
+Nh = 40fs = 800,
+Np = 6fs = 120.
+(15)
+These horizons were selected empirically. Among the evalu-
+ated input lengths, a 40-s history gave acceptable accuracy
+while keeping the initial hover needed to fill the history
+buffer short. The prediction horizon had to be long enough
+to span peak detection, landing-window selection, and descent
+planning, but extending it beyond 6 s reduced accuracy over
+the first 3–4 s of the forecast, which is the portion most
+relevant to the terminal descent.
+The normalized forecast is returned to the world-frame
+height as
+ˆzW +
+P,k (i) = sˆxk+i|k + zb,
+i = 1, . . . , Np.
+(16)
+This sequence is the only prediction output that is passed on
+to the landing-window estimator.
+C. Training Data and Objective
+The training data comprised four heave-motion records
+derived from the SCONE dataset [51], corresponding to sea
+states 1–3 and each containing 36,000 samples at 20 Hz. These
+four records were used for parameter learning, while a fifth
+record was retained for validation. Each example paired an
+Nh = 800 sample history with an Np = 120 sample target.
+Let y = [y1, . . . , yNp]T and ˆy = [ˆy1, . . . , ˆyNp]T denote the
+target and predicted normalized sequences. To emphasize the
+first Tw seconds, define
+Kw = min(⌊fsTw⌋, Np −1) ,
+1 ≤Kw < Np,
+(17)
+
+
+6
+and
+Lpos = w
+Kw
+Kw
+X
+j=1
+(ˆyj −yj)2 +
+1
+Np −Kw
+Np
+X
+j=Kw+1
+(ˆyj −yj)2.
+(18)
+This is the explicit sample-wise form of the two weighted
+mean-square-error terms.
+Continuity is evaluated by appending the last L observations
+o = [o−L+1, . . . , o0]T to the target and the prediction. Let
+q = [oT , yT ]T and ˆq = [oT , ˆyT ]T . Over the forecast portion,
+define ∆qj = qj −qj−1 and ∆2qj = qj −2qj−1 +qj−2, where
+q0 = o0 and q−1 = o−1; define the predicted differences
+analogously. With
+αj =
+(
+w,
+1 ≤j ≤Kw,
+1,
+Kw < j ≤Np,
+(19)
+the derivative-matching losses over the forecast portion are
+Lvel = 1
+Np
+Np
+X
+j=1
+αj(∆ˆqj −∆qj)2,
+(20)
+Lacc = 1
+Np
+Np
+X
+j=1
+αj(∆2ˆqj −∆2qj)2.
+(21)
+The separately weighted boundary-increment error is
+Ljump = [(ˆy1 −o0) −(y1 −o0)]2 = (ˆy1 −y1)2.
+(22)
+The equality makes explicit that this term increases the weight
+on the first forecast sample; it is not an independent smooth-
+ness measure.
+The complete objective is
+L = Lpos + βe(λjumpLjump + λvelLvel + λaccLacc) ,
+(23)
+where the continuity contribution is introduced over Ewarm
+epochs using
+βe = min
+
+1,
+e
+Ewarm
+
+.
+(24)
+The retained configuration used λjump = 8.0, λvel = 3.0,
+λacc = 0.8, L = 5, and Ewarm = 80.
+D. Model Architecture Selection
+Several architectures were evaluated by varying the number
+of GRU layers and hidden units. Table II reports the shortlisted
+models evaluated on the validation record. Prediction times
+were measured on a desktop NVIDIA RTX 5090 and are
+included only for relative comparison; they do not represent
+onboard latency. Errors in Table II are computed in normalized
+units and reported in centimetres for a nominal ±25 cm heave
+amplitude.
+The [1024, 1024] model was selected because it achieved the
+lowest reported errors while using fewer parameters than the
+larger [2048, 1024] alternative. Its average errors were 2.95 cm
+for the first 3 s, 3.13 cm for 4 s prediction, and 3.74 cm for
+the full horizon. The selected model was then deployed in
+the online prediction pipeline; its flight-test performance is
+evaluated in Section V.
+IV. LANDING ALGORITHM
+The landing algorithm combines predicted-peak selection,
+receding-horizon vertical trajectory generation, and a control
+barrier function (CBF). Touchdown is targeted near a local
+heave maximum, where the vertical velocity of the platform
+is small, and its elevated position reduces the required descent
+distance relative to a local minimum. The state machine in
+Fig. 3 supervises the peak search, descent, rejection, and
+recovery.
+A. Landing-Window Estimation
+At time tk, the predictor supplies the world-frame platform-
+height forecast from (16), written compactly as
+ˆzW +
+P,k =
+h
+ˆzW +
+P,k (1)
+· · ·
+ˆzW +
+P,k (Np)
+iT
+.
+(25)
+A forward moving average suppresses short-duration predic-
+tion fluctuations:
+¯zW +
+P,k (j) =
+1
+Nw
+Nw−1
+X
+r=0
+ˆzW +
+P,k (j +r),
+j = 1, . . . , Np −Nw +1.
+(26)
+The implementation uses Nw = 7, corresponding to 0.35 s at
+fs = 20 Hz, and applies SciPy’s find_peaks routine to the
+final Ns = 20 smoothed samples. Minimum-prominence and
+minimum-separation checks reject numerical fluctuations and
+repeated detections of the same maximum. The earliest valid
+maximum is selected.
+Let jp be the index of the earliest maximum in the smoothed
+sequence. Because (26) associates ¯z(j) with a forward win-
+dow, its center-aligned forecast index is
+ip = jp +
+Nw
+2
+
+.
+(27)
+The selected height and remaining time are
+zpeak = ¯zW +
+P,k (jp),
+Tpeak = ip∆t,
+(28)
+where ∆t = 1/fs = 0.05 s. These quantities define the
+terminal target and its timing for the trajectory generator.
+B. Vertical MPC Trajectory Generation
+Consistent with Section II-A, all vertical states use the
+upward-positive world-frame convention. The MPC state and
+input are
+xi =
+zW
+U,i
+vU,i
+T ,
+ui = aU,i,
+(29)
+and the forward-Euler model is
+zW
+U,i+1 = zW
+U,i + vU,i∆t,
+vU,i+1 = vU,i + ui∆t.
+(30)
+Acceleration is the optimization input, but the low-level flight
+controller receives the optimized velocity setpoint.
+Let N denote the MPC horizon and define the number of
+steps to the selected peak without reusing the GRU horizon
+symbol Np:
+npeak = min
+
+N, max
+
+1,
+Tpeak
+∆t
+
+.
+(31)
+
+
+7
+TABLE II
+REPRESENTATIVE GRU CONFIGURATIONS EVALUATED DURING MODEL-ARCHITECTURE SELECTION.
+Hidden Sizes
+Trainable Parameters
+Avg. 3 s Error (cm)
+Avg. 4 s Error (cm)
+Full-Horizon Error (cm)
+Desktop Time (ms)
+[1024,1024]
+9,575,544
+2.952
+3.130
+3.742
+0.305
+[2048,1024]
+22,167,672
+3.383
+3.556
+4.017
+0.605
+[512,512,512,512]
+5,580,408
+3.669
+3.886
+4.389
+0.708
+[512,512,512]
+4,004,472
+3.682
+3.895
+4.407
+0.638
+[512,256,128]
+1,546,104
+3.665
+3.960
+4.540
+0.661
+[1024,512,256]
+6,139,512
+4.176
+4.354
+4.734
+0.663
+[512,512,512,128]
+4,204,920
+4.121
+4.321
+4.769
+0.716
+[1024,512,256,128]
+6,272,376
+3.983
+4.234
+4.834
+0.828
+The reference descends linearly to the selected peak and is
+then held constant:
+zref,i = zW
+U,0 + ηi
+ zpeak −zW
+U,0
+
+,
+ηi = min
+
+i
+npeak
+, 1
+
+,
+i = 0, . . . , N.
+(32)
+The stage and terminal costs are defined as
+ℓi = wz(zW
+U,i −zref,i)2 + wvv2
+U,i + wuu2
+i
++ wf(i)(zW
+U,i −zpeak)2,
+ℓN = wz(zW
+U,N −zref,N)2 + wvv2
+U,N
++ wf(N)(zW
+U,N −zpeak)2.
+(33)
+At each control update, the nominal problem is
+min
+{ui}N−1
+i=0
+N−1
+X
+i=0
+ℓi + ℓN
+s.t.
+dynamics (30),
+vmin ≤vU,i ≤vmax,
+umin ≤ui ≤umax,
+x0 =
+
+zW
+U (tk)
+vU(tk)
+T .
+(34)
+Here, wz, wv, and wu penalize altitude error, vertical speed,
+and control effort, respectively, while wf(i) emphasizes con-
+vergence to the selected platform height. The problem is
+resolved after every state and prediction update, and
+vz,cmd = v⋆
+U,1
+(35)
+is sent to the flight controller.
+C. CBF Safety Constraint
+The CBF augments the proposed trajectory generator with
+a stopping-distance safety condition, following standard CBF
+theory [50], [52]. Using the definitions from Section II-A,
+d = zW
+U −zW
+P ,
+vr = ˙d = vU −vP ,
+(36)
+where vr < 0 denotes closing motion. The relative dynamics
+are
+˙d = vr,
+˙vr = u −aP .
+(37)
+Let dmin > 0 be the height of the UAV center at landing-
+gear contact, vL ≥0 the admissible touchdown magnitude for
+relative speed, and arel,max > 0 a conservative relative bound
+for braking. A differentiable approximation of the closing-
+speed magnitude is
+ν(vr) = 1
+2
+p
+v2r + ε −vr
+
+,
+ε > 0,
+(38)
+which approximates max(0, −vr). Define the signed braking-
+distance term and barrier as
+dstop = ν2 −v2
+L
+2arel,max
+,
+h = d −dmin −dstop.
+(39)
+For ν ≥vL, dstop is the distance required to reduce the
+closing-speed magnitude to vL; when ν < vL, it is nonpositive
+and introduces no additional positive braking-distance require-
+ment. Thus, h ≥0 requires the available clearance to satisfy
+the corresponding braking margin. Define
+ν′(vr) = 1
+2
+ 
+vr
+p
+v2r + ε
+−1
+!
+.
+(40)
+The correct barrier derivative is then
+˙h = vr −
+νν′
+arel,max
+(u −aP ).
+(41)
+The MPC enforces the standard CBF condition,
+˙h0 + γh0 ≥0,
+(42)
+at i = 0 for every MPC tick using the current estimates of
+zW
+P , vP , and aP . Enforcing the constraint at the first stage of
+every receding-horizon update restricts commands that would
+produce insufficient braking clearance. The implemented CBF
+parameters are given in Table III. Figure 2 illustrates the
+geometry.
+The MoCap and vision experiments used the same controller
+formulation but separate fixed parameter sets. The vision con-
+figuration limited the maximum descent speed, increased the
+vertical-velocity penalty, and extended the terminal velocity
+penalty to accommodate the lower measurement rate, latency,
+and uncertainty of the onboard estimates. Each parameter set
+remained unchanged across the ten reported trials in its sensing
+group.
+In both configurations, the landing transition is activated
+when the estimated UAV-center-to-platform distance is below
+0.36 m. Since the nominal UAV-center-to-landing-gear offset
+is dmin = 0.27 m, this condition corresponds to 0.09 m,
+approximately 10 cm, of landing-gear clearance.
+D. Rejection and Recovery Logic
+A descent begins only when
+0 < Tpeak ≤N∆t.
+(43)
+The UAV otherwise remains at hover until the peak enters the
+horizon; an elapsed peak is discarded. During descent, MPC
+
+
+8
+TABLE III
+LANDING-CONTROLLER PARAMETERS USED IN THE HARDWARE EXPERIMENTS.
+Group
+Parameter
+MoCap
+Vision
+MPC discretization
+∆t; state points; shooting intervals
+0.05 s; 90; 89
+0.05 s; 90; 89
+MPC bounds
+[vmin, vmax]; [umin, umax]
+[−0.6, 1.5] m/s; [−2, 2] m/s2
+[−0.4, 1.5] m/s; [−2, 2] m/s2
+MPC cost
+wz; wv; wu; target-position weight
+10; 1; 0.1; 50
+10; 5; 0.1; 50
+Terminal shaping
+Additional velocity weight; tail points
+2400; 40
+2400; 50
+CBF
+dmin; arel,max; γ; ε; vL
+0.27 m; 0.7 m/s2; 2.24 s−1; 10−4 (m/s)2; 0.20 m/s
+0.27 m; 0.7 m/s2; 2.30 s−1; 10−4 (m/s)2; 0.30 m/s
+State machine
+Hover altitude; initial hover; recovery dwell
+3.2 m; 10 s; 4 s
+3.2 m; 10 s; 4 s
+Landing transition
+UAV-center-to-platform threshold
+0.36 m
+0.36 m
+Solver
+NLP; Hessian; QP solver; maximum iterations
+SQP; exact; partial-condensing HPIPM; 100
+SQP; exact; partial-condensing HPIPM; 100
+Fig. 2. Vertical clearance and relative-motion quantities used by the CBF.
+infeasibility, violation of the CBF conditions, loss of a valid
+landing window, or expiration of that window triggers an abort.
+The UAV returns to its hover altitude, clears the rejected peak
+after a short dwell, and resumes the search for the next peak.
+Consequently, a landing command is accepted only when the
+target remains temporally reachable and both the optimization
+and safety constraint remain feasible.
+V. EXPERIMENTS AND RESULTS
+Experiments evaluate the system at three levels: real-time
+heave prediction, peak selection, and closed-loop autonomous
+landing. MoCap measurements provide a low-noise reference,
+while onboard vision evaluates the practical perception-control
+pipeline. All reported vision-based prediction and landing
+experiments use the lag-compensated pipeline described in
+Section II-B.
+A. Experimental Setup
+The aerial platform in Fig. 4 carries an NVIDIA Jetson Orin
+Nano developer kit (8-GB memory, 176-g mass), powered
+through a battery-elimination circuit. A downward-facing Log-
+itech C922 camera supports 1080p acquisition at 30 frames/s
+and was operated at 720p and 24 frames/s; filtered pose and
+velocity estimates were published at 20 Hz. The onboard
+software performs marker detection, state estimation, GRU in-
+ference, landing-window selection, and trajectory generation,
+while the flight-control unit executes the commanded vertical-
+velocity setpoints using ArduPilot.
+The landing target shown in Fig. 5 is a four-degree-of-
+freedom 2PRU–1PRS parallel manipulator, where P, R, U, and
+S denote prismatic, revolute, universal, and spherical joints. It
+can reproduce heave, roll, pitch, and sway, and has a 75-cm
+actuator stroke with up to 70 cm of usable heave travel. The
+present work commands only heave; integration of the roll,
+pitch, and sway controllers with the proposed prediction-aided
+landing method is left for future work. The same commanded
+heave record was used for the MoCap- and vision-based
+experiments. This was the record retained for validation, as
+specified in Section III. Thus, the two sensing conditions were
+evaluated under the same source motion. The command spans
+−0.32 to 0.32 m, its sample-wise vertical velocity ranges from
+approximately −0.46 to 0.43 m/s, and its dominant period is
+approximately 8.9 s. A fractal ArUco marker is mounted at the
+landing surface for vision-based relative pose estimation. The
+Qualisys motion-capture system records UAV and platform
+motion for ground-truth evaluation and provides the reference
+sensing condition used in the MoCap-based experiments.
+B. Validation of Heave Prediction
+The onboard GRU predictor was evaluated during hover
+above the moving platform. At 20 Hz, it generated M = 120
+samples spanning a 6 s horizon. Qualisys measurements
+provided the platform ground truth. MoCap-derived heave
+input established a reference with external pose feedback,
+whereas vision-derived input evaluated the onboard pipeline.
+Performance was assessed over complete forecast windows
+and at each prediction horizon.
+1) Window-Wise Forecast Accuracy: For the kth forecast,
+the error at horizon index i is
+ek(i) = ˆzW +
+P,k (i)−zW
+P,gt(tk+i∆t),
+i = 1, 2, . . . , M, (44)
+where ∆t = 0.05 s. Its window-wise RMSE is
+RMSEk =
+v
+u
+u
+t 1
+M
+M
+X
+i=1
+ek(i)2.
+(45)
+Figure 6 shows the minimum, 25th-percentile, median, and
+95th-percentile RMSE windows, representing best, low-error,
+typical, and poor forecasts for each input. The predictions
+using MoCap as input track the heave more consistently,
+whereas the predictions using vision as input exhibit larger
+amplitude and phase errors. The distributional comparison
+follows below.
+The empirical cumulative distribution function (CDF) sum-
+marizes reliability across all K valid windows:
+FRMSE(r) = 1
+K
+K
+X
+k=1
+I (RMSEk ≤r) .
+(46)
+
+
+9
+NO
+YES
+Peak 
+Found?
+Start
+Hover at target altitude
+and
+search for peak
+YES
+NO
+Peak inside 
+landing horizon?
+Solve CBF-MPC
+and publish velocity
+setpoint 
+YES
+CBF-Failsafe
+activated?
+NO
+YES
+Landing 
+complete?
+Disarm
+End
+Abort
+and
+retry
+Wait
+NO
+Fig. 3.
+State-machine logic for peak selection, descent, rejection, and
+recovery.
+As shown in Fig. 7, the MoCap and vision window-error
+distributions largely overlap. Table IV gives mean (median)
+RMSE values of 8.7 (8.0) cm for MoCap input and 8.8
+(8.2) cm for vision input. Their 95th percentiles are 16.6
+and 16.2 cm, respectively. Thus, the vision pipeline achieves
+similar aggregate accuracy over complete 6 s forecasts in these
+recorded hardware datasets.
+2) Horizon-Wise Prediction Error: To characterize error
+growth, the signed-error mean and standard deviation at hori-
+Fig. 4. Quadrotor VTOL UAV and onboard sensing and computing hardware
+used in the heave-landing experiments.
+Fig. 5.
+Four-DoF parallel-motion platform used in the experiments. Only
+heave is commanded in this work; the fractal marker provides vision-based
+deck-relative pose.
+zon index i are
+µe(i) = 1
+K
+K
+X
+k=1
+ek(i),
+(47)
+and
+σe(i) =
+v
+u
+u
+t
+1
+K −1
+K
+X
+k=1
+(ek(i) −µe(i))2.
+(48)
+The corresponding magnitude measures are
+RMSE(i) =
+v
+u
+u
+t 1
+K
+K
+X
+k=1
+ek(i)2,
+(49)
+and
+MAE(i) = 1
+K
+K
+X
+k=1
+|ek(i)| .
+(50)
+Figure 8 shows increasing error with forecast horizon for
+both inputs. With MoCap, the mean signed error remains near
+zero, while RMSE rises to 9.3 cm at 3 s and 13.0 cm at
+6 s. With vision, the mean signed error varies with horizon,
+crossing zero near 4 s; RMSE is 9.7 cm at 3 s and 13.3 cm at
+6 s. Vision has higher RMSE at shorter horizons, but the curves
+
+
+10
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Best: RMSE = 0.004 m
+Ground truth
+GRU prediction
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Low-error: RMSE = 0.055 m
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Median: RMSE = 0.080 m
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Poor: RMSE = 0.166 m
+(a) MoCap-based prediction.
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Best: RMSE = 0.010 m
+Ground truth
+GRU prediction
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Low-error: RMSE = 0.058 m
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Median: RMSE = 0.082 m
+Horizon (s)
+0
+2
+4
+6
+z (m)
+1.6
+1.8
+2
+2.2
+2.4
+Poor: RMSE = 0.162 m
+(b) Vision-based prediction.
+Fig. 6. Representative 6 s heave prediction windows selected from the window-wise RMSE distribution. From left to right, the panels show the minimum-
+RMSE, 25th-percentile, median, and 95th-percentile cases.
+Window RMSE (m)
+0
+0.2
+0.4
+0.6
+Cumulative probability
+0
+0.25
+0.5
+0.75
+1
+Mocap
+Vision
+Fig. 7. Empirical CDFs of window-wise RMSE over complete 6 s prediction
+windows for MoCap- and vision-based inputs.
+TABLE IV
+DISTRIBUTION OF WINDOW-WISE RMSE VALUES FOR THE 6 S HEAVE
+PREDICTION WINDOWS.
+Metric
+MoCap-based
+prediction
+Vision-based
+prediction
+Number of windows
+35806
+12614
+Mean RMSE (cm)
+8.7
+8.8
+Median RMSE (cm)
+8.0
+8.2
+RMSE std. dev. (cm)
+4.3
+4.1
+Minimum RMSE (cm)
+0.4
+1.0
+25th percentile (cm)
+5.5
+5.8
+75th percentile (cm)
+11.1
+11.2
+95th percentile (cm)
+16.6
+16.2
+Maximum RMSE (cm)
+28.0
+27.0
+cross between 3 and 4 s and remain close at 6 s. The vision
+result captures the complete onboard perception–prediction
+pipeline and supports evaluating both aggregate window error
+and horizon-dependent behavior when selecting future landing
+windows.
+Horizon (s)
+0
+2
+4
+6
+Error (m)
+-0.3
+-0.2
+-0.1
+0
+0.1
+0.2
+Mean
+'1<
+RMSE
+MAE
+(a) MoCap-based prediction.
+Horizon (s)
+0
+2
+4
+6
+Error (m)
+-0.3
+-0.2
+-0.1
+0
+0.1
+0.2
+(b) Vision-based prediction.
+Fig. 8. Horizon-wise prediction errors for each sensing method. Each panel
+shows the mean error, ±1σ spread, RMSE, and MAE over the 6 s forecast
+horizon.
+C. Validation of Peak Estimator
+The landing-window estimator was evaluated against the
+ground-truth platform motion using the peak-height error
+ez,peak = ˆzpeak −zW
+P,gt(ˆtpeak),
+(51)
+and the ground-truth platform velocity at the selected time,
+vP,gt(ˆtpeak).
+(52)
+An accurate selection should yield both a small height error
+and near-zero velocity, indicating proximity to the upper heave
+turning point. Because the MoCap and vision records contain
+different numbers of detections, each distribution in Fig. 9 is
+probability normalized.
+
+
+11
+Peak height error (m)
+-0.4
+-0.2
+0
+0.2
+0.4
+Probability
+0
+0.1
+0.2
+0.3
+0.4
+Mocap
+Vision
+(a) Peak-height error.
+Platform velocity (m/s)
+-0.2
+0
+0.2
+Probability
+0
+0.2
+0.4
+0.6
+(b) Platform velocity at the predicted
+peak time.
+Fig. 9. Probability-normalized peak-detection distributions for MoCap- and
+vision-based inputs. Bars for each common bin are shown side by side.
+For the 178 MoCap and 67 vision detections, the mean
+absolute peak-height errors are 10.0 and 10.9 cm, respectively.
+The corresponding mean absolute ground-truth platform ve-
+locities at the selected times are 0.075 and 0.071 m/s. These
+similar velocity magnitudes indicate that both inputs generally
+select low-velocity phases. The mean signed peak-height error
+is 1.6 cm for MoCap and 6.5 cm for vision, indicating a larger
+positive height bias in the vision detections. The distributions
+in Fig. 9 show the event-level variation behind these summary
+values.
+The MoCap result provides a reference using external pose
+feedback, whereas the vision result characterizes onboard
+operation. Since both datasets contain peak-height and tim-
+ing errors, each proposed window is screened by temporal
+rejection logic, the MPC feasibility test, and the CBF safety
+constraint before the vehicle commits to landing.
+D. Landing on Heaving Platform
+Closed-loop landing was evaluated in 20 trials: 10 with
+MoCap pose feedback and 10 with onboard vision. The
+MoCap trials provide a reference with external pose feedback,
+while the vision trials evaluate the complete perception–
+prediction–control pipeline. The groups used the same con-
+troller architecture and commanded heave record but the fixed
+sensing-specific parameter sets in Table III. Consequently, this
+comparison evaluates the closed-loop performance achieved
+by each sensing configuration after tuning; it does not isolate
+the effect of replacing MoCap with vision under identical
+controller parameters.
+Figure 10 shows vision Trial 9. The first panel presents
+the UAV and platform altitudes, the second presents the
+measured UAV vertical velocity and its commanded setpoint,
+and the third presents the UAV-center-to-platform relative
+height and the CBF safety parameter h. The background
+colors indicate the active controller states. A predicted peak
+is marked by a circle, and the dashed line connects its
+detection time to its predicted occurrence time. Once a peak
+is detected, the controller transitions from PEAK_SEARCH
+to WAIT_PEAK_IN_RANGE, where it holds the UAV at the
+hover altitude until the predicted peak enters the MPC horizon.
+It then transitions to LAND_TRAJECTORY and initiates the
+descent.
+75
+80
+85
+90
+95
+Altitude (m)
+1
+2
+3
+4
+UAV
+Platform
+Detected peak
+75
+80
+85
+90
+95
+Vertical Velocity (m/s)
+-1
+0
+1
+2
+UAV
+Setpoint
+Time from controller start (s)
+75
+80
+85
+90
+95
+Vertical Distance (m)
+-0.5
+0
+0.5
+1
+1.5
+2
+Relative height
+CBF safety parameter h
+Peak search
+Wait peak in range
+Land trajectory
+Go back
+Go-back wait
+Done
+Fig. 10. Representative vision-based heave-landing trial showing a rejected
+first approach followed by a completed second approach. The three panels
+show the UAV and platform altitudes; the measured UAV vertical velocity
+and commanded vertical-velocity setpoint; and the UAV-center-to-platform
+relative height together with the CBF safety parameter h. Background shading
+indicates the active controller state. During the first approach, h < 0
+triggers the abort and return to hover. During the second approach, h remains
+nonnegative until the controller reaches the landing condition and issues the
+disarm command.
+During the first approach, the predicted peak had approx-
+imately the correct phase but underestimated the actual peak
+height. Consequently, the available UAV-to-platform clear-
+ance became smaller than the required safety clearance plus
+stopping-distance margin, causing the CBF safety parameter
+h, defined in (39), to become negative. The resulting violation
+of the h ≥0 abort condition activated the failsafe, and the
+controller transitioned to GO_BACK. The UAV returned to
+its prescribed hover altitude and entered GO_BACK_WAIT,
+where it was allowed to settle before the controller resumed
+PEAK_SEARCH.
+A second predicted peak was subsequently detected, and
+the controller repeated the WAIT_PEAK_IN_RANGE and
+LAND_TRAJECTORY transitions. Although both the phase
+and height of this prediction differed from the measured
+platform motion, the MPC reduced the commanded descent
+rate as the available braking margin decreased, and h re-
+mained nonnegative throughout the second approach. When
+the landing-gear-to-platform clearance, computed as the UAV-
+
+
+12
+center-to-platform relative height minus dmin, decreased below
+the 10 cm landing threshold while the CBF condition remained
+satisfied, the controller transitioned to DONE and issued the
+disarm command.
+The 10 cm threshold was selected empirically during pre-
+liminary experiments to balance two observed effects. A
+smaller threshold increased the frequency of rejected ap-
+proaches as the UAV descended closer to the moving platform,
+whereas a larger threshold caused disarm to occur farther
+above the platform and increased the subsequent relative speed
+at physical contact. The DONE transition therefore marks the
+controller termination and disarm event; the separately deter-
+mined physical first-contact time is used for the touchdown-
+velocity analysis below. This trial illustrates a rejected first
+approach followed by a completed second approach through
+the controller’s abort, recovery, peak-search, and reattempt
+sequence. Figure 13 shows the physical stages from vision
+estimation and prediction through MPC onset, descent, and
+touchdown.
+Mocap
+Vision
+jvrel;zj (m/s)
+0
+0.2
+0.4
+0.6
+0.8
+1
+Disarm
+Contact
+(a) Absolute relative vertical speed at
+disarm and first contact.
+Mocap
+Vision
+jvdeck;zj (m/s)
+0
+0.1
+0.2
+0.3
+(b) Absolute platform vertical veloc-
+ity at touchdown.
+Fig. 11.
+Absolute relative vertical speed at disarm and first contact, and
+absolute platform vertical speed at first contact, for MoCap and vision trials.
+The dash-dot line denotes the median, and the black triangle denotes the mean.
+Mocap
+Vision
+Landing duration (s)
+0
+10
+20
+30
+Fig. 12. Landing-duration distributions for MoCap and vision trials. Duration
+is measured from the first effective PEAK_SEARCH sample to the first contact.
+It includes peak search, any rejected approaches, and final descent. The dash-
+dot line denotes the median, and the black triangle denotes the mean.
+We evaluate absolute UAV-to-deck vertical speed at the
+controller DONE state, when the disarm command is sent, and
+at physical first contact. At either event time t,
+vrel,z(t) = vUAV,z(t) −vdeck,z(t).
+(53)
+We denote the first-contact time by tTD. All touchdown quanti-
+ties were computed from synchronized Qualisys ground-truth
+measurements. During the post-disarm descent, first contact
+TABLE V
+DISTRIBUTION OF SUCCESSFUL LANDINGS BY ATTEMPT NUMBER FOR
+MOTION-CAPTURE AND VISION-BASED EXPERIMENTS.
+Method Total trials Attempt 1 Attempt 2
+MoCap
+10
+8
+2
+Vision
+10
+6
+4
+was identified as the instant at which the landing-gear-to-
+platform clearance was within 0.5 cm of its minimum and the
+UAV reached its most negative vertical velocity immediately
+before its velocity converged to the platform velocity. The
+detected event was manually verified from the synchronized
+altitude and velocity histories of every trial. For reporting, a
+contact is classified as low speed when |vrel,z(tTD)| < 1 m/s.
+This reporting threshold is distinct from the controller param-
+eter vL used in the CBF braking-distance calculation. The
+MoCap and vision controllers used vL = 0.20 m/s and
+vL = 0.30 m/s, respectively, whereas the 1 m/s criterion
+is applied only to classify the measured relative speed at
+physical first contact. This study-specific criterion is informed
+by the landing conditions reported for conventional multirotor
+landing gear in [53]. The DONE/disarm speed is reported
+separately and does not determine this classification. The
+magnitude |vdeck,z(tTD)| indicates whether contact occurred
+near a low-velocity heave phase.
+Figure 11 separates cutoff from physical contact. At disarm,
+the mean absolute relative speed is 0.388 m/s for MoCap and
+0.224 m/s for vision (medians 0.458 and 0.202 m/s). At first
+contact, the means are 0.626 and 0.656 m/s (medians 0.631
+and 0.638 m/s), respectively. Thus, the low speed at the vision
+cutoff does not imply equally low impact speed: the vehicle
+continues moving after disarm. The mean absolute deck speeds
+at contact are 0.073 and 0.106 m/s, respectively. The MoCap
+group had a slightly lower mean first-contact relative speed
+than the vision group. All 20 measured first-contact speeds
+were below the 1 m/s low-speed touchdown criterion.
+All ten vision trials therefore achieved low-speed touchdown
+with the vision-specific configuration, showing that the predic-
+tion, rejection, and CBF-constrained MPC architecture can be
+tuned for the measurement rate, latency, and uncertainty of the
+onboard sensing pipeline.
+Figure 12 shows mean landing durations of 15.1 s for
+MoCap and 12.4 s for vision, with medians of 12.1 and
+12.3 s. The nearly identical medians indicate comparable
+typical completion times under the tested conditions. The
+difference between the group means is influenced by the small
+sample sizes and the longer-duration trials and is not attributed
+to sensing alone.
+Table V shows that MoCap completed eight of ten landings
+on the first attempt and two on the second; vision completed
+six on the first and four on the second. An attempt is one
+contiguous LAND_TRAJECTORY interval. Every reported trial
+reached DONE, and none required a third attempt. Figure 10
+illustrates one of the reattempted vision landings.
+VI. CONCLUSIONS
+This work demonstrated the hardware feasibility of a
+heave-synchronized autonomous landing architecture com-
+
+
+13
+(a) Vision estimation.
+(b) GRU prediction.
+(c) t = 40 s.
+(d) MPC onset.
+(e) Descent near peak.
+(f) Touchdown.
+Fig. 13. Images of the UAV landing sequence on a platform simulating ship-deck heave motion.
+bining GRU-based platform-motion prediction, future-peak
+selection, and CBF-constrained MPC descent control. The
+method schedules descent toward a predicted low-velocity
+heave phase and rejects a selected window when temporal-
+feasibility, clearance, or braking-margin requirements are vio-
+lated. The experiments characterized MoCap- and vision-based
+configurations but did not compare the architecture against
+alternative predictors or landing controllers.
+Over complete 6 s forecasts, MoCap and vision inputs pro-
+duced similar mean window RMSE values of 8.7 and 8.8 cm
+(medians 8.0 and 8.2 cm), although the horizon-wise errors
+followed different trajectories. At the selected peak times,
+mean absolute ground-truth deck speeds were 0.075 m/s for
+MoCap and 0.071 m/s for vision. Mean absolute peak-height
+errors were 10.0 and 10.9 cm, while the vision detections had
+a larger positive signed height bias. These residual prediction
+and peak-selection errors motivate downstream feasibility and
+safety checks.
+All 20 closed-loop trials achieved touchdown. Eight of ten
+MoCap trials and six of ten vision trials were completed on
+the first attempt; the others were completed on the second
+attempt. The mean absolute relative speed at first contact was
+0.626 m/s for MoCap and 0.656 m/s for vision. All 20 contacts
+met the 1 m/s low-speed touchdown criterion. Mean durations
+from effective peak search to touchdown were 15.1 and 12.4 s,
+respectively, while the corresponding medians were 12.1 and
+12.3 s. The MoCap- and vision-based trials therefore exhibited
+comparable median landing durations under the tested condi-
+tions. The vision representative trial illustrates a rejected ap-
+proach followed by a successful reattempt. These observations
+distinguish successful controller termination from the physical
+touchdown conditions measured afterward. The sensing groups
+used separate fixed parameter sets; in particular, the vision
+configuration used a lower descent-speed bound and stronger
+velocity regulation to accommodate its lower measurement
+rate, latency, and uncertainty. Its successful trials demonstrate
+
+
+14
+that the proposed architecture can be tuned for onboard sensing
+while retaining prediction-aided peak selection, safety-based
+rejection, and low-speed touchdown. The results establish
+feasibility for the complete onboard configuration under the
+tested conditions. It does not claim superiority over alternative
+predictors or landing controllers.
+The conclusions are limited to controlled laboratory trials
+with vertical heave, a visible fiducial marker, and 20 landings.
+Future work should evaluate coupled heave, roll, pitch, and
+sway; more aggressive and less repeatable deck motions;
+partial or intermittent marker loss; and larger trial sets. Im-
+proving vision-state estimation and incorporating prediction
+uncertainty directly into landing-window selection and trajec-
+tory optimization are also important steps toward operation
+under realistic maritime conditions.
+REFERENCES
+[1] S. Saripalli, J. Montgomery, and G. Sukhatme, “Visually guided landing
+of an unmanned aerial vehicle,” IEEE Transactions on Robotics and
+Automation, vol. 19, no. 3, pp. 371–380, 2003.
+[2] S. Yang, J. Ying, Y. Lu, and Z. Li, “Precise quadrotor autonomous
+landing with SRUKF vision perception,” in 2015 IEEE International
+Conference on Robotics and Automation (ICRA), 2015, pp. 2196–2201.
+[3] R. R. Lima, B. Martinez Rocamora, and G. A. S. Pereira, “Continuous
+vector fields for precise cable-guided landing of tethered UAVs,” IEEE
+Robotics and Automation Letters, vol. 8, no. 7, pp. 4370–4377, 2023.
+[4] G. Niu, Q. Yang, Y. Gao, and M.-O. Pun, “Vision-based autonomous
+landing for unmanned aerial and ground vehicles cooperative systems,”
+IEEE Robotics and Automation Letters, vol. 7, no. 3, pp. 6234–6241,
+2022.
+[5] V. N. Sankaranarayanan, A. Saradagi, S. Satpute, and G. Nikolakopou-
+los, “Time-varying control barrier function for safe and precise landing
+of a UAV on a moving target,” in 2024 IEEE/RSJ International Confer-
+ence on Intelligent Robots and Systems (IROS), 2024, pp. 8075–8080.
+[6] N. Xuan-Mung, S. K. Hong, N. P. Nguyen, L. N. N. T. Ha, and T.-L.
+Le, “Autonomous quadcopter precision landing onto a heaving platform:
+New method and experiment,” IEEE Access, vol. 8, pp. 167 192–
+167 207, 2020.
+[7] Q. Lu, B. Ren, and S. Parameswaran, “Shipboard landing control en-
+abled by an uncertainty and disturbance estimator,” Journal of Guidance,
+Control, and Dynamics, vol. 41, no. 7, pp. 1502–1520, 2018.
+[8] L. Xin, Z. Tang, W. Gai, and H. Liu, “Vision-based autonomous landing
+for the UAV: A review,” Aerospace, vol. 9, no. 11, p. 634, 2022.
+[9] G. Xu, Y. Zhang, S. Ji, Y. Cheng, and Y. Tian, “Research on computer
+vision-based for UAV autonomous landing on a ship,” Pattern Recogni-
+tion Letters, vol. 30, no. 6, pp. 600–605, 2009.
+[10] X. Zhang, J. Jiang, Y. Fang, X. Zhang, and X. Chen, “Enhanced fiducial
+marker based precise landing for quadrotors,” in 2019 IEEE/ASME
+International Conference on Advanced Intelligent Mechatronics (AIM),
+2019.
+[11] M. Fiala, “Comparing ARTag and ARToolkit plus fiducial marker
+systems,” in IREE International Workshop on Haptic Audio Visual
+Environments and Their Applications, 2005.
+[12] J. Wang and E. Olson, “AprilTag 2: Efficient and robust fiducial
+detection,” in 2016 IEEE/RSJ International Conference on Intelligent
+Robots and Systems (IROS), 2016.
+[13] F. J. Romero-Ramirez, R. Mu˜noz-Salinas, and R. Medina-Carnicer,
+“Speeded up detection of squared fiducial markers,” Image and Vision
+Computing, vol. 76, pp. 38–47, 2018.
+[14] M. Bhargavapuri, A. K. Shastry, H. Sinha, S. R. Sahoo, and M. Kothari,
+“Vision-based autonomous tracking and landing of a fully-actuated
+rotorcraft,” Control Engineering Practice, vol. 89, pp. 113–129, 2019.
+[15] T. K. Venugopalan, T. Taher, and G. Barbastathis, “Autonomous landing
+of an unmanned aerial vehicle on an autonomous marine vehicle,” in
+2012 Oceans, 2012.
+[16] S. Lin, M. A. Garratt, and A. J. Lambert, “Monocular vision-based real-
+time target recognition and tracking for autonomously landing an UAV in
+a cluttered shipboard environment,” Autonomous Robots, vol. 41, no. 4,
+pp. 881–901, 2016.
+[17] L. Wang and X. Bai, “Quadrotor autonomous approaching and landing
+on a vessel deck,” Journal of Intelligent & Robotic Systems, vol. 92,
+no. 1, pp. 125–143, 2018.
+[18] C. Patruno, M. Nitti, A. Petitti, E. Stella, and T. D’Orazio, “A
+vision-based approach for unmanned aerial vehicle landing,” Journal of
+Intelligent & Robotic Systems, vol. 95, no. 2, p. 645–664, Sep. 2018.
+[Online]. Available: http://dx.doi.org/10.1007/s10846-018-0933-2
+[19] R. Polvara, S. Sharma, J. Wan, A. Manning, and R. Sutton, “Vision-
+based autonomous landing of a quadrotor on the perturbed deck of an
+unmanned surface vehicle,” Drones, vol. 2, no. 2, p. 15, 2018.
+[20] J. L. Sanchez-Lopez, J. Pestana, S. Saripalli, and P. Campoy, “An
+approach toward visual autonomous ship board landing of a VTOL
+UAV,” Journal of Intelligent & Robotic Systems, vol. 74, no. 1–2, pp.
+113–127, 2013.
+[21] The Pennsylvania State University, W. Holmes, and J. Langelaan, “Au-
+tonomous ship-board landing using monocular vision,” in Proceedings
+of the Vertical Flight Society 72nd Annual Forum.
+The Vertical Flight
+Society, May 2016, pp. 1–15.
+[22] B. Lee, V. Saj, D. Kalathil, and M. Benedict, “Intelligent vision-based
+autonomous ship landing of VTOL UAVs,” Journal of the American
+Helicopter Society, vol. 68, no. 2, pp. 113–126, 2023.
+[23] A. Shastry, A. Datta, and I. Chopra, “Vision-based autonomous UAS
+landing on a stochastically moving platform,” in Proceedings of the
+Vertical Flight Society Forum, 2021.
+[24] C. Prachand, R. Rustagi, R. Shankar, J. Singh, A. Abhishek, and
+K. Venkatesh, “Vision-based autonomous ship deck landing of an
+unmanned aerial vehicle using fractal ArUco markers,” AIAA SCITECH
+2025 Forum, 2025.
+[25] R. Shankar, C. Prachand, J. Singh, Abhishek, and K. S. Venkatesh,
+“Vision-based landing of UAV on simulated ship deck with roll, pitch
+and sway motions,” in Proceedings of the Vertical Flight Society
+Forum, vol. 81, 2025, (accessed May 18, 2026). [Online]. Available:
+https://proceedings.vtol.org/81/autonomy-and-uas/vision-based-landing
+-of-uav-on-simulated-ship-deck-with-roll--pitch-and-sway-motions
+[26] F. J. Romero-Ramire, R. Mu˜noz-Salinas, and R. Medina-Carnicer,
+“Fractal markers: A new approach for long-range marker pose estimation
+under occlusion,” IEEE Access, vol. 7, pp. 169 908–169 919, 2019.
+[27] G. Cademartori, L. Oneto, F. Valdenazzi, A. Coraddu, A. Gambino, and
+D. Anguita, “A review on ship motions and quiescent periods prediction
+models,” Ocean Engineering, vol. 280, p. 114822, 2023.
+[28] M. Sidar and B. F. Doolin, “On the feasibility of real-time prediction
+of aircraft carrier motion at sea,” NASA Ames Research Center, Tech.
+Rep. NASA TM X-62454, 1975.
+[29] J. Kusters, K. Cockrell, B. Connell, J. Rudzinsky, and V. Vinciullo,
+“FutureWaves™: A real-time ship motion forecasting system employing
+advanced wave-sensing radar,” in OCEANS 2016 MTS/IEEE Monterey.
+IEEE, 2016, pp. 1–9.
+[30] S. Abujoub, J. Mcphee, C. Westin, and R. A. Irani, “Unmanned aerial
+vehicle landing on maritime vessels using signal prediction of the ship
+motion,” in OCEANS 2018 MTS/IEEE Charleston.
+IEEE, 2018, pp.
+1–9.
+[31] A. Monneau, N. K. M’Sirdi, S. Mavromatis, G. Varra, M. Salesse, and
+J. Sequeira, “Adaptive prediction for ship motion in rotorcraft maritime
+operations,” CEAS Aeronautical Journal, vol. 11, no. 4, pp. 1071–1082,
+2020.
+[32] M. Triantafyllou, M. Bodson, and M. Athans, “Real time estimation
+of ship motions using Kalman filtering techniques,” IEEE Journal of
+Oceanic Engineering, vol. OE-8, no. 1, pp. 9–20, 1983.
+[33] M. Richter, K. Schneider, D. Walser, and O. Sawodny, “Real-time heave
+motion estimation using adaptive filtering techniques,” in 19th IFAC
+World Congress, 2014, pp. 10 119–10 125.
+[34] P. M. Gupta, E. Pairet, T. Nascimento, and M. Saska, “Landing a UAV in
+harsh winds and turbulent open waters,” IEEE Robotics and Automation
+Letters, vol. 8, no. 2, pp. 744–751, 2022.
+[35] B. Hu, L. Lu, and S. Mishra, “A control architecture for time-optimal
+landing of a quadrotor onto a moving platform,” Asian Journal of
+Control, vol. 20, no. 5, pp. 1701–1712, 2018.
+[36] T. D. Ngo and C. Sultan, “Variable horizon model predictive control
+for helicopter landing on moving decks,” Journal of Guidance, Control,
+and Dynamics, vol. 45, no. 4, pp. 774–780, 2022.
+[37] J. F. Horn, J. Yang, C. He, D. Lee, and J. K. Tritschler, “Autonomous
+ship approach and landing using dynamic inversion control with deck
+motion prediction,” in 41st European Rotorcraft Forum 2015, ERF 2015.
+Deutsche Gesellschaft fuer Luft und Raumfahrt (DGLR), 2015, pp. 864–
+877.
+
+
+15
+[38] R. Patel, B. Le Floch, E. N. Johnson, and J. Crouse, “GPC-based deck
+motion estimation for autonomous ship deck landing of an unmanned
+aircraft,” in AIAA Scitech 2021 Forum, 2021, p. 1814.
+[39] J. Pravitra, “Shipboard UAS operations with optimized landing trajec-
+tories,” Ph.D. dissertation, The Pennsylvania State University, 2021.
+[40] C. Hendrick, D. Nicholson, E. Jaques, J. Horn, J. Langelaan, and
+A. Sydney, “Scaled experiments in flight control design for autonomous
+landing in high sea states,” in AIAA AVIATION 2022 Forum, 2022.
+[41] H. Wang, F. Wu, and D. Lei, “Prediction of ship heave motion using
+regularized BP neural network with cross entropy error function,” Int.
+J. Comput. Intell. Syst., vol. 14, no. 1, Dec. 2021.
+[42] J. Keijzer, “Predicting ship heave motions: Ship heave motion prediction
+using LSTM neural networks without wave excitation information,”
+Master’s thesis, Utrecht University, 2022.
+[43] J. Del ´Aguila Ferrandis, M. S. Triantafyllou, C. Chryssostomidis, and
+G. E. Karniadakis, “Learning functionals via LSTM neural networks
+for predicting vessel dynamics in extreme sea states,” Proc. Math. Phys.
+Eng. Sci., vol. 477, no. 2245, p. 20190897, Jan. 2021.
+[44] J.-H. Lee, J. Lee, Y. Kim, and Y. Ahn, “Prediction of wave-induced ship
+motions based on integrated neural network system and spatiotemporal
+wave-field data,” Physics of Fluids, vol. 35, no. 9, 2023.
+[45] X. Geng, Y. Li, and Q. Sun, “A novel short-term ship motion prediction
+algorithm based on EMD and adaptive PSO–LSTM with the sliding
+window approach,” Journal of Marine Science and Engineering, vol. 11,
+no. 3, p. 466, 2023.
+[46] R. Skulstad, G. Li, T. I. Fossen, B. Vik, and H. Zhang, “A hybrid
+approach to motion prediction for ship docking—integration of a neural
+network model into the ship dynamic model,” IEEE transactions on
+instrumentation and measurement, vol. 70, pp. 1–11, 2020.
+[47] Y. Yang, T. Peng, S. Liao, and J. Li, “Real-time prediction of ship
+motions based on the reservoir computing model,” Journal of Ocean
+Engineering and Science, 2025.
+[48] J. Vorwald, A. Schwartz, and C. Kent, “Near term ship motion fore-
+casting from prior motion,” in Volume 1B, Symposia: Fluid Mechanics
+(Fundamental Issues and Perspectives; Industrial and Environmental
+Applications).
+American Society of Mechanical Engineers, Jul. 2016.
+[49] K. Cho, B. van Merri¨enboer, C¸ . G¨ulc¸ehre, D. Bahdanau, F. Bougares,
+H. Schwenk, and Y. Bengio, “Learning phrase representations using
+RNN encoder-decoder for statistical machine translation,” in Proceed-
+ings of the 2014 Conference on Empirical Methods in Natural Language
+Processing (EMNLP), 2014, pp. 1724–1734.
+[50] A. D. Ames, X. Xu, J. W. Grizzle, and P. Tabuada, “Control barrier
+function based quadratic programs for safety critical systems,” IEEE
+Transactions on Automatic Control, vol. 62, no. 8, pp. 3861–3876, 2017.
+[51] A. Schwartz, “Systematic Characterization of the Naval Environment
+(SCONE) - Standard Deck Motion Data for a Generic Surface Combat-
+ant,” http://www.navalengineers.org/Symposia/PastSymposia/Launch-a
+nd-Recovery-2016/Program/Schwartz, 2015, (accessed May 18, 2026).
+[52] A. D. Ames, S. Coogan, M. Egerstedt, G. Notomista, K. Sreenath, and
+P. Tabuada, “Control barrier functions: Theory and applications,” in 2019
+18th European Control Conference (ECC), 2019, pp. 3420–3431.
+[53] I. Tunney, J. Bass, and A. Lussier Desbiens, “Friction shock absorbers
+and reverse thrust for fast multirotor landing on high-speed vehicles,” J.
+Field Robot., vol. 43, no. 2, pp. 1068–1090, Mar. 2026.

@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-04</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-05</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 12 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 4 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>3</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>9</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-04 19:57:01 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-05 20:28:50 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精读3篇、速读9篇，重点聚焦无人机视觉-语言-动作控制与掌上无人机边缘AI导航。最值得看的是两篇9分工作：前者应对室内无人机视觉失效场景，后者用单目嵌入式事件视觉实现受限空间导航。普通读者可先看这两篇的精读要点，再按兴趣跟进AeroOcc等速读方向。</p>
+<p>今日速读 4 篇、精读 0 篇，重点集中在无人机自主飞行与导航可靠性方向。</p>
+<p>最值得看的是 7.0 分的《Knowing When You Do Not Know》：在无 GNSS 环境中，它用序贯地图锚定的视觉定位，让无人机“知道自己在何时不知道”，是本期最高分；6.0 分的两篇则分别关注在起伏平台上进行预测控制着陆，以及用对抗性边缘案例评估学习型导航的跨层可靠性。</p>
+<p>普通读者可先读那篇 7.0 分的定位论文，理解“不确定性自感知”思路，再据此判断另外两篇与自身场景的相关度。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="When Vision Falters: Vision-Language-Action Control for Indoor UAVs">When Vision Falters: Vision-Language-Action Control for Indoor UAVs</span></li><li><span class="dpr-home-dashboard-paper-title" title="PalmEV: Edge AI for Confined-Space Navigation on a Palm-Sized Drone Using Monocular Embedded Event-Based Vision">PalmEV: Edge AI for Confined-Space Navigation on a Palm-Sized Drone Using Monocular Embedded Event-Based Vision</span></li><li><span class="dpr-home-dashboard-paper-title" title="SURE: Dual-Source Uncertainty-Aware Historical Memory for Aerial Vision-Language Navigation">SURE: Dual-Source Uncertainty-Aware Historical Memory for Aerial Vision-Language Navigation</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>3</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">9 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="AeroOcc: Geometry-Aware 4D Occupancy Generation for Aerial World Modeling">AeroOcc: Geometry-Aware 4D Occupancy Generation for Aerial World Modeling</span></li><li><span class="dpr-home-dashboard-paper-title" title="LoGo: Look-to-Go via Task-Aware Active Perception for End-to-End Legged Mobility">LoGo: Look-to-Go via Task-Aware Active Perception for End-to-End Legged Mobility</span></li><li><span class="dpr-home-dashboard-paper-title" title="AeroSkill: From Composable Skills to Long-Horizon Aerial Autonomy">AeroSkill: From Composable Skills to Long-Horizon Aerial Autonomy</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Knowing When You Do Not Know: Sequential Map-Anchored Visual Localization for GNSS-Denied UAV Flight">Knowing When You Do Not Know: Sequential Map-Anchored Visual Localization for GNSS-Denied UAV Flight</span></li><li><span class="dpr-home-dashboard-paper-title" title="Autonomous UAV Landing on a Heaving Platform Using Gated Recurrent Unit Prediction and Control-Barrier-Constrained Optimization">Autonomous UAV Landing on a Heaving Platform Using Gated Recurrent Unit Prediction and Control-Barrier-Constrained Optimization</span></li><li><span class="dpr-home-dashboard-paper-title" title="Cross-Layer Reliability Assessment of Learning-Enabled UAV Navigation through Adversarial Edge-Case Discovery">Cross-Layer Reliability Assessment of Learning-Enabled UAV Navigation through Adversarial Edge-Case Discovery</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>9</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>4</strong></span></div>
 </section>
 </div>
 

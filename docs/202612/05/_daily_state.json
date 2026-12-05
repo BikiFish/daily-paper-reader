@@ -1,0 +1,73 @@
+{
+  "date": "20261205",
+  "date_label": "",
+  "generated_at": "2026-12-05 20:28:50 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.00042v1",
+      "route": "202612/05/2612.00042v1-knowing-when-you-do-not-know-sequential-map-anchored-visual-localization-for-gnss-denied-uav-flight",
+      "title": "Knowing When You Do Not Know: Sequential Map-Anchored Visual Localization for GNSS-Denied UAV Flight",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "下视相机与卫星地图匹配融合里程计实现GNSS拒止无人机定位",
+      "first_seen_at": "2026-12-05 20:28:50 UTC",
+      "updated_at": "2026-12-05 20:28:50 UTC"
+    },
+    {
+      "paper_id": "2611.39076v1",
+      "route": "202612/05/2611.39076v1-autonomous-uav-landing-on-a-heaving-platform-using-gated-recurrent-unit-prediction-and-control-barrier-constrained-optimization",
+      "title": "Autonomous UAV Landing on a Heaving Platform Using Gated Recurrent Unit Prediction and Control-Barrier-Constrained Optimization",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "无人机利用机载视觉与控制障碍函数约束MPC降落",
+      "first_seen_at": "2026-12-05 20:28:50 UTC",
+      "updated_at": "2026-12-05 20:28:50 UTC"
+    },
+    {
+      "paper_id": "2611.40986v1",
+      "route": "202612/05/2611.40986v1-cross-layer-reliability-assessment-of-learning-enabled-uav-navigation-through-adversarial-edge-case-discovery",
+      "title": "Cross-Layer Reliability Assessment of Learning-Enabled UAV Navigation through Adversarial Edge-Case Discovery",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "学习型无人机导航策略的可靠性评估",
+      "first_seen_at": "2026-12-05 20:28:50 UTC",
+      "updated_at": "2026-12-05 20:28:50 UTC"
+    },
+    {
+      "paper_id": "2612.04930v1",
+      "route": "202612/05/2612.04930v1-obliqueloc-continuous-oblique-view-uav-geo-localization-using-a-georeferenced-2d-map",
+      "title": "ObliqueLoc: Continuous Oblique-View UAV Geo-Localization Using a Georeferenced 2D Map",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "利用单目无人机影像与二维地图进行空中导航定位",
+      "first_seen_at": "2026-12-05 20:28:50 UTC",
+      "updated_at": "2026-12-05 20:28:50 UTC"
+    }
+  ]
+}

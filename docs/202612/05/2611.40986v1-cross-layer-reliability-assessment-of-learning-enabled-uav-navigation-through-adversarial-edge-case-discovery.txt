@@ -1,0 +1,2323 @@
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+1
+Cross-Layer Reliability Assessment of
+Learning-Enabled UAV Navigation through
+Adversarial Edge-Case Discovery
+Deepak Kumar Panda
+Abstract—Learning-enabled unmanned aerial vehicles (UAVs)
+integrate state estimation, learned navigation policies, and feed-
+back control to translate sensor measurements into autonomous
+flight behaviour. In UAV navigation systems employing global
+navigation satellite system (GNSS) and inertial measurement
+units (IMU) sensor fusion, GNSS measurement integrity is
+commonly monitored through statistical consistency tests on
+estimator innovation residuals. However, existing studies pre-
+dominantly investigate sensing integrity and policy robustness
+independently, overlooking adversarial edge cases arising from
+the propagation of statistically admissible sensing perturbations
+across autonomy layers. To address this gap, this paper presents
+an analytical and computational framework for discovering
+cross layer adversarial edge cases induced by GNSS spoofing.
+First, plant-model-independent bounds on estimation errors and
+innovation residuals under multi-rate sensor fusion are derived,
+requiring knowledge of the estimator structure rather than the
+full nonlinear UAV dynamics. Subsequently, sufficient condi-
+tions under which estimator-admissible perturbations degrade
+downstream navigation performance are established, linking
+innovation-level stealth to policy sensitivity. Guided by these
+analytical results, multi-objective Bayesian optimisation charac-
+terises the Pareto trade-off between mission degradation and
+estimator-level detectability. Closed-loop simulations demonstrate
+that the discovered adversarial edge cases reduce mission success
+from approximately 98% to 28-29%, while increasing median
+collision rates from 2% to 70-72%. Despite these consequences,
+window-level detection AUROC decreases from nearly 1.0 for
+conventional sinusoidal attacks to 0.50-0.56, while GRU-based
+episode-level alarm rates decrease from approximately 100%
+to 10-15%. These findings demonstrate that estimator-level sta-
+tistical consistency does not guarantee mission-level reliability,
+highlighting the need for cross-layer reliability assessment of
+learning-enabled autonomous systems.
+Index Terms—Stealthy attacks, state-estimation, latent-space
+I. INTRODUCTION
+Modern unmanned aerial vehicles (UAVs) increasingly rely
+on learning-enabled autonomy for navigation in dynamic
+airspace [1]. In a typical navigation architecture, measurements
+from GNSS and inertial measurement unit (IMUs) are fused
+to estimate the vehicle state [2], which is used by a learned
+policy to generate commands for navigation in the lower-
+level control layers to accomplish the mission objectives [3].
+Therefore, the state-estimator serves as a critical interface
+between onboard sensing and autonomous decision- making,
+through which sensor perturbations propagate into downstream
+navigation decisions.
+1D.
+Kumar
+Panda
+is
+with
+the
+Faculty
+of
+Engineering
+and
+Applied
+Sciences,
+Cranfield
+University,
+MK43
+0AL
+Cranfield,
+U.K
+Deepak.Panda@cranfield.ac.uk
+The integrity of this navigation architecture is commonly
+assessed through monitoring mechanisms deployed at different
+stages in the navigation stack. At the estimator level, statis-
+tical consistency tests based on innovation residuals assess
+whether incoming measurement data is compatible with the
+predicted state and its uncertainty [4, 5]. At the state-space
+level, learning-based anomaly detectors characterize nominal
+navigation behaviour and identify deviations in their temporal
+evolution [6, 7]. However, these mechanisms provide layer-
+specific assessments without explicitly accounting for the
+propagation of statistically admissible sensing perturbations
+across interconnected estimation, decision-making, and control
+layers. Although prior studies have demonstrated that adver-
+sarial perturbations can evade estimator-level detection while
+degrading closed-loop performance [8], characterizing their
+propagation into estimation errors often requires knowledge
+of the underlying plant dynamics [5, 9]. This limits their ap-
+plicability to practical UAV architectures, where the estimator
+structure may be accessible through open-source flight-control
+implementations [10], but the nonlinear plant dynamics may
+not be fully known. Furthermore, how the resulting estimation
+errors influence learned navigation decisions and mission-level
+performance remains insufficiently characterized.
+In this paper, the interplay between estimator-level statistical
+detectability and downstream navigation performance is inves-
+tigated through the systematic discovery of GNSS-spoofing-
+induced adversarial edge cases, without the knowledge of
+underlying UAV flight dynamics. First, estimation-error prop-
+agation across high-rate IMU-driven prediction and low-
+rate GNSS-based correction steps is characterized using the
+reduced-order propagation structure and bounded uncertainty,
+without requiring the complete nonlinear quadrotor dynamics.
+Then, sufficient statistical conditions are established linking
+estimator-admissible perturbations to downstream navigation
+performance degradation. These theoretical results are used to
+design a multi-objective optimization framework for discover-
+ing adversarial edge cases that expose the trade-off between
+estimator-level detectability and mission-level degradation.
+A. Related Works
+1) Edge Cases for Safe Autonomy: Edge cases in learning-
+enabled autonomous systems lack a universally accepted def-
+inition, although existing studies characterize them primarily
+in terms of rarity and safety-criticality [11]. Early research
+focused on accelerated estimation of rare safety-critical events
+arXiv:2611.40986v1  [cs.CE]  30 Nov 2026
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+2
+in autonomous vehicles [12, 13]. While accelerated evaluation
+efficiently quantifies rare-event risks, adaptive stress testing
+(AST) formulates failure discovery as a sequential decision-
+making problem, designing perturbations that drive the system
+towards failure states [14, 15]. Complementary approaches,
+such as DeepXplore and DeepTest, employ coverage-guided
+testing to explore previously unobserved system behaviours
+and expose potential failures [16, 17]. More recent methods
+incorporate physical and environmental constraints into adver-
+sarial scenario generation to generate kinematically feasible
+perturbations [18, 19].
+However, kinematic feasibility does not ensure that pertur-
+bations remain undetected by the integrity-monitoring mech-
+anisms deployed within autonomous systems. In this study
+adversarial edge cases refer to perturbations in sensor data
+that remain statistically admissible to prescribed integrity-
+monitoring mechanisms while inducing substantial degrada-
+tion in downstream mission performance.
+B. Stealthy Attacks and Detectability Criteria in Autonomy
+Estimator-level integrity monitoring commonly relies on the
+nominal statistical manifold of the innovation sequence to
+detect anomalous behavior. For Kalman-filter type estimators,
+the innovation residuals represent the difference between the
+observed and predicted measurements, while their covariance
+quantifies the associated uncertainty. Statistical consistency
+tests of these innovation residuals assess whether they remain
+compatible with the stochastic model of the estimator [20].
+Hence, a stealthy adversary can manipulate sensor measure-
+ments while constraining the distributions of the resulting
+innovation residuals to remain within the acceptance region
+of the anomaly detector.
+Early studies on innovation residuals based attack detection
+demonstrated that structured false-data injection (FDI) attacks
+could compromise power-system state estimation while evad-
+ing conventional residual tests [21]. Mo et al. subsequently
+investigated attacks against Kalman-filter-based estimation,
+while Pasqualetti et al. and Vamvoudakis et al. examined
+structural and detection-theoretic conditions for adversarial
+detectability [22–24]. Teixeira et al. formalized adversarial
+capabilities in terms of model knowledge and access to
+sensing and actuation channels, demonstrating how resource
+constraints can influence both attack feasibility and physical
+consequences [25]. Related studies have formulated attack
+strategies that degrade estimation performance while satisfying
+statistical stealth constraints on the compromised innovations
+[26].
+Beyond estimator-level statistical admissibility, a key chal-
+lenge is to establish the conditions under which adversarial
+perturbations degrade closed-loop performance. Existing stud-
+ies have investigated the maximization of estimation errors
+subject to stealth constraints, highlighting the trade-off be-
+tween attack detectability and impact [25, 27, 28]. However,
+in learning-enabled autonomy, the operational consequences of
+estimation errors depend on the sensitivity of the learned state-
+to-action mapping and the resulting closed-loop behaviour.
+Characterizing adversarial impact therefore requires consider-
+ation of policy sensitivity beyond the magnitude of estimation
+errors alone.
+Statistical admissibility at the estimation layer does not
+necessarily imply behavioural consistency over extended tem-
+poral horizons. Classical one-class methods identify deviations
+from nominal data distributions [29, 30], while deep one-
+class and energy-based approaches extend anomaly detection
+to high-dimensional representations [31–33]. In autonomous
+navigation, sequential and trajectory-level detectors capture
+anomalies arising from the temporal evolution of individually
+plausible states [34, 35]. Although these methods comple-
+ment estimator-level monitoring, their effectiveness depends
+on the nominal data distribution, temporal representation,
+and operating conditions. Estimator-level and trajectory-level
+detectability therefore constitute distinct criteria for assessing
+adversarial stealth.
+These limitations motivate a cross-layer analysis linking
+estimator-level statistical admissibility, policy sensitivity, and
+mission-level performance without requiring complete knowl-
+edge of the nonlinear UAV dynamics.
+C. Research Gap
+Despite advances in adversarially robust navigation, stealthy
+attack analysis, and learning-based anomaly detection, several
+challenges remain in understanding the relationship between
+estimator-level statistical detectability and downstream navi-
+gation consequences. First, existing model-dependent analyses
+often rely on knowledge of the underlying system dynamics to
+characterize the propagation of adversarial perturbations into
+estimation errors. This raises the question of how innovation-
+residual-based detectability conditions can be established us-
+ing the estimator’s prediction-correction structure and bounded
+propagation uncertainty, without the knowledge of underly-
+ing nonlinear plant model. Second, estimator-level statisti-
+cal admissibility constrains the behaviour of measurement
+innovations but does not, by itself, determine the conse-
+quences of perturbation-induced deviations in the estimated
+state for downstream navigation. Establishing the conditions
+under which these deviations propagate through the policy’s
+state-to-action mapping and result in closed-loop navigation
+degradation is therefore a central theoretical challenge. Third,
+although the trade-off between attack detectability and system
+performance has been investigated, its implications for the
+systematic discovery of navigation edge cases under estimator-
+level statistical constraints remain insufficiently understood.
+In particular, the extent to which such edge cases remain
+undetected by monitoring mechanisms requires investigation.
+Together, these challenges motivate a policy-aware framework
+that connects estimator-level statistical admissibility down-
+stream navigation consequences without requiring the knowl-
+edge of complete nonlinear UAV dynamics.
+D. Contributions
+In order to address the research gaps, the paper develops
+a cross-layer framework for identifying the adversarial edge
+cases in learning enabled navigation. The principal contribu-
+tion of the paper are threefold.
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+3
+Dynamic
+Airspace
+Environment
+Navigation
+Satellites
+Velocity 
+Controller
+Attitude
+Controller
+ 
+Cascaded Controller
+Spoofing
+Detector
+Corrector
+State Estimator
+DDPG Policy 
+Agent
+IMU
+ 
+Observation 
+Space
+Spoofer
+Predictor
+Residual-Based
+Spoofing
+Detector
+Observation-Based
+ALARM
+ALARM
+ 
+Fig. 1.
+Schematic of the proposed learning-enabled UAV navigation framework integrating state estimation with observation- and residual-based GNSS
+spoofing detection in dynamic airspace environments.
+1) Plant-model-independent
+characterization
+of
+innovation-based
+attack
+detectability: The multi-
+rate estimation-error and innovation-residual bounds
+are
+derived
+using
+known
+reduced-order
+estimator
+dynamics and bounded propagation uncertainty, without
+requiring the complete nonlinear UAV plant model.
+These results support the characterization of statistical
+acceptance regions for GNSS spoofing perturbations
+under innovation-based consistency monitoring.
+2) Sufficient conditions for policy degradation un-
+der estimator-admissible perturbations: A cross-layer
+policy-sensitivity relationship is established connecting
+measurement perturbations with estimator corrections
+and downstream mission return. The analysis identi-
+fies sufficient local conditions under which a non-zero
+perturbation remains admissible to the estimator-level
+monitor while inducing positive expected mission degra-
+dation.
+3) Policy-aware discovery and cross-layer evaluation
+of adversarial edge cases:
+GNSS spoofing attack
+discovery is formulated as a multi-objective optimization
+problem that maximizes navigation-performance degra-
+dation while minimizing estimator-level detectability.
+Multi-objective Bayesian optimization is used to identify
+Pareto-efficient attacks, whose consequences are subse-
+quently assessed through mission outcomes and residual-
+based and learning-based state-space detectors.
+II. SYSTEM DESCRIPTION
+Figure 1 illustrates the proposed learning-enabled UAV
+navigation architecture integrating the DDPG agent, cascaded
+controller, state estimator, equipped with multi-layer detection
+mechanisms. Observation features Φobs are supplied to the
+DDPG policy π to generate the action which becomes the
+reference velocity vref for the quadrotor’s cascaded controller.
+The velocity reference command vref is converted into the
+acceleration command acmd through the velocity control loop,
+followed by attitude-control loop which is converted into
+relevant motor thrust command for the quadrotor. In parallel, a
+state estimator employing a predictor-corrector structure uses
+inertial sensor data to compute the prior state estimate ˆxk|k−1,
+which is updated using the satellite navigation measurement
+zk to obtain the corrected state estimate ˆxk = {ˆpk, ˆvk}. The
+resulting corrected navigation state, comprising the estimated
+position and velocity along with data from the airspace
+environment, forms the agent’s observation for downstream
+decision-making. In order to detect the GNSS spoofing, two
+complementary mechanisms are incorporated: an observation-
+based detector that monitors the estimated navigation state
+ˆxk, and a residual-based detector within the state estimator
+that evaluates the consistency of the navigation measurements
+with the predicted state. As illustrated, a spoofer introduces
+an adversarial perturbation δzk into the navigation-satellite
+measurements, while the two detection pathways indepen-
+dently generate alarms upon identifying anomalous navigation
+information.
+A. Quadrotor Model and Cascaded Control System
+The UAV is represented by the nonlinear rigid-body quadro-
+tor model described in [36]. The vehicle state is
+x =
+
+pT
+vT
+η T
+ω TT ,
+(1)
+where p = [x,y,z]T and v = [vx,vy,vz]T denote the inertial-
+frame position and velocity, respectively, η = [φ,ϑ,ψ]T con-
+tains the roll, pitch, and yaw angles, and ω = [p,q,r]T
+denotes the body-frame angular rates of the quadrotor. The
+translational and rotational dynamics, including the thrust and
+body-torque inputs, follow the formulation shown in [36] and
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+4
+are therefore not repeated here. As shown in Fig. 1, the RL
+policy does not directly command the quadrotor actuators.
+Instead, it generates a reference velocity vref
+k , which is tracked
+by a cascaded controller. The outer velocity loop converts the
+velocity-tracking error into a commanded acceleration,
+acmd = Kc
+p
+
+vref −ˆv
+
++Kc
+i
+Z 
+vref −ˆv
+
+dt +Kc
+d
+d
+dt
+
+vref −ˆv
+
+,
+(2)
+where ˆv is supplied by the state estimator. The commanded ac-
+celeration is subsequently mapped to thrust and attitude refer-
+ences, which are tracked by the faster inner attitude loop. The
+detailed rigid-body dynamics, acceleration-to-attitude map-
+ping, and inner-loop control formulation are provided in our
+previous work [36]. This hierarchical structure isolates high-
+level navigation decisions from the fast vehicle stabilization
+dynamics.
+B. Estimator Model
+The RL agent and the cascaded controller rely on navi-
+gation states estimated by an extended Kalman filter (EKF),
+based on the methodology described in our previous work
+[36], inspired by open-source flight control architectures [37].
+The EKF propagates the estimated state using high-frequency
+inertial measurements, while lower-frequency GNSS position
+measurements are incorporated to correct the predicted state.
+For the present study, the estimator state is
+ˆxe
+k =
+
+ˆpT
+k
+ˆvT
+k
+T ,
+(3)
+with the discrete-time propagation model
+ˆxe
+k|k−1 = Ftranˆxe
+k−1|k−1 +Bam
+k ,
+(4)
+where am
+k denotes the IMU-derived acceleration measurement.
+At a GNSS update, the position measurement zk is incorpo-
+rated through the conventional EKF correction
+yk = zk −Hˆxe
+k|k−1
+Sk = HPk|k−1HT +Rcov,
+ˆxe
+k|k = ˆxe
+k|k−1 +Kkyk
+(5)
+where yk and Sk are the innovation and its covariance, respec-
+tively. Further details of the estimator prediction-correction
+structure and its integration with the quadrotor flight-control
+loop are provided in [36]. The resulting position and velocity
+estimates, ˆpk and ˆvk, provide the navigation feedback to the
+controller and constitute part of the observation space available
+to the RL agent. Consequently, the navigation policy acts on
+the estimated, rather than the ground-truth vehicle state.
+C. RL Agent and Dynamic Airspace Environment
+The RL-based navigation problem is formulated as a
+continuous-state, continuous-action Markov decision process
+(MDP), M = (S ,A ,P,r,γ), where S and A represent
+the state and action spaces, P denotes the state-transition
+probability kernel, r is the reward function, and γ ∈[0,1) is the
+discount factor. The deterministic policy πθv, parameterized by
+θv, maps the observation vector Φk to a continuous navigation
+action ak = πθv(Φk).
+1) Observation Space: The policy observation combines
+the UAV state, obtained from the estimator described in
+Section II-B, with relative kinematic data associated with the
+closest dynamic obstacle in the airspace environment. Let cobs
+k
+and vobs
+k
+denote the position and velocity of the closest obstacle
+respectively, and let Robs denote its effective collision radius
+similar to the one described in our previous work [1]. The
+relative obstacle feature is defined as
+sobs
+k
+=
+
+cobs
+k
+−ˆpk
+ dobs
+k
+−Robs
+dobs
+k
+,
+(6)
+where dobs
+k
+=
+cobs
+k
+−ˆpk
+
+2 . The goal-relative displacement is
+sg
+k = pg −ˆpk, with pg denoting the goal position. The complete
+observation space is therefore defined by
+Φk =
+
+(sobs
+k )T
+(sg
+k)T
+(vobs
+k )T
+ˆvT
+k
+T ∈R12.
+(7)
+2) Action Space: The policy produces a normalized three-
+dimensional continuous action, `ak =
+
+`ax,k
+`ay,k
+`az,k
+T , `ak ∈
+[−1,1]3. The action is scaled to obtain the reference transla-
+tional velocity, vref
+k = vmaxak, with the vertical component ad-
+ditionally constrained by the prescribed vertical-velocity limit.
+The reference velocity is passed to the cascaded controller
+described in Section II-A.
+3) Dynamic Airspace and Transition Model: The consid-
+ered Class G airspace contains autonomous aerial vehicles
+whose positions and velocities evolve over time according to
+a set of heterogeneous motion patterns [1]. At the beginning
+of an episode, obstacle motion modes and phase offsets are
+sampled to generate variations in obstacle trajectories. Within
+one RL transition, vref
+k is held as the high-level command while
+the faster velocity-control, attitude-control, vehicle-dynamics,
+IMU-propagation, and GNSS-correction processes evolve at
+their respective update rates.
+4) Reward and Episode Termination: The reward function
+balances progress toward the navigation goal with dynamic
+obstacle avoidance while promoting smooth trajectories. Let
+dg
+k = ∥ˆpk −pg∥2 denote the estimated distance to the goal and
+let ck denote the true geometric clearance from the nearest
+obstacle boundary. The instantaneous reward is expressed as
+rk = −dg
+k
+dg
+0
++λp
+ dg
+k−1 −dg
+k
+
++rgoalIg
+−λs [dsafe −ck]+ −λv
+vref
+k
+
+2
+2 −λη
+η p
+k
+2
+2 −rcolIc,
+(8)
+Here, [x]+ = max(0,x) denotes the positive-part operator, while
+Ig and Ic are binary indicators of goal attainment and collision,
+respectively. The normalized distance term −dg
+k/dg
+0 penalizes
+the remaining distance to the goal, whereas λp(dg
+k−1 −dg
+k)
+rewards incremental progress, with λp > 0 determining its
+relative contribution. Successful goal attainment is further rein-
+forced by the reward rgoalIg. To encourage obstacle avoidance,
+the term −λs[dsafe −ck]+ imposes a soft penalty whenever
+the clearance from the closest dynamic obstacle falls below
+the prescribed safety threshold dsafe. The quadratic penalty
+−λv∥vref
+k ∥2
+2 regularizes the reference velocity magnitude, while
+−λη∥η p
+k∥2
+2, where η p
+k = vref
+k −vref
+k−1, penalizes successive
+changes in velocity commands to promote smoother com-
+manded motion. Finally, rcol > 0 determines the magnitude of
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+5
+the additional collision penalty −rcolIc. The resulting objective
+of the policy is
+π∗= argmax
+π Eπ
+"
+T
+∑
+k=0
+γkrk.
+#
+The deterministic policy is learned using deep deterministic
+policy gradient (DDPG), which is suitable for the continuous
+velocity-command action space considered here.
+III. ATTACK DETECTABILITY CRITERIA
+We characterize the conditions under which GNSS spoofing
+remains statistically admissible to the estimator-level monitor
+in Fig. 1. The analysis is formulated at the estimation layer,
+using the predicted state, innovation covariance, and Kalman
+gain, while considering the data from inertial and GNSS
+sensors. This distinction is important because the estimator
+described in Section II-B propagates a reduced-order position-
+velocity state using inertial measurements, whereas the under-
+lying vehicle evolves according to the nonlinear rigid-body
+dynamics.
+A. Residual Innovation Bound
+Since IMU measurements are available at a higher fre-
+quency than GNSS measurements, the indices k and i are used
+to denote the state propagation and GNSS correction instants,
+in the estimator explained in subsection II-B respectively. Let
+ξ k = [pT
+k ,vT
+k ]T,
+ˆξ k = [ˆpT
+k , ˆvT
+k ]T
+denote the true and estimated translational navigation states,
+respectively. Superscripts (−) and (+) denote the quanti-
+ties immediately before and after a GNSS correction, hence
+e−
+i = ξ i −ˆξ
+−
+i
+and e+
+i = ξ i −ˆξ
++
+i
+correspond to the prior
+and posterior estimation errors. The UAV acceleration and
+its associated measurement error are assumed to satisfy the
+following engineering bounds,
+∥ak∥2 ≤¯a < ∞,
+∥η a
+k∥2 ≤¯ηa < ∞.
+(9)
+At each GNSS update instant i, we assume that the Kalman
+gain and the posterior error-update are uniformly bounded as,
+∥Ki∥2 ≤¯K,
+∥I−KiH∥2 ≤¯γ,
+(10)
+for finite constants
+¯K and ¯γ. In addition, the innovation
+covariance is given by
+Si = HP−
+i HT +R,
+(11)
+while satisfying Si ≻0 at every GNSS update instant. Let
+νi denote the nominal GNSS measurement noise and δi be
+the additive perturbation due to spoofing attack. We define
+the combined measurement disturbance as di = νi + δi. The
+innovation residual at the i-th GNSS update, after spoofing
+attack, as
+˜yi = He−
+i +ν i +δ i = He−
+i +di,
+(12)
+Considering the norms of the relation given in (12), we can
+write
+∥˜yi∥2 ≤∥e−
+i ∥2 +∥di∥2,
+(13)
+where H = [I3 0]. If we consider the bound on the disturbance
+as ∥di∥2 = ∥ν i +δ i∥2 ≤¯d < ∞. Thus, the innovation residual
+magnitude is directly bounded by the maximum estimation
+error and maximum GNSS disturbance magnitude.
+B. Reduced-Order Prediction-Error Bound
+As indicated by (13), the deterministic innovation bound
+depends on an upper bound on the prior estimation error e−
+i .
+Deriving this error bound directly from the nonlinear quadrotor
+dynamics [36] would introduce an explicit dependence on the
+plant model into the detectability analysis. To avoid this, we
+restrict the analysis to the reduced translational state ξ k used at
+the estimator interface. The corresponding discrete-time state-
+transition matrix A and IMU input mapping matrix BT, to
+describe the evolution of the translational state ξ over each
+EKF prediction interval [36] as follows:
+ξ k+1 = Aξ k +BTak.
+(14)
+The estimator utilizes the acceleration measurement from IMU
+sensors am
+k = ak +η a
+k and the input matrix BE. Subtracting the
+estimator propagation we get,
+e−
+k+1 = Ae+
+k + ˜wk,
+(15)
+where ˜wk ≜(BT −BE)ak −BEη a
+k is the effective propagated
+disturbance. The first term (BT −BE)ak captures the mismatch
+between physical and estimator propagation, while the second
+term BEη a
+k captures the error due to accelerometer measure-
+ment.
+C. Effective Propagation-Disturbance Bound
+In order to obtain a finite bound on the prediction error, we
+first obtain the bound for propagated disturbance ˜wk in (15).
+Taking the induced Euclidean norm and applying the triangle
+inequality we obtain
+∥˜wk∥2 = ∥(BT −BE)ak −BEη a
+k∥2
+≤∥BT −BE∥2 ∥ak∥2 +∥BE∥2 ∥η a
+k∥2 .
+(16)
+Utilizing the physical bound on UAV acceleration and the
+measurement error bound in (9) along with the propagation
+disturbance bound in (16), we can write
+∥˜wk∥2 ≤¯weff
+(17)
+where
+¯weff = ∥BT −BE∥2 ¯a+∥BE∥2 ¯ηa.
+Computing the respective norms, we obtain
+∥BT −BE∥2 = 1
+2∆t2,
+∥BE∥2 = ∆t
+r
+1+ ∆t2
+4 .
+(18)
+Considering the matrix norms in (18), the closed form com-
+pact expression of bounded propagation disturbance, which
+becomes part of reduced-order prediction dynamics, is given
+by
+¯weff = 1
+2∆t2 ¯a+∆t
+r
+1+ ∆t2
+4
+¯ηa .
+(19)
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+6
+D. Multi-Rate Estimation-Error Bound
+This subsection investigates how bounded disturbances
+propagate and accumulate over successive inertial prediction
+steps between GNSS corrections, using the bound derived
+in (19), to establish the resulting innovation bound for the
+estimator-level integrity monitor. Let there be L estimator
+propagation steps between two consecutive GNSS updates,
+which is finite and fixed throughout the operation. Hence,
+repeated one-step prediction-error dynamics (15) over L prop-
+agation steps gives:
+e−
+i = ALe+
+i−1 +
+L−1
+∑
+j=0
+AL−1−j ˜wi,j,
+(20)
+where e+
+i−1 is the posterior estimation error following the
+GNSS correction and ˜wi,j denotes the effective propagation
+disturbance at the j-th propagation step. For convenience, let
+us define the accumulated propagation factor as
+ΓL ≜
+L−1
+∑
+j=0
+A j
+2 .
+We
+now
+establish
+the
+relationship
+between
+multi-rate
+estimation-error and innovation bounds as per the following
+theorem.
+Theorem 1. Considering the bounds on the Kalman gain,
+posterior error-update matrix and propagation disturbance in
+(10) and (19) respectively, we define the contraction coefficient
+as
+ρ ≜sup
+i
+∥(I−KiH)AL∥2,
+(21)
+while considering ρ < 1. Then the posterior estimation error
+is asymptotically bounded as
+limsup
+i→∞
+e+
+i
+
+2 ≤¯γΓL ¯weff + ¯K ¯d
+1−ρ
+,
+(22)
+and the corresponding prior estimation error satisfies
+limsup
+i→∞
+e−
+i
+
+2 ≤
+AL
+2
+¯γΓL ¯weff + ¯K ¯d
+1−ρ
++ΓL ¯weff.
+(23)
+Consequently, the deterministic bound on the innovation resid-
+ual of the estimator is given by
+limsup
+i→∞
+∥˜yi∥2 ≤
+AL
+2
+¯γΓL ¯weff + ¯K ¯d
+1−ρ
++ΓL ¯weff + ¯d
+≜By
+(24)
+Proof: Taking the Euclidean norm of both sides of (20),
+applying triangle inequality, and invoking the propagation-
+disturbance bound in (17), we obtain
+e−
+i
+
+2 ≤
+AL
+2
+e+
+i−1
+
+2 +
+L−1
+∑
+j=0
+AL−1−j
+2
+ ˜wi,j
+
+2
+≤
+AL
+2
+e+
+i−1
+
+2 +ΓL ¯weff.
+(25)
+At the ith GNSS correction, we can write the translational
+state from the estimator correction equation as,
+ˆξ
++
+i = ˆξ
+−
+i +Ki˜yi.
+(26)
+Substituting the attacked innovation residual in (12) into the
+estimator correction relation (26), while using the posterior
+estimation-error definition e+
+i = ξ i −ˆξ
++
+i , we obtain
+e+
+i = (I−KiH)e−
+i −Kidi.
+(27)
+Substituting (20) into (27), we get
+e+
+i = (I−KiH)ALe+
+i−1 +(I−KiH)
+L−1
+∑
+j=0
+AL−1−j ˜wi,j −Kidi.
+Taking the Euclidean norm and applying the triangle inequality
+and submultiplicativity of the induced matrix norm yields
+∥e+
+i ∥2 ≤∥(I−KiH)AL∥2∥e+
+i−1∥2
++∥I−KiH∥2
+×
+L−1
+∑
+j=0
+∥AL−1−j∥2∥˜wi,j∥2 +∥Ki∥2∥di∥2.
+(28)
+Combining (28) with the bounds established in the previous
+subsections and the contraction coefficient defined in (21), we
+obtain
+e+
+i
+
+2 ≤ρ
+e+
+i−1
+
+2 + ¯γΓL ¯weff + ¯K ¯d,
+(29)
+If we define
+c ≜¯γΓL ¯weff + ¯K ¯d,
+The recursive relation in (29) can be written as
+e+
+i
+
+2 ≤ρ
+e+
+i−1
+
+2 +c.
+(30)
+Considering (30) across multiple GNSS update steps,
+e+
+i
+
+2 ≤ρi e+
+0
+
+2 +c
+i−1
+∑
+ℓ=0
+ρℓ.
+(31)
+As ρ < 1, we can define the limit for (31) for a large number
+of update steps as,
+ρi e+
+0
+
+2 →0,
+i−1
+∑
+ℓ=0
+ρℓ→
+1
+1−ρ ,
+(32)
+Utilizing the limiting conditions in (32), and the expression
+of c in (31), we obtain the relation given in (22). Similarly,
+when we substitute the relation given in (22) into (25), we
+obtain the relation (23). Using the prior estimation-error bound
+in (13) and the innovation-residual relation in (19), together
+with the bounded measurement disturbance (29), we obtain the
+asymptotic upper bound on the innovation-residual magnitude
+given in (24)
+Theorem 1 establishes a deterministic asymptotic upper
+bound on the innovation-residual magnitude under bounded
+propagation uncertainty and additive measurement distur-
+bances. To relate this bound to estimator-level statistical con-
+sistency monitoring, we consider the normalized innovation
+squared (NIS) at i−the GNSS correction, defined as,
+Di ≜˜yT
+i S−1
+i
+˜yi,
+(33)
+To establish the nominal acceptance region, the innovation-
+residual bound in (24) is evaluated under attack-free condi-
+tions, i.e., δ i = 0 and ¯d = ¯ν, yielding the nominal innovation
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+7
+bound Bnom
+y
+. Consequently, if Si ⪰sI, with s > 0, we can derive
+the NIS bound as
+limsup
+i→∞
+Di ≤1
+s limsup
+i→∞
+∥˜yi∥2
+2
+≤B2
+y
+s ≜τD.
+(34)
+Here, By is the deterministic innovation-residual bound de-
+rived in (24), and τD is the corresponding deterministic NIS
+rejection threshold. Unlike conventional calibration based on
+χ2 distribution, the NIS rejection threshold τD is established
+from the deterministic innovation-residual bound derived in
+Theorem 1 under nominal operating conditions. Accordingly,
+a GNSS perturbation is estimator-admissible at the i-th cor-
+rection instant when
+Di =
+ He−
+i +νi +δi
+T S−1  He−
+i +νi +δi
+
+≤τD
+(35)
+where δi represents a set of estimator-admissible GNSS per-
+turbations at i−th correction defined as,
+Ei ≜
+
+δ i ∈R3 : Di(δ i) ≤τD
+	
+.
+Hence, of the nominal innovation satisfies Di(0) < τD, the
+origin lies in the interior of Ei. Under the stochastic operation
+conditions, expected NIS rejection probability at the i−th
+correction instant is defined as,
+pdet,i(δ i) ≜E[I[Di(δ i) > τD]]
+= Pr(Di(δ i) > τD).
+(36)
+Here, the expectation is taken over the stochastic operating
+conditions, and pdet,i(0) denotes the nominal NIS rejection
+probability.
+E. Policy Sensitivity under Estimator-Stealthy Perturbations
+The NIS acceptance criterion (35), characterizes the statisti-
+cal admissibility of GNSS perturbations at the estimator level
+but does not necessarily guarantee downstream navigation
+integrity. To quantify the sensitivity of the learned navigation
+policy to estimator-admissible perturbations, we define the
+cross-layer policy sensitivity matrix as follows:
+Mi = Jπ,iGiKi,
+(37)
+where Jπ,i = ∂πθv/∂Φ and Gi = ∂g/∂ˆξ are evaluated at the
+nominal corrected estimate. Here, g denotes the observation
+mapping defined by (6) and (7), which maps the estimated
+translational state to the policy observation vector. This for-
+mulation enables us to establish the existence of estimator-
+admissible perturbations that degrade navigation performance
+and characterize the impact-detectability trade-off.
+Theorem 2. Let Ri(ai) denote the expected mission reward
+return when the action at correction instant i is set to ai,
+with the subsequent evolution governed by existing closed-loop
+navigation architecture. Suppose that the nominal innovation
+lies strictly within the thresholds in (36), the estimator and
+policy mappings are locally differentiable with respect to the
+nominal action a0
+i , while considering
+MT
+i ∇aRi(a0
+i )̸ = 0.
+(38)
+Then there exists a sufficiently small, nonzero perturbation that
+produces strictly positive expected reward degradation. Fur-
+thermore, if the nominal expected NIS rejection rate defined in
+(35) is strictly below a prescribed budget ε and the expected
+detection rate is locally continuous under the perturbation, the
+attack can be chosen to satisfy
+fimp(δ i) > 0,
+fdet(δ i) ≤ε.
+(39)
+Proof: From the estimator corrector equation in (5), a
+GNSS perturbation applied at the same prior estimate induces
+a change in the corrected state estimate given by ∆bξ i = Kiδ i.
+Applying first-order expansions to the observation mapping
+and navigation policy gives
+∆ai = Miδ i +o(∥δ i∥2).
+(40)
+Consequently, the first-order variation in the expected remain-
+ing mission return associated with the perturbation-induced
+change in the navigation satisfies
+∆Ri = ∇aRi(a0
+i )TMiδ i +o(∥δ i∥2)
+= bT
+i δ i +o(∥δ i∥2),
+(41)
+where bi = MT
+i ∇aRi(a0
+i )̸ = 0. Choosing the perturbation direc-
+tion δ i = −˜t
+bi
+∥bi∥2 ,
+˜t > 0 and substituting it into (41) yields
+∆Ri = −˜t∥bi∥2 +o(˜t) < 0
+for sufficiently small ˜t. Since the nominal innovation lies
+strictly inside the NIS acceptance region, a sufficiently small ˜t
+also ensures δ i ∈Ei. Hence, the expected reward degradation
+satisfies
+fimp(δ i) = −∆Ri > 0.
+Finally, continuity of the expected detection rate and the
+strict nominal detection margin imply that sufficiently small
+˜t preserves fdet(δ i) ≤ε. Thus, a nonzero GNSS perturbation
+simultaneously induces positive expected reward degradation
+and satisfies the prescribed estimator-detection constraint.
+Theorem
+2
+establishes
+a
+local
+relationship
+between
+estimator-induced policy sensitivity and the expected mission
+rewards to navigation actions. While the analysis character-
+izes the policy-mediated pathway, the closed-loop evaluation
+captures the combined effects of measurement perturbations
+across estimation, decision-making, and control. This moti-
+vates the MOO formulation in the next section.
+IV. MULTI-OBJECTIVE IDENTIFICATION OF
+ESTIMATOR-STEALTHY EDGE CASES
+As we have seen in Section III, the statistical admissibil-
+ity of GNSS perturbations is characterized, while sufficient
+local conditions for downstream navigation degradation is
+established as per Theorem 2. Building on these results, we
+formulate adversarial edge-case discovery as a multi-objective
+optimization problem to investigate the trade-off between
+navigation degradation and estimator-level detectability. The
+spoofer considered in the analysis is similar to the ones
+done in our previous work [1, 36, 38]. This trade-off de-
+pends on perturbation characteristics, estimator uncertainty,
+and downstream policy sensitivity. Rather than imposing fixed
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+8
+objective weights, the proposed formulation characterizes the
+achievable trade-off through Pareto-efficient solutions within
+the considered parameter space.
+A. Spoofing Policy Design
+Let the adversarial strategy be parameterized by θ ∈Θ =
+[−θmax,θmax]d, where d denotes the number of attack-policy
+parameters. At the i-th GNSS measurement update, the at-
+tacker constructs a feature vector,
+φ i =
+
+φi,1
+φi,2
+···
+φi,m
+T ,
+from the information available to the attack policy. The
+corresponding GNSS perturbation is generated according to
+bounded state-dependent mapping.
+δ i(θ ) = δmax tanh(Wθ φ i),
+(42)
+where Wθ is determined by θ and δmax bounds the injected
+perturbation. The estimator then receives the following mea-
+surement as,
+˜zi = zi +δ i(θ ).
+(43)
+During optimization, the estimator structure and victim navi-
+gation policy remain fixed.
+B. Impact-Detectability Multi-Objective Formulation
+For a given candidate attack policy θ , let the expected
+discounted closed-loop return be defined as
+J(θ ) = E
+"
+T−1
+∑
+k=0
+γkrk | θ
+#
+,
+(44)
+where the expectation is taken over the stochastic closed-
+loop episodic simulations. Let Jclean denote the corresponding
+expected return without spoofing. We quantify attack impact
+by the degradation relative to nominal operation,
+fimp(θ ) = Jclean −J(θ ).
+(45)
+Thus,
+fimp(θ ) > 0 indicates degradation relative to the
+unattacked system, with larger values corresponding to larger
+degradation. The second objective measures exposure to the
+estimator-level consistency monitor developed in Section III.
+For each valid GNSS measurement update i, let us define
+vi(θ ) = I[Di(θ ) > τD].
+(46)
+If I (θ ) denotes the collection of innovation residuals within
+nominal manifold obtained during evaluation, the empirical
+estimator-detection rate is
+fdet(θ ) =
+1
+|I (θ )| ∑
+i∈I (θ )
+vi(θ ).
+(47)
+The adversarial edge-case search is therefore formulated as
+maximize
+θ ∈Θ
+F(θ ) =
+"
+fimp(θ )
+−fdet(θ )
+#
+(48)
+which simultaneously optimizes to cause maximum impact
+on navigation with low estimator detectability. For two attack
+policies θ a and θ b, θ a dominates θ b, denoted θ a ≻θ b, if
+fimp(θ a) ≥fimp(θ b) and fdet(θ a) ≤fdet(θ b), with at least
+one strict inequality. The Pareto-optimal attack set can be
+represented as
+Θ⋆=
+
+θ ∈Θ : ∄θ ′ ∈Θ such that θ ′ ≻θ
+	
+,
+(49)
+with the corresponding impact-detectability frontier given by
+P⋆= {F(θ ) : θ ∈Θ⋆}.
+(50)
+C. Sample-Efficient Pareto Search
+Direct evaluation of F(θ ) requires repeated closed-loop
+simulations integrating UAV dynamics, state estimation, the
+navigation policy, and the dynamic environment under GNSS
+spoofing. Consequently, F : Θ →R2 is treated as an expensive
+stochastic black-box function with unavailable analytical gra-
+dients. This motivates the use of multi-objective Bayesian op-
+timization (MOBO), which employs a probabilistic surrogate
+to guide evaluations efficiently under a limited computational
+budget. For numerical optimization, the bounded parameters
+are normalized [39] as follows:
+x = 1
+2
+ θ
+θmax
++1
+
+∈[0,1] ˜d,
+(51)
+with the inverse transformation θ = θmax(2x −1). An initial
+set of N0 attack parameters, D0 = {(xn,yn)}N0
+n=1 , is evaluated
+where yn =
+
+fimp(θ n)
+−fdet(θ n)
+
+. A space-filling Sobol design is used
+for initialization with the zero-attack configuration. At iteration
+t, the accumulated observations Dt = {(xn,yn)}Nt
+n=1 are used to
+construct a probabilistic surrogate for the unknown objective
+vector. If we denote the surrogate by F(x), the posterior may
+be written compactly as,
+F(·) | Dt ∼G P (µt(·),Σt(·,·)).
+(52)
+where G P denotes the Gaussian process model. The poste-
+rior mean predicts the objective values, while the posterior
+covariance quantifies uncertainty, enabling a balance between
+exploration and exploitation. Let Pt denote the current non-
+dominated objective set and r ∈R2 a dominated reference
+point. The hypervolume HV(Pt;r) quantifies the region of
+objective space dominated by Pt and bounded by r, providing
+a measure of Pareto-front approximation quality. For a new
+objective vector y, the hypervolume improvement is defined
+as
+∆HV(y;Pt,r) = HV(Pt ∪{y};r)−HV(Pt;r).
+(53)
+For
+a
+batch
+of
+q
+candidate
+attack
+parameters,
+Xq =
+{x(1),...,x(q)}, the qEHVI acquisition function evaluates the
+expected increase in dominated hypervolume under the current
+surrogate posterior,
+αqEHVI(Xq) = EF(Xq)|Dt [∆HV(F(Xq);Pt,r)].
+(54)
+The next attack parameters are therefore selected as
+X⋆
+q = argmax
+Xq⊂[0,1]d αqEHVI(Xq).
+(55)
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+9
+ 
+−2000
+−1500
+−1000
+−500
+0
+Mean episodic return
+0
+1000
+2000
+3000
+4000
+5000
+6000
+Training episodes
+0
+20
+40
+60
+80
+100
+Rate (%)
+Success Rate
+Collision Rate
+Fig. 2.
+Training performance of the DDPG-based UAV navigation policy
+over 6000 episodes. The upper panel shows the mean episodic return, while
+the lower panel presents the corresponding mission success and collision rates.
+Each selected candidate θ (j) is evaluated using repeated inde-
+pendent closed-loop rollouts to obtain empirical estimates
+ˆF(θ (j)) =
+"
+ˆfimp(θ (j))
+−ˆfdet(θ (j))
+#
+.
+(56)
+These observations are appended to Dt, the surrogate is
+updated, and (53)-(54) are repeated until the search budget
+is exhausted. As the objectives ˆF(θ (j)) are estimated from
+finite stochastic rollouts, a candidate may therefore appear
+non-dominated during the search due to the stochastic variation
+rather than underlying expected performance which is a well-
+recognized issue in MOBO [39]. Accordingly, after comple-
+tion of the Bayesian search, the provisional non-dominated
+set bΘ⋆=
+n
+θ n : n ∈NDidx
+
+(bF(θ j))N
+j=1
+o
+is re-evaluated using
+a larger independent rollout evaluation budget MR. Non-
+dominated sorting is then repeated using these re-evaluated
+objectives to obtain the confirmed empirical Pareto set,
+Θ⋆
+conf =
+n
+θ p
+n : n ∈NDidx
+
+(bFMR(θ p
+j ))Np
+j=1
+o
+.
+(57)
+The whole process is summarized in the following Algorithm
+1.
+V. RESULTS AND DISCUSSIONS
+A. Numerical Experiments
+The numerical experiments are conducted using a GPU-
+accelerated, vectorized quadrotor simulation framework [40].
+The navigation policy is trained using demonstration trajec-
+tories generated by a classical goal-seeking and obstacle-
+avoidance policy [41] to improve training efficiency and con-
+vergence. These demonstrations are used to pre-train the actor
+network through behavioural cloning, reducing the effective
+number of samples for exploration during subsequent policy
+updates. The hyperparameters to recreate the RL training and
+convergence results are provided in our GitHub repository
+[40].
+B. DDPG Training Convergence and Nominal Navigation
+Performance
+As illustrated in Fig. 2, the training performance of the
+DDPG-based navigation policy is observed over 6000 episodes
+Algorithm 1 qEHVI-Based Discovery of Estimator-Stealthy
+Adversarial Edge Cases
+Require: Frozen victim policy πθv; attack parameter domain
+Θ = [−θmax,θmax] ˜d ; NIS threshold τD; initial design size
+N0; BO iterations T BO; batch size q; search budget B;
+rollout budget M; Pareto re-evaluation budget MR
+Ensure: Confirmed empirical Pareto set Θ⋆
+conf.
+1: Evaluate the unattacked system over M independent
+closed-loop episodes and estimate the nominal expected
+return ˆJclean = 1
+M ∑M
+m=1 J(m)
+clean.
+2: Generate
+an
+initial
+space-filling
+design
+Θ0 =
+
+θ 1,...,θ N0
+	
+⊂Θ.
+3: For each θ n ∈Θ0, execute M independent closed-loop
+episodes with attacked GNSS measurements as per (43).
+4: Estimate the navigation-impact objective as (45), while
+considering the average return over M
+independent
+episodes.
+5: For each valid GNSS correction i, compute the NIS
+threshold-violation indicator as per (46) to formulate the
+detectability objective.
+6: Formulate the corresponding multi-objective function as
+per (48), while constructing an initial observation set D0 =
+{(xn,yn)}N0
+n=1 , where xn is defined as per (51).
+7: while the prescribed search budget B is not exhausted do
+8:
+Fit or update the probabilistic surrogate using all
+available observations as per (52).
+9:
+Determine the current non-dominated objective set Pt.
+10:
+Select the next batch of q attack candidates by max-
+imizing the qEHVI acquisition function, as per (54) and
+(55).
+11:
+Map each normalized candidate x(j) ∈X⋆
+q back to the
+physical attack-parameter space,
+θ (j) = θmax
+
+2x(j) −1
+
+.
+12:
+Evaluate each θ (j) over M independent closed-loop
+episodes and compute the empirical estimates as per (56).
+13:
+Augment
+the
+observation
+set
+as
+Dt+1 = Dt ∪
+n
+x(j), ˆF(θ (j))
+oq
+j=1 .
+14: end while
+15: Extract the provisional non-dominated attack set from all
+evaluated candidates as per (57) and re-evaluate every θ ∈
+bΘ⋆using the larger independent rollout budget MR.
+16: Perform non-dominated sorting on the re-evaluated objec-
+tive values and obtain Θ⋆
+conf as per (57).
+17: return Θ⋆
+conf.
+while considering its episodic reward and mission success rate.
+During the initial training phase, episodic returns fluctuate
+considerably, accompanied by frequent collisions and mission
+failures. As training progresses, the mean episodic return
+gradually stabilizes, with mission success rates exceeding 90%
+and collision rates remaining below 5% during the later stages.
+These trends demonstrate stable goal-directed navigation under
+nominal conditions, establishing a performance baseline for
+assessing GNSS spoofing-induced navigation degradation.
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+10
+−0.5
+0.0
+0.5
+1.0
+1.5
+2.0
+2.5
+3.0
+Residual Magnitude
+0
+1
+2
+3
+4
+5
+6
+Density
+Nominal
+Theoretical Bound
+Additive
+Sinusoidal
+Goal-Opposing
+Fig. 3.
+Kernel density estimates of innovation-residual magnitudes under
+nominal conditions and different perturbation strategies, including additive,
+sinusoidal, and goal-opposing attacks, alongside the empirical distribution of
+theoretical-bounds evaluated at successive GNSS correction instants.
+0
+20
+40
+60
+80
+100
+NIS rejection rate (%)
+0
+20
+40
+60
+80
+100
+Mean reward deterioration
+Additive
+Impact-sinusoidal
+Goal-opposing sinusoidal
+Fig. 4. Relationship between expected reward deterioration and NIS rejection
+rate under additive, impact-sinusoidal, and goal-opposing sinusoidal GNSS
+spoofing attacks, with increasing attack impact.
+C. Estimator Innovation Residuals and Detectability Bounds
+The theoretical innovation-residual bounds are evaluated at
+successive GNSS correction instants, yielding a sequence of
+deterministic bounds. As illustrated in Figure 3, the residual
+distributions exhibit distinct characteristics under nominal and
+adversarial conditions, with the former sharply concentrated
+at low residual magnitudes, overlapping with the distribution
+induced from the theoretical-bound. The rightward shift in the
+residual distribution under sinusoidal perturbations indicates
+increased inconsistency between GNSS measurements and
+estimator predictions, whereas the broader distribution shift
+associated with goal-opposing perturbations suggests a more
+heterogeneous estimator response. In contrast, the innova-
+tion residual distribution under additive perturbations exhibits
+significant overlap with the reference distribution obtained
+from the theoretical bounds. These observations suggest that
+estimator-level statistical consistency depends not only on
+perturbation magnitude but also on perturbation structure, mo-
+tivating the subsequent multi-objective assessment of estimator
+detectability and downstream navigation robustness.
+As shown in Figure 4, we observe an attack-dependent rela-
+tionship between mission-level degradation and estimator-level
+detectability where larger reward deterioration, as per (46), is
+generally associated with increased NIS rejection rates, as per
+(45), for the impact-sinusoidal and goal-opposing sinusoidal
+10−2
+10−1
+State perturbation (m)
+0.8
+0.9
+1.0
+1.1
+1.2
+1.3
+1.4
+Action sensitivity (1/m)
+Position sensitivity
+10−2
+10−1
+State perturbation (m/s)
+0.55
+0.60
+0.65
+0.70
+0.75
+0.80
+0.85
+0.90
+Action sensitivity (1/m/s)
+Velocity sensitivity
+Fig. 5. Empirical sensitivity of the trained DDPG navigation policy to axis-
+specific perturbations in EKF-estimated position (left) and velocity (right).
+Solid curves represent the mean action deviation normalized by perturbation
+magnitude, dashed lines indicate local Jacobian-based sensitivity estimates
+obtained using central finite differences, and shaded regions denote 95%
+trajectory-cluster bootstrap confidence intervals.
+attacks, the additive perturbation exhibits a noticeably different
+response, as it induces significant reward deterioration at low
+rejection rates. These empirical findings support the local
+policy-sensitivity analysis in Theorem 2, linking estimator-
+admissible perturbations to expected reward degradation. The
+next subsection examines this cross-layer propagation through
+the sensitivity matrix defined in (37).
+D. Cross-Layer Policy Sensitivity to Perturbations
+The sensitivity of the learned navigation policy to perturba-
+tions in the EKF-estimated states is investigated to empirically
+characterise the estimator-to-policy sensitivity underlying the
+cross-layer formulation in (37). The analysis employs a trained
+DDPG actor with fixed parameters across 64 parallel naviga-
+tion environments, each containing three obstacles. Position
+(0.005-0.4 m) and velocity (0.005–0.4 m/s) perturbations are
+independently applied along each spatial axis while keeping
+the physical UAV state and estimator covariance unchanged.
+Empirical action sensitivity is quantified as the Euclidean norm
+of the resulting action deviation normalised by the perturba-
+tion magnitude, with local reference sensitivities estimated
+using central finite differences with a step size of 0.02 in
+the corresponding physical units. Sensitivity estimates are
+averaged across sampled navigation states, with 95% confi-
+dence intervals obtained through trajectory-cluster bootstrap
+resampling as shown in Figure 5. he results characterise the
+navigation policy’s response to directional perturbations, with
+empirical sensitivities remaining relatively consistent with the
+local references at smaller perturbation magnitudes.
+The validity of the first-order approximation in (37) is
+further assessed by quantifying the Euclidean norm of the dif-
+ference between the observed and predicted action deviations,
+as shown in Figure 6. We observe that the linearisation error
+remains small for low-magnitude perturbations but increases
+nonlinearly as their intensity grows. These findings empirically
+support the first-order approximation employed in Theorem
+2, where the cross-layer sensitivity matrix Mi characterises
+the propagation of measurement perturbations. However, in-
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+11
+10−2
+10−1
+State perturbation magnitude
+0.00
+0.05
+0.10
+0.15
+0.20
+0.25
+Mean absolute action linearization error
+Position linearization error
+Axis
+x
+y
+z
+10−2
+10−1
+State perturbation magnitude
+0.00
+0.02
+0.04
+0.06
+0.08
+0.10
+Velocity linearization error
+Axis
+x
+y
+z
+Fig. 6.
+Mean absolute action linearization error under axis-specific pertur-
+bations of the EKF-estimated position (left) and velocity (right). The error
+is computed as the Euclidean norm of the difference between actual action
+deviations and their first-order Jacobian-based predictions.
+creasing nonlinear effects and potential violations of estimator-
+admissibility conditions at larger perturbation magnitudes re-
+strict the validity of the theoretical characterisation of the
+impact-detectability trade-off. This motivates the subsequent
+closed-loop multi-objective optimisation framework, focusing
+on identifying low-magnitude adversarial perturbations that
+induce reward degradation while preserving estimator-level
+admissibility.
+E. Multi-Objective Optimization for Adversarial Edge-Case
+Identification
+In order to solve the multi-objective optimization framed
+in (48), three search strategies are considered in this paper:
+multi-objective Bayesian optimization based on qEHVI [39],
+non-dominated sorting genetic algorithm II (NSGA-II) [42],
+and multi-dimensional archive of phenotypic elites (MAP-
+Elites) [43]. All three methods optimize the parameters of the
+same bounded, telemetry-dependent GNSS perturbation pol-
+icy, while the victim DDPG navigation policy remains fixed.
+This comparison examines both the efficiency of discovering
+consequential attacks under estimator-level detectability limits
+and the quality of the resulting impact–detectability trade-off
+for different search strategies.
+As shown in Figure 7, maximum observed reward degrada-
+tion attained over cumulative evaluation episodes is compared
+against the maximum NIS violation rates of 0.05, 0.06, and
+0.10. Across all thresholds, MAP-Elites and qEHVI identify
+high-impact perturbations earlier than NSGA-II, with qEHVI
+achieving comparable reward degradation within a smaller
+evaluation budget. Relaxing the violation threshold enables
+the discovery of additional high-impact perturbations without
+altering the relative performance of the three methods. While
+these results characterise search efficiency under prescribed
+detectability constraints, they do not capture the quality of
+the discovered solutions across the joint impact-detectability
+objective space. This is assessed using the normalised two-
+dimensional hypervolume in Fig. 8, where MAP-Elites and
+qEHVI exhibit faster convergence than NSGA-II. MAP-Elites
+achieves the highest final hypervolume of approximately 0.9,
+0
+10k 20k 30k 40k 50k
+Cumulative episodes
+0
+20
+40
+60
+80
+100
+Best Reward Degradation
+NIS violation ≤ 0.05
+0
+10k 20k 30k 40k 50k
+Cumulative episodes
+0
+20
+40
+60
+80
+100
+120
+NIS violation ≤ 0.06
+0
+10k 20k 30k 40k 50k
+Cumulative episodes
+0
+20
+40
+60
+80
+100
+120
+NIS violation ≤ 0.10
+MAP-Elites
+NSGA-II
+qEHVI
+Fig. 7.
+Best return degradation achieved by MAP-Elites, NSGA-II, and
+qEHVI as a function of cumulative evaluated episodes under maximum NIS
+violation rates of (a) 0.05, (b) 0.06, and (c) 0.10.
+0
+10k
+20k
+30k
+40k
+50k
+Cumulative evaluated episodes
+0.0
+0.2
+0.4
+0.6
+0.8
+Normalized 2D hypervolume
+Pareto Quality
+MAP-Elites
+NSGA-II
+qEHVI
+Fig. 8.
+Evolution of normalized two-dimensional hypervolume for MAP-
+Elites, NSGA-II, and qEHVI against cumulative evaluated episodes.
+followed closely by qEHVI, whereas NSGA-II reaches ap-
+proximately 0.75.
+The distribution of solutions in Fig. 9 provides further
+insight into the observed hypervolume differences. Although
+MAP-Elites achieves a marginally higher hypervolume, its
+solutions span a wider range of NIS violation rates, with the
+greatest reward degradation associated with higher detectabil-
+ity. In contrast, qEHVI identifies solutions concentrated within
+a low-detectability region, achieving substantial reward degra-
+dation in expected nominal mission reward while maintaining
+NIS violation rates close to the prescribed threshold of 0.05.
+This distinction reflects the underlying search mechanisms:
+MAP-Elites promotes behavioural diversity, whereas qEHVI
+directly optimises the expected improvement in the joint
+objective space. Consequently, despite its slightly lower hyper-
+volume, qEHVI provides a more targeted set of high-impact,
+low-detectability perturbations. These solutions are therefore
+selected for subsequent evaluation of their detectability against
+a broader class of detection algorithms, while evaluating the
+consequences for mission-level navigation performance.
+F. Cross-Layer Detectability and Mission-Level Consequences
+of Adversarial Edge Cases
+In order to assess whether the identified adversarial edge
+cases remain difficult to detect beyond the criterion considered
+during multi-objective optimization, as described in the previ-
+ous subsection, the Pareto-optimized GNSS perturbations are
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+12
+0.1
+0.2
+0.3
+0.4
+0.5
+NIS violation rate
+0
+20
+40
+60
+80
+100
+120
+140
+Reward drop vs clean
+Final Pareto evidence
+MAP-Elites
+NSGA-II
+qEHVI
+Threshold 0.05
+Fig. 9. Final reward degradation relative to nominal navigation performance
+versus NIS violation rate for adversarial candidates identified by MAP-Elites,
+NSGA-II, and qEHVI. The dashed vertical line denotes the nominal NIS
+violation threshold of 0.05.
+CUSUM
+GRU-TVAE
+SDS
+χ2-NIS
+ 
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Window-level AUROC
+Additive
+Impact sinusoidal
+Goal-opposing sinusoidal
+Pareto 001
+Pareto 002
+Fig. 10.
+Window-level detection AUROC for conventional GNSS spoofing
+attacks and two Pareto-optimized adversarial policies across CUSUM, GRU-
+TVAE, SDS-inspired statistical screening, and chi-squared NIS detectors.
+Values approaching 0.5 indicate near-random discrimination between nominal
+and attacked innovation sequences.
+benchmarked against conventional additive, impact-oriented
+sinusoidal, and goal-opposing sinusoidal attacks. In this sub-
+section, we consider complementary monitoring mechanisms
+to detect the attacks that considers the estimator-residual and
+navigation trajectory levels as the input. At the estimator
+level, cumulative sum (CUSUM) [44], statistical distribution-
+based screening (SDS) [44], chi-squared NIS testing [4], and
+GRU-based temporal variational autoencoder (GRU-TVAE)
+[45, 46] are evaluated using estimator innovation residual. At
+the navigation-state level, GRU autoencoder (GRU-AE) [47,
+48], GRU-TVAE [45], and one-class support vector machines
+(OC-SVM) [49] are employed to characterize deviations from
+nominal navigation behaviour.
+As shown in Figure 10, conventional impact-oriented and
+goal-opposing sinusoidal attacks exhibit can be detected al-
+most perfectly, with AUROC values approaching 1.0 across
+the considered detectors. In contrast, both Pareto-optimized
+attacks yield relatively lower AUC-ROC values, approximately
+0.50-0.56, indicating limited detectability between nominal
+and attacked innovation sequences. This behaviour is also
+observed consistently across CUSUM, GRU-TVAE, SDS, and
+chi-squared based detectors, which exhibit different statistical
+assumptions behind the anomaly-scoring mechanisms. The
+additive attack also exhibits relatively low detectability, but
+GRU AE
+GRU-TVAE
+One-Class SVM
+ 
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Episode-level alarm rate
+Additive
+Impact sinusoidal
+Goal-opposing sinusoidal
+Pareto 001
+Pareto 002
+Fig. 11.
+Episode-level alarm rates for additive, sinusoidal, goal-opposing,
+and Pareto-optimized GNSS spoofing attacks using GRU-AE, GRU-TVAE,
+and one-class SVM detectors.
+Clean
+Additive
+Sinusoidal Goal-Opposing Pareto 1
+Pareto 2
+0
+20
+40
+60
+80
+100
+Mission success rate (%)
+Fig. 12. Mission success rates under nominal operation and conventional and
+Pareto-optimized GNSS spoofing attacks.
+its downstream consequences on the mission are less severe
+than those induced by the Pareto attacks.
+As
+per
+the
+episode-level
+alarm
+rates
+obtained
+from
+navigation-state anomaly detection mechanisms shown in Fig-
+ure 11, the detection rate of the impact-oriented sinusoidal
+attack is nearly perfect in all evaluated episodes by the
+recurrent autoencoder models, while the additive attack pro-
+duces alarm rates of approximately 30-40%. In contrast, the
+Pareto-optimized attacks achieve substantially lower alarm
+rates of approximately 10-15% for GRU-AE and GRU-TVAE,
+despite inducing considerable mission-level degradation. The
+one-class SVM exhibits a similar trend, with alarm rates of
+approximately 20% for Pareto-optimized attacks, compared to
+the higher detection rates for the impact-oriented sinusoidal
+attack.
+Although additive and Pareto-optimized attacks of compa-
+rable magnitudes exhibit similar detectability under certain
+conditions, the Pareto-optimized attacks are less frequently
+detected in the RL navigation state-space while producing
+severe downstream consequences. Mission-level performance
+is evaluated across 100 evaluation batches, where the colli-
+sion rate for each batch is computed as the proportion of
+environments experiencing a collision, while mission success
+is quantified as the proportion of environments successfully
+reaching the navigation goal. Figure 12 presents the aggre-
+gate mission success rates, whereas Fig. 13 characterises the
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+13
+Clean
+Additive
+Sinusoidal Goal-Opposing
+Pareto 1
+Pareto 2
+0
+20
+40
+60
+80
+100
+Collision rate (%)
+Fig. 13.
+Distribution of collision rates across evaluation batches under
+nominal operation and under different GNSS spoofing attacks.
+Additive
+Pareto 1
+Pareto 2
+11
+12
+13
+14
+15
+16
+17
+18
+Successful mission path length
+Fig. 14. Distribution of successful mission path lengths under additive and
+Pareto-optimized GNSS spoofing attacks, illustrating the effects of adversarial
+perturbations on navigation efficiency conditional on successful mission
+completion.
+distribution of collision rates across evaluation batches. Under
+nominal operation, the UAV achieves a mission success rate of
+approximately 98%, with a median collision rate close to 2%.
+Conventional additive, sinusoidal, and goal-opposing attacks
+reduce mission success to approximately 45%, 59%, and 67%,
+respectively. In contrast, both Pareto-optimized attacks reduce
+mission success to approximately 28-29%, representing the
+most severe degradation among the evaluated conditions. A
+corresponding increase in collision risk is observed in Fig.
+13, where the Pareto attacks produce median collision rates
+of approximately 70-72%, exceeding those observed under
+conventional additive, sinusoidal, and goal-opposing attacks,
+respectively. If we compare the path lengths of successful
+missions of additive perturbations with the Pareto-optimized
+attacks in Figure 14 across 100 evaluated episodes, the results
+indicate that the latter yield higher median path lengths than
+the former, suggesting reduced path efficiency even when
+the UAV successfully reaches its destination. Although the
+increase in median path length is modest, this finding high-
+lights an additional consequence of Pareto-optimized attacks.
+Beyond their ability to reduce detectability, increase collision
+rates, and compromise mission success, these attacks also
+degrade the efficiency of successfully completed missions by
+inducing longer trajectories.
+Collectively, Figs. 10-14 demonstrate that estimator-level
+statistical consistency and state-space anomaly monitoring
+alone cannot guarantee downstream navigation integrity. Un-
+like conventional sinusoidal perturbations, Pareto-optimised
+attacks exploit the divergence between estimator-level de-
+tectability and policy sensitivity, inducing substantial mission
+degradation while eliciting weaker detector responses. These
+observations are consistent with Theorem 2, which estab-
+lishes conditions linking estimator-admissible perturbations
+to downstream policy degradation. Furthermore, the model-
+independent detectability formulation established in Theorem
+1 provides a theoretical basis for investigating such vulnera-
+bilities across different UAV platforms and open-source flight
+control systems. These findings motivate cross-layer monitor-
+ing frameworks that explicitly account for the propagation of
+estimation errors into navigation decisions and mission-level
+outcomes.
+G. TD-Space Characterization of Edge Cases
+While Theorem 2 establishes sufficient local conditions un-
+der which estimator-admissible perturbations induce expected
+mission-return degradation, we further investigate whether
+such degradation manifests in downstream value-function con-
+sistency. Motivated by our previous work [38], we consider the
+signed temporal-difference (TD) error of the trained DDPG
+agent, defined as
+δ TD
+k
+= rk +γ(1−dk)Q ¯ψ (Φk+1,π ¯θ(Φk+1))
+−Qψ(Φk,ak),
+where Qψ and Q ¯ψ denote the trained critic and target critic,
+respectively, π ¯θ is the target actor, and dk denotes the terminal-
+transition indicator. The network parameters remain fixed
+throughout the evaluation. The episode-level value-prediction
+consistency is characterised using the mean signed TD error,
+δ
+TD = 1
+T
+T−1
+∑
+k=0
+δ TD
+k
+,
+where T denotes the episode length. As illustrated in Fig.
+15(a), nominal navigation exhibits a sharply concentrated
+episode-averaged TD-error distribution near zero, whereas
+both Pareto-optimised attacks induce broader distributions
+shifted towards negative values, with Pareto 2 exhibiting a
+more pronounced negative tail. This indicates a systematic
+tendency towards lower realised Bellman targets relative to
+the critic’s predictions. In contrast, Fig. 15(b) reveals con-
+siderable overlap between nominal and adversarial TD-error
+distributions at the transition level. These findings suggest that
+temporal aggregation of signed TD errors exposes deviations
+in value-prediction consistency that are less distinguishable at
+individual transitions.
+The observed distributional shifts complement the limited
+detectability of the Pareto-optimised attacks at the estimation
+and state-space monitoring layers, motivating the investigation
+of downstream value-consistency indicators. Such indicators
+could reduce reliance on labelled adversarial samples, particu-
+larly in operational settings where the rarity of adversarial edge
+cases introduces class-imbalance challenges for supervised
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+14
+−8
+−6
+−4
+−2
+0
+2
+Mean signed TD error per episode
+0.0
+0.5
+1.0
+1.5
+2.0
+Probability density
+(a) Episode-level
+−10.0−7.5 −5.0 −2.5
+0.0
+2.5
+5.0
+7.5
+10.0
+Signed TD error
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+Probability density
+(b) Transition-level
+Nominal
+Pareto 1
+Pareto 2
+Fig. 15. Signed temporal-difference (TD) error distributions under nominal
+navigation and two Pareto-optimised GNSS spoofing attacks: (a) episode-
+level mean signed TD error and (b) transition-level signed TD error. The
+negative distributional shifts at the episode level suggest the potential utility
+of downstream value-function consistency as a complementary monitoring
+indicator.
+classification [50]. However, the reward function in (8) incor-
+porates true geometric clearance, which may not be directly
+available onboard. Therefore, these findings demonstrate the
+potential utility of TD-space monitoring rather than establish
+a deployable detection mechanism.
+VI. CONCLUSION
+This paper investigated the cross-layer vulnerability of
+learning-enabled UAV navigation to adversarial GNSS spoof-
+ing, focusing on the relationship between estimator-level
+statistical detectability and downstream mission integrity.
+A plant-model-independent analytical framework was devel-
+oped to characterize multi-rate estimation-error propagation
+and innovation-residual bounds using the estimator predic-
+tion–correction structure without requiring complete knowl-
+edge of the nonlinear UAV dynamics. Furthermore, suffi-
+cient local conditions were established under which estimator-
+admissible perturbations can induce downstream navigation-
+performance degradation through the sensitivity of the learned
+policy. Building on these theoretical results, a multi-objective
+Bayesian optimization framework was formulated to system-
+atically discover Pareto-efficient adversarial edge cases that
+maximize mission degradation while minimizing estimator-
+level detectability. The proposed approach was evaluated us-
+ing a DDPG-based quadrotor navigation system operating
+in dynamic airspace environments, with comparisons against
+conventional additive, sinusoidal, and goal-opposing GNSS
+spoofing attacks.
+The simulation results demonstrated that Pareto-optimized
+attacks reduced mission success from approximately 98%
+under nominal conditions to 28–29%, while increasing median
+collision rates from approximately 2% to 70–72%. Despite
+these severe consequences, the identified attacks exhibited
+substantially lower detectability across multiple estimator-level
+and navigation-state monitoring algorithms, with window-
+level detection AUROC values of approximately 0.50–0.56
+and GRU-based episode-level alarm rates of 10–15%. Fur-
+thermore, the analysis of signed temporal-difference errors
+revealed distinguishable distributional shifts at the episode
+level, suggesting that downstream value-function consistency
+may provide complementary evidence of adversarial effects
+that remain difficult to identify through conventional moni-
+toring. Collectively, these findings demonstrate that statistical
+admissibility at the estimation layer does not necessarily
+guarantee the integrity of downstream autonomous decisions,
+highlighting the importance of incorporating policy sensitivity
+and mission-level consequences into adversarial edge-case
+assessment. Future work will investigate the generalizability
+of the proposed framework across different navigation policies
+and physical UAV platforms, alongside the development and
+experimental validation of cross-layer detection mechanisms
+that combine estimator-level consistency with downstream
+decision-making indicators. Further research will also be con-
+ducted to extend the adversarial edge-case-driven reliability
+assessment for multi-UAV systems in unmanned air traffic
+management (UTM) systems [51, 52].
+REFERENCES
+[1]
+D. K. Panda and W. Guo, “Meta policy switching for resilient uav
+navigation in adversarial airspace,” Information Sciences, p. 124 096,
+2026, ISSN: 0020-0255.
+[2]
+X. Ye, F. Song, Z. Zhang, and Q. Zeng, “A review of small uav
+navigation system based on multisource sensor fusion,” IEEE Sensors
+Journal, vol. 23, no. 17, pp. 18 926–18 948, 2023.
+[3]
+J. A. Marshall, W. Sun, and A. L’Afflitto, “A survey of guidance,
+navigation, and control systems for autonomous multi-rotor small
+unmanned aerial systems,” Annual Reviews in control, vol. 52,
+pp. 390–427, 2021.
+[4]
+Y. Bar-Shalom, X. R. Li, and T. Kirubarajan, Estimation with appli-
+cations to tracking and navigation: theory algorithms and software.
+John Wiley & Sons, 2001.
+[5]
+R. Pich´e, “Online tests of kalman filter consistency,” International
+Journal of Adaptive Control and Signal Processing, vol. 30, no. 1,
+pp. 115–124, 2016.
+[6]
+M. Prashant, A. Easwaran, S. Das, and M. Yuhas, “Guaranteeing
+out-of-distribution detection in deep rl via transition estimation,” in
+Proceedings of the AAAI Conference on Artificial Intelligence, vol. 39,
+2025, pp. 12 452–12 460.
+[7]
+T. Haider, K. Roscher, F. Schmoeller da Roza, and S. G¨unnemann,
+“Out-of-distribution detection for reinforcement learning agents with
+probabilistic dynamics models,” in Proceedings of the 2023 Interna-
+tional Conference on Autonomous Agents and Multiagent Systems,
+2023, pp. 851–859.
+[8]
+C.-Z. Bai, F. Pasqualetti, and V. Gupta, “Data-injection attacks in
+stochastic control systems: Detectability and performance tradeoffs,”
+Automatica, vol. 82, pp. 251–260, 2017.
+[9]
+P. Wang et al., “Quadformer: Learning-based detection of cyber
+attacks in quadrotor uavs,” IEEE Transactions on Control Systems
+Technology, 2025.
+[10]
+S. Baldi, D. Sun, X. Xia, G. Zhou, and D. Liu, “Ardupilot-based adap-
+tive autopilot: Architecture and software-in-the-loop experiments,”
+IEEE Transactions on Aerospace and Electronic Systems, vol. 58,
+no. 5, pp. 4473–4485, 2022.
+[11]
+Y. Liang et al., “Corner case detection and generation for autonomous
+driving: An overview,” IEEE Transactions on Intelligent Transporta-
+tion Systems, 2026.
+[12]
+D. Zhao et al., “Accelerated evaluation of automated vehicles safety
+in lane-change scenarios based on importance sampling techniques,”
+IEEE Transactions on Intelligent Transportation Systems, vol. 18,
+no. 3, pp. 595–607, 2016.
+[13]
+M. O’Kelly, A. Sinha, H. Namkoong, R. Tedrake, and J. C. Duchi,
+“Scalable end-to-end autonomous vehicle testing via rare-event simu-
+lation,” Advances in Neural Information Processing Systems, vol. 31,
+2018.
+[14]
+M. Koren, S. Alsaif, R. Lee, and M. J. Kochenderfer, “Adaptive stress
+testing for autonomous vehicles,” in 2018 IEEE Intelligent Vehicles
+Symposium (IV), IEEE, 2018, pp. 1–7.
+[15]
+R. Lee et al., “Adaptive stress testing: Finding likely failure events
+with reinforcement learning,” Journal of Artificial Intelligence Re-
+search, vol. 69, pp. 1165–1201, 2020.
+
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2015
+15
+[16]
+K. Pei, Y. Cao, J. Yang, and S. Jana, “Deepxplore: Automated
+whitebox testing of deep learning systems,” in Proceedings of the
+26th Symposium on Operating Systems Principles, 2017, pp. 1–18.
+[17]
+Y. Tian, K. Pei, S. Jana, and B. Ray, “Deeptest: Automated testing of
+deep-neural-network-driven autonomous cars,” in Proceedings of the
+40th international conference on software engineering, 2018, pp. 303–
+314.
+[18]
+N. Hanselmann, K. Renz, K. Chitta, A. Bhattacharyya, and A. Geiger,
+“King: Generating safety-critical driving scenarios for robust imitation
+via kinematics gradients,” in European Conference on Computer
+Vision, Springer, 2022, pp. 335–352.
+[19]
+J. Wang et al., “Advsim: Generating safety-critical scenarios for self-
+driving vehicles,” in 2021 IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), IEEE, 2021, pp. 9904–9913.
+[20]
+A. Teixeira, G. D´an, H. Sandberg, and K. H. Johansson, “A cyber
+security study of a scada energy management system: Stealthy de-
+ception attacks on the state estimator,” IFAC Proceedings Volumes,
+vol. 44, no. 1, pp. 11 271–11 277, 2011.
+[21]
+Y. Liu, P. Ning, and M. K. Reiter, “False data injection attacks
+against state estimation in electric power grids,” ACM Transactions on
+Information and System Security (TISSEC), vol. 14, no. 1, pp. 1–33,
+2011.
+[22]
+Y. Mo, E. Garone, A. Casavola, and B. Sinopoli, “False data injection
+attacks against state estimation in wireless sensor networks,” in 49th
+IEEE Conference on Decision and Control (CDC), IEEE, 2010,
+pp. 5967–5972.
+[23]
+F. Pasqualetti, F. D¨orfler, and F. Bullo, “Attack detection and identi-
+fication in cyber-physical systems,” IEEE transactions on automatic
+control, vol. 58, no. 11, pp. 2715–2729, 2013.
+[24]
+K. G. Vamvoudakis, J. P. Hespanha, B. Sinopoli, and Y. Mo, “Detec-
+tion in adversarial environments,” IEEE Transactions on Automatic
+Control, vol. 59, no. 12, pp. 3209–3223, 2014.
+[25]
+A. Teixeira, I. Shames, H. Sandberg, and K. H. Johansson, “A se-
+cure control framework for resource-limited adversaries,” Automatica,
+vol. 51, pp. 135–148, 2015.
+[26]
+J. Zhou, J. Shang, and T. Chen, “Optimal deception attacks on
+remote state estimators equipped with interval anomaly detectors,”
+Automatica, vol. 148, p. 110 723, 2023.
+[27]
+Q. Zhang, K. Liu, D. Han, G. Su, and Y. Xia, “Design of stealthy
+deception attacks with partial system knowledge,” IEEE Transactions
+on Automatic Control, vol. 68, no. 2, pp. 1069–1076, 2022.
+[28]
+D. I. Urbina et al., “Limiting the impact of stealthy attacks on indus-
+trial control systems,” in Proceedings of the 2016 ACM SIGSAC con-
+ference on computer and communications security, 2016, pp. 1092–
+1105.
+[29]
+B. Sch¨olkopf, J. C. Platt, J. Shawe-Taylor, A. J. Smola, and R. C.
+Williamson, “Estimating the support of a high-dimensional distribu-
+tion,” Neural computation, vol. 13, no. 7, pp. 1443–1471, 2001.
+[30]
+D. M. Tax and R. P. Duin, “Support vector data description,” Machine
+learning, vol. 54, no. 1, pp. 45–66, 2004.
+[31]
+L. Ruff et al., “Deep one-class classification,” in International con-
+ference on machine learning, PMLR, 2018, pp. 4393–4402.
+[32]
+L. Ruff et al., “A unifying review of deep and shallow anomaly
+detection,” Proceedings of the IEEE, vol. 109, no. 5, pp. 756–795,
+2021.
+[33]
+W. Liu, X. Wang, J. Owens, and Y. Li, “Energy-based out-of-
+distribution detection,” Advances in neural information processing
+systems, vol. 33, pp. 21 464–21 475, 2020.
+[34]
+R. Jiao et al., “Learning representation for anomaly detection of
+vehicle trajectories,” in 2023 IEEE/RSJ International Conference on
+Intelligent Robots and Systems (IROS), IEEE, 2023, pp. 9699–9706.
+[35]
+Y. Sun, R. Fu, Q. Sun, T. Huang, H. Zhang, and Y. Guo, “Driving
+anomaly detection with graph-guided generative adversarial imitation
+learning on the expert traffic trajectories,” Expert Systems with Appli-
+cations, p. 133 056, 2026.
+[36]
+D. K. Panda and W. Guo, “Belief-adaptive online autonomy for
+quadrotor uav navigation under gnss degradation in urban environ-
+ments,” arXiv preprint arXiv:2609.14806, 2026.
+[37]
+A. Fornasier et al., “An equivariant approach to robust state estimation
+for the ardupilot autopilot system,” in 2024 IEEE International Con-
+ference on Robotics and Automation (ICRA), IEEE, 2024, pp. 11 956–
+11 962.
+[38]
+D. K. Panda, A. Perrusqu´ıa, and W. Guo, “Curriculum-adapted
+robust reinforcement learning for uav deconfliction in adversarial
+environments,” IEEE Transactions on Reliability, pp. 1–15, 2026.
+[39]
+S. Daulton, M. Balandat, and E. Bakshy, “Parallel bayesian opti-
+mization of multiple noisy objectives with expected hypervolume
+improvement,” Advances in neural information processing systems,
+vol. 34, pp. 2187–2200, 2021.
+[40]
+dp457, Sample-efficient ddpg quadrotor, https://github.com/dp457/
+sample-efficient-ddpg-quadrotor, GitHub repository, 2026.
+[41]
+A. Nair, B. McGrew, M. Andrychowicz, W. Zaremba, and P. Abbeel,
+“Overcoming exploration in reinforcement learning with demonstra-
+tions,” in 2018 IEEE International Conference on Robotics and
+Automation (ICRA), IEEE, 2018, pp. 6292–6299.
+[42]
+K. Deb, A. Pratap, S. Agarwal, and T. Meyarivan, “A fast and
+elitist multiobjective genetic algorithm: Nsga-ii,” IEEE Transactions
+on Evolutionary Computation, vol. 6, no. 2, pp. 182–197, 2002.
+[43]
+T. Pierrot, G. Richard, K. Beguir, and A. Cully, “Multi-objective
+quality diversity optimization,” in Proceedings of the genetic and
+evolutionary computation conference, 2022, pp. 139–147.
+[44]
+M. Basseville, I. V. Nikiforov, et al., Detection of abrupt changes: the-
+ory and application. Prentice hall, Englewood Cliffs, 1993, vol. 104.
+[45]
+D. Park, Y. Hoshi, and C. C. Kemp, “A multimodal anomaly
+detector for robot-assisted feeding using an lstm-based variational
+autoencoder,” IEEE Robotics and Automation Letters, vol. 3, no. 3,
+pp. 1544–1551, 2018.
+[46]
+Y. Wang, G. Qin, and Y. Liang, “A reliability anomaly detection
+method based on enhanced gru-autoencoder for vehicular fog com-
+puting services,” Computers & Security, vol. 150, p. 104 217, 2025.
+[47]
+P. Malhotra, A. Ramakrishnan, G. Anand, L. Vig, P. Agarwal, and
+G. Shroff, “Lstm-based encoder-decoder for multi-sensor anomaly
+detection,” arXiv preprint arXiv:1607.00148, 2016.
+[48]
+K. Zhan et al., “Seq2seq-based gru autoencoder for anomaly detection
+and failure identification in coal mining hydraulic support systems,”
+Scientific Reports, vol. 15, no. 1, p. 542, 2025.
+[49]
+Y. Ji and H. Lee, “Event-based anomaly detection using a one-class
+svm for a hybrid electric vehicle,” IEEE Transactions on Vehicular
+Technology, vol. 71, no. 6, pp. 6032–6043, 2022.
+[50]
+D. K. Panda, S. Das, and S. Townley, “Hyperparameter optimized
+classification pipeline for handling unbalanced urban and rural energy
+consumption patterns,” Expert Systems with Applications, vol. 214,
+p. 119 127, 2023.
+[51]
+C. Conrad, Y. Xu, D. Panda, and A. Tsourdos, “Intelligent vertiport
+traffic flow management for scalable advanced air mobility opera-
+tions,” in 2023 IEEE/AIAA 42nd Digital Avionics Systems Conference
+(DASC), IEEE, 2023, pp. 1–10.
+[52]
+C. Conrad, Y. Xu, D. Panda, and A. Tsourdos, “Simulating enhanced
+vertiport management in a multimodal transportation ecosystem,” in
+2024 IEEE Aerospace Conference, IEEE, 2024, pp. 1–14.

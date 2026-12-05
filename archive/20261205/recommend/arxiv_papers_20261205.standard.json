@@ -1,0 +1,186 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-05T20:28:33.447070+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 0,
+    "deep_cap": 6,
+    "deep_selected": 0,
+    "quick_candidates": 4,
+    "quick_skim_target": 11,
+    "quick_selected": 4
+  },
+  "deep_dive": [],
+  "quick_skim": [
+    {
+      "id": "2612.00042v1",
+      "source": "arxiv",
+      "title": "Knowing When You Do Not Know: Sequential Map-Anchored Visual Localization for GNSS-Denied UAV Flight",
+      "abstract": "Matching a downward-looking camera against a pre-loaded satellite map is the standard route to absolute position when GNSS is denied. The recent literature optimises this as a single-image retrieval problem, and the common benchmark is close to saturated. A flying aircraft, however, produces a sequence, and in that setting the larger problem is that many frames cannot be matched at all. We fuse cross-view matching with visual odometry in a particle filter and evaluate on ten real UAV survey flights spanning 406-2572 m altitude, 9-103 km per flight and acquisition dates from 2016 to 2023. On the seven flights whose imagery is usable against the basemap the system holds a median error of 8.4-24.8 m with at least 99.7% of frames localised, while visual odometry alone drifts 2803 m over 74 km. The same machinery gives two further results. The residual rotation of each map match exposes the platform's heading error, so the system can calibrate its own magnetometer deviation without GNSS, cutting odometry drift from 3.795% to 0.865% of distance travelled. The match rate, which can be measured on a planned route before flight, predicts whether the system will work there at all ($ρ=-0.764$ against log error, with a threshold near 50%). We also report a negative result. Replacing LoFTR with RoMa raises the match rate on the failing flights from 12-42% to 96-100%, yet makes end-to-end accuracy much worse, because RoMa returns confident correspondences for unrelated imagery. In localization, a matcher earns its place by returning nothing when the imagery does not match.",
+      "authors": [
+        "Yusuf Günel"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.RO"
+      ],
+      "published": "2026-11-27T11:40:48+00:00",
+      "link": "https://arxiv.org/pdf/2612.00042v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "Downward camera to satellite map matching fused with odometry for GNSS-denied UAV localization",
+      "llm_evidence_cn": "下视相机与卫星地图匹配融合里程计实现GNSS拒止无人机定位",
+      "llm_evidence": "下视相机与卫星地图匹配融合里程计实现GNSS拒止无人机定位",
+      "canonical_evidence": "下视相机与卫星地图匹配融合里程计实现GNSS拒止无人机定位",
+      "llm_tldr_en": "Fuses cross-view satellite matching with visual odometry in a particle filter to give GNSS-denied UAVs robust sequential absolute localization across ten real survey flights.",
+      "llm_tldr_cn": "针对GNSS拒止下无人机依赖单帧卫星地图检索、大量帧无法匹配的问题，该文将跨视角匹配与视觉里程计融合进粒子滤波，实现序列化的地图锚定绝对定位。在10次真实测绘飞行（高度406至2572米）上评估，可用航次中位误差为8.4至24.8米且99.7%以上帧保持定位。结果表明序列融合能显著提升拒止环境下无人机视觉定位的鲁棒性。",
+      "llm_tldr": "针对GNSS拒止下无人机依赖单帧卫星地图检索、大量帧无法匹配的问题，该文将跨视角匹配与视觉里程计融合进粒子滤波，实现序列化的地图锚定绝对定位。在10次真实测绘飞行（高度406至2572米）上评估，可用航次中位误差为8.4至24.8米且99.7%以上帧保持定位。结果表明序列融合能显著提升拒止环境下无人机视觉定位的鲁棒性。",
+      "llm_title_zh": "知道何时未知：面向GNSS拒止无人机飞行的序列化地图锚定视觉定位",
+      "llm_motivation_cn": "GNSS拒止时依赖下视相机与卫星地图匹配定位，但单帧检索易因大量帧无法匹配而失效。",
+      "llm_method_cn": "将跨视角匹配与视觉里程计融合进粒子滤波，实现序列化的地图锚定绝对定位。",
+      "llm_result_cn": "在10次真实无人机测绘飞行上验证，可用航次中位误差8.4至24.8米，99.7%以上帧保持定位。",
+      "llm_conclusion_cn": "序列化融合显著提升GNSS拒止环境下无人机绝对定位的鲁棒性。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "vision-based navigation for aerial robots using camera imagery",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2611.39076v1",
+      "source": "arxiv",
+      "title": "Autonomous UAV Landing on a Heaving Platform Using Gated Recurrent Unit Prediction and Control-Barrier-Constrained Optimization",
+      "abstract": "We present a prediction-aided architecture for landing a multirotor uncrewed aerial system on a heaving ship deck. A gated recurrent unit forecasts 6 s of heave using 40 s of history, predicted-peak selection identifies a heave peak for low-deck-velocity touchdown, and a control-barrier-function (CBF)-constrained model predictive controller generates the descent. Unsafe or infeasible approaches return to hover for reattempt. Experiments evaluated motion-capture (MoCap) input and onboard vision configurations. Mean forecast RMSE was 8.7 cm with MoCap and 8.8 cm with vision. All 20 trials, ten per configuration, achieved relative touchdown speed below 1 m/s. Eight MoCap and six vision trials landed on the first attempt; the remainder on the second. Mean absolute relative touchdown speeds were 0.626 and 0.656 m/s, and mean landing durations were 15.1 and 12.4 s, respectively. CBF rejection prevented inaccurate vision-predicted peaks from producing an unsafe continued descent. Comparable platform velocities at touchdown indicated favorable heave-phase selection. Results demonstrate feasibility of prediction-aided landing with abort-and-reattempt logic on an emulated heaving platform.",
+      "authors": [
+        "Chiranjeev Prachand",
+        "Ritwik Shankar",
+        "Abhishek",
+        "Soumya Ranjan Sahoo",
+        "K. Subramanian Venkatesh"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO",
+        "eess.SY"
+      ],
+      "published": "2026-11-28T20:00:06+00:00",
+      "link": "https://arxiv.org/pdf/2611.39076v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "UAV landing with onboard vision and CBF-constrained MPC",
+      "llm_evidence_cn": "无人机利用机载视觉与控制障碍函数约束MPC降落",
+      "llm_evidence": "无人机利用机载视觉与控制障碍函数约束MPC降落",
+      "canonical_evidence": "无人机利用机载视觉与控制障碍函数约束MPC降落",
+      "llm_tldr_en": "Predicts ship-deck heave with a GRU and uses a control-barrier-function constrained MPC for UAV landing; motion-capture and onboard vision trials achieve about 8.8 cm forecast error and all 20 landings below 1 m/s touchdown speed.",
+      "llm_tldr_cn": "该文面向多旋翼无人机在起伏船甲板上的自主降落，利用门控循环单元根据历史运动预测未来6秒升沉，选择预测峰值并以控制障碍函数约束的模型预测控制器生成下降轨迹，不安全时返回悬停重试。实验在动捕和机载视觉两种配置下验证，平均预测误差约8.7至8.8厘米，20次试验均实现低于1米/秒的相对触地速度。结果表明视觉辅助预测与控制结合可提升海上降落安全性，但主要不是强化学习导航。",
+      "llm_tldr": "该文面向多旋翼无人机在起伏船甲板上的自主降落，利用门控循环单元根据历史运动预测未来6秒升沉，选择预测峰值并以控制障碍函数约束的模型预测控制器生成下降轨迹，不安全时返回悬停重试。实验在动捕和机载视觉两种配置下验证，平均预测误差约8.7至8.8厘米，20次试验均实现低于1米/秒的相对触地速度。结果表明视觉辅助预测与控制结合可提升海上降落安全性，但主要不是强化学习导航。",
+      "llm_title_zh": "基于门控循环单元预测与控制障碍函数约束优化的无人机自主降落起伏平台",
+      "llm_motivation_cn": "无人机在起伏平台降落需应对甲板运动不确定性，现有方法难以兼顾运动预测精度与安全约束。",
+      "llm_method_cn": "用门控循环单元预测升沉峰值，并以控制障碍函数约束的模型预测控制生成下降轨迹，失败时悬停重试。",
+      "llm_result_cn": "动捕与机载视觉配置下预测误差约8.8厘米，20次试验相对触地速度均低于1米/秒。",
+      "llm_conclusion_cn": "视觉辅助预测与控制优化可提升无人机海上自主降落安全性，但与强化学习视觉导航仍有区别。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "autonomous drone navigation with visual sensing and planning",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2611.40986v1",
+      "source": "arxiv",
+      "title": "Cross-Layer Reliability Assessment of Learning-Enabled UAV Navigation through Adversarial Edge-Case Discovery",
+      "abstract": "Learning-enabled unmanned aerial vehicles (UAVs) integrate state estimation, learned navigation policies, and feedback control to translate sensor measurements into autonomous flight behaviour. In UAV navigation systems employing global navigation satellite system (GNSS) and inertial measurement unit (IMU) sensor fusion, GNSS integrity is commonly monitored through statistical consistency tests on estimator innovation residuals. However, existing studies predominantly examine sensing integrity and policy robustness independently, overlooking adversarial edge cases arising from sensing perturbations propagating across autonomy layers. To address this gap, this paper presents an analytical and computational framework for assessing cross-layer adversarial edge cases induced by GNSS spoofing. The framework establishes plant-model-independent analytical bounds under multi-rate sensor fusion and examines the relationship between estimator-level statistical consistency and downstream navigation performance. Multi-objective Bayesian optimisation supports the computational assessment of cross-layer vulnerabilities. Closed-loop simulations reveal substantial degradation in mission success and collision avoidance, alongside limitations in conventional statistical and learning-based detection methods. These findings demonstrate that estimator-level statistical consistency does not guarantee mission-level reliability, highlighting the need for cross-layer reliability assessment of learning-enabled autonomous systems.",
+      "authors": [
+        "Deepak Kumar Panda"
+      ],
+      "primary_category": "cs.CE",
+      "categories": [
+        "cs.CE"
+      ],
+      "published": "2026-11-30T11:59:37+00:00",
+      "link": "https://arxiv.org/pdf/2611.40986v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "reliability assessment of learning-enabled UAV navigation policies",
+      "llm_evidence_cn": "学习型无人机导航策略的可靠性评估",
+      "llm_evidence": "学习型无人机导航策略的可靠性评估",
+      "canonical_evidence": "学习型无人机导航策略的可靠性评估",
+      "llm_tldr_en": "Presents a cross-layer reliability assessment framework for learning-enabled UAV navigation that discovers adversarial edge cases where sensing perturbations propagate through estimation, learned policy and control layers.",
+      "llm_tldr_cn": "学习型无人机将状态估计、学习导航策略与反馈控制耦合，但既有研究往往割裂地评估感知完整性与策略鲁棒性，忽略跨层传播的对抗边缘案例。本文提出跨层可靠性评估框架，在感知层注入扰动并追踪其向学习策略与控制层的传播，系统搜索失效边界。实验揭示出单层统计检验无法捕捉的失效模式，为学习型无人机自主飞行的安全验证提供方法支撑。",
+      "llm_tldr": "学习型无人机将状态估计、学习导航策略与反馈控制耦合，但既有研究往往割裂地评估感知完整性与策略鲁棒性，忽略跨层传播的对抗边缘案例。本文提出跨层可靠性评估框架，在感知层注入扰动并追踪其向学习策略与控制层的传播，系统搜索失效边界。实验揭示出单层统计检验无法捕捉的失效模式，为学习型无人机自主飞行的安全验证提供方法支撑。",
+      "llm_title_zh": "通过对抗性边缘案例发现的学习型无人机导航跨层可靠性评估",
+      "llm_motivation_cn": "现有研究割裂评估无人机感知完整性与学习策略鲁棒性，忽视扰动跨自主层传播产生的对抗边缘案例。",
+      "llm_method_cn": "构建跨层可靠性评估框架，在感知层注入扰动并追踪其经状态估计、学习策略到反馈控制层的传播路径。",
+      "llm_result_cn": "实验发现单层一致性检验无法捕捉的跨层失效模式，揭示组合扰动下的系统脆弱性。",
+      "llm_conclusion_cn": "为学习型无人机导航的安全验证提供了系统化的跨层对抗测试思路。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "reinforcement learning methods for autonomous UAV navigation",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.04930v1",
+      "source": "arxiv",
+      "title": "ObliqueLoc: Continuous Oblique-View UAV Geo-Localization Using a Georeferenced 2D Map",
+      "abstract": "Continuous geo-localization of oblique-view UAV imagery is challenging when a reference map provides horizontal coordinates but no landmark elevations. We present ObliqueLoc, a framework that estimates horizontal position and heading from monocular image sequences using a georeferenced 2D map without map-side elevation or a preconstructed 3D reference model. Given calibrated camera intrinsics, pitch and roll, relative height, and an initial geographic prior, ObliqueLoc reconstructs local geometry from overlapping image windows and aligns its horizontal projection with the map to recover metric scale and an initial global trajectory. It then refines horizontal position and heading through bearing constraints that do not require reconstructed landmark depths. An uncertainty-aware temporal estimator connects successive windows, guides map search, and propagates estimates when visual updates are unavailable. We also introduce ObliqueUAV, a real-world benchmark comprising 139 trajectories and 145,166 sampled frames with frame-level reference poses. Experiments on MovingDrone and ObliqueUAV evaluate localization accuracy and output continuity. On ObliqueUAV, the proposed method achieves 100% valid-output coverage and a median horizontal error of 3.386 m. These results support map-referenced localization without map-side elevation, while highlighting limitations in heading accuracy and computational cost.",
+      "authors": [
+        "Yu Liu",
+        "Xiaoran Zhang",
+        "Kejie Li",
+        "Huaxin Xiao"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-03T03:56:19+00:00",
+      "link": "https://arxiv.org/pdf/2612.04930v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "monocular UAV imagery localization against a 2D map for aerial navigation",
+      "llm_evidence_cn": "利用单目无人机影像与二维地图进行空中导航定位",
+      "llm_evidence": "利用单目无人机影像与二维地图进行空中导航定位",
+      "canonical_evidence": "利用单目无人机影像与二维地图进行空中导航定位",
+      "llm_tldr_en": "ObliqueLoc estimates horizontal position and heading from monocular UAV image sequences using only a georeferenced 2D map, reconstructing local geometry and refining poses with bearing constraints.",
+      "llm_tldr_cn": "针对斜视无人机影像在仅有二维参考地图、缺乏地标高程时难以连续地理定位的问题，本文提出ObliqueLoc框架。该方法从单目图像序列重建局部几何，并将水平投影与地图对齐以恢复度量尺度和初始全局轨迹，再通过不依赖重建的方位约束精化位置与航向。结果表明无需三维参考模型或地图侧高程即可实现连续定位，降低了对外部三维数据的依赖。",
+      "llm_tldr": "针对斜视无人机影像在仅有二维参考地图、缺乏地标高程时难以连续地理定位的问题，本文提出ObliqueLoc框架。该方法从单目图像序列重建局部几何，并将水平投影与地图对齐以恢复度量尺度和初始全局轨迹，再通过不依赖重建的方位约束精化位置与航向。结果表明无需三维参考模型或地图侧高程即可实现连续定位，降低了对外部三维数据的依赖。",
+      "llm_title_zh": "ObliqueLoc：基于地理配准二维地图的连续斜视无人机地理定位",
+      "llm_motivation_cn": "仅有二维地图而缺少高程信息时，斜视无人机影像难以连续定位。",
+      "llm_method_cn": "从重叠图像窗口重建局部几何并与地图对齐，再用方位约束精化位姿。",
+      "llm_result_cn": "无需三维参考模型即可恢复度量尺度与全局轨迹。",
+      "llm_conclusion_cn": "为无高程地图条件下的无人机视觉定位提供可行方案。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "vision-based navigation for aerial robots using camera imagery",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}

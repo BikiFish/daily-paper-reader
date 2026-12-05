@@ -1,0 +1,1143 @@
+ObliqueLoc: Continuous Oblique-View UAV Geo-Localization Using a
+Georeferenced 2D Map
+Yu Liu, Xiaoran Zhang, Kejie Li, and Huaxin Xiao
+Abstract— Continuous geo-localization of oblique-view UAV
+imagery is challenging when a reference map provides horizontal
+coordinates but no landmark elevations. We present ObliqueLoc,
+a framework that estimates horizontal position and heading
+from monocular image sequences using a georeferenced 2D map
+without map-side elevation or a preconstructed 3D reference
+model. Given calibrated camera intrinsics, pitch and roll, relative
+height, and an initial geographic prior, ObliqueLoc reconstructs
+local geometry from overlapping image windows and aligns its
+horizontal projection with the map to recover metric scale and
+an initial global trajectory. It then refines horizontal position
+and heading through bearing constraints that do not require
+reconstructed landmark depths. An uncertainty-aware temporal
+estimator connects successive windows, guides map search, and
+propagates estimates when visual updates are unavailable. We
+also introduce ObliqueUAV, a real-world benchmark comprising
+139 trajectories and 145,166 sampled frames with frame-level
+reference poses. Experiments on MovingDrone and ObliqueUAV
+evaluate localization accuracy and output continuity. On
+ObliqueUAV, the proposed method achieves 100% valid-output
+coverage and a median horizontal error of 3.386 m. These
+results support map-referenced localization without map-side
+elevation, while highlighting limitations in heading accuracy
+and computational cost.
+I. INTRODUCTION
+Reliable global positioning is essential for autonomous
+Unmanned Aerial Vehicle (UAV) operation. When Global
+Navigation Satellite System (GNSS) measurements are de-
+graded or unavailable, Visual Geo-localization (VG) provides
+an alternative by associating onboard imagery with geo-
+referenced maps. Continuous UAV operation requires es-
+timating global position and heading throughout a flight. This
+is particularly challenging under oblique views, where large
+viewpoint differences between onboard images and overhead
+maps complicate image association and pose estimation,
+making it necessary to recover a geographically consistent
+trajectory from successive observations.
+As shown in Fig. 1(a), existing geometric approaches rely
+on map-side geometry, including textured meshes, Level-
+of-Detail (LoD) city models, and Digital Surface Models
+(DSMs) [1]–[3]. Acquiring, storing, and maintaining such
+geometry can be costly, especially over large or changing
+areas. Approaches using only 2D satellite maps retrieve coarse
+locations through satellite-tile retrieval or predict continuous
+positions through pose regression [4]–[6]. However, 2D satel-
+lite maps provide horizontal coordinates without landmark
+Yu Liu and Xiaoran Zhang contributed equally to this work. (Correspond-
+ing author: Huaxin Xiao.)
+Yu Liu, Xiaoran Zhang, Kejie Li, and Huaxin Xiao are with the
+College of Systems Engineering, National University of Defense Tech-
+nology, Changsha 410073, China (e-mail: {liuyu20, zhangxiaoran, likejie23,
+xiaohuaxin}@nudt.edu.cn).
+Fig. 1.
+Comparison of map requirements for oblique-view UAV geo-
+localization. (a) Existing geometric approaches rely on map-side elevation
+or preconstructed 3D models. (b) ObliqueLoc reconstructs local geometry
+online and uses a 2D satellite map as its only global map reference.
+elevations, so image-to-map matches cannot directly form the
+2D–3D correspondences required by conventional geometric
+pose solvers.
+Scene geometry can instead be recovered from onboard
+image sequences. SLAM systems such as ORB-SLAM3 [7]
+estimate camera motion and local geometry, while learned
+methods such as VGGT [8] and SLAM3R [9] recover
+geometry from multiple views. However, these estimates
+are expressed in local coordinate frames. Without metric
+priors, monocular reconstruction suffers from scale ambiguity,
+and sequential estimation can accumulate drift. Therefore,
+connecting sequence-derived geometry to a geo-referenced 2D
+satellite map requires metric alignment and global corrections
+to maintain localization accuracy over time.
+To address these challenges, we propose ObliqueLoc, a
+continuous oblique-view UAV geo-localization framework
+that uses a geo-referenced 2D satellite map as its only global
+map reference (Fig. 1(b)). We evaluate ObliqueLoc on the
+synthetic MovingDrone benchmark and our newly constructed
+real-world ObliqueUAV dataset to assess localization accuracy
+and continuity.
+arXiv:2612.04930v1  [cs.CV]  3 Dec 2026
+
+
+The main contributions are summarized as follows:
+• We propose ObliqueLoc, which integrates online local
+reconstruction and map alignment, depth-decoupled
+bearing refinement for horizontal position and yaw,
+and uncertainty-regulated temporal estimation across
+windows, without map-side elevation or preconstructed
+3D maps.
+• We introduce ObliqueUAV, a real-world benchmark
+comprising 139 oblique-view trajectories and 145,166
+frames, with geo-referenced orthophotos and frame-level
+global poses for evaluating localization accuracy and
+continuity.
+• We conduct comparative experiments and ablation stud-
+ies on the public MovingDrone benchmark and our
+real-world ObliqueUAV dataset. ObliqueLoc achieves
+localization accuracy comparable to DSM-dependent
+methods.
+II. RELATED WORK
+We review UAV localization using map-side geometry and
+2D satellite maps, as well as local geometry estimation from
+image sequences.
+A. UAV Localization with Map-Side Geometry
+Existing methods use map-side geometry for oblique-view
+UAV localization. Render-and-Compare [1] and UAVD4L [10]
+rely on preconstructed 3D scenes, while LoD-Loc and its
+variants use city models [2], [11], [12]. AnyVisLoc [13] and
+AerialExtreMatch [14] use satellite imagery or orthophotos
+with DSMs. OrthoLoC [15], OrthoTrack [3], PiLoT [16],
+and AeroMap3D [17] also rely on map-side 3D constraints.
+However, acquiring, storing, and maintaining such geometry
+can be costly, especially over large or changing areas.
+B. UAV Localization with 2D Satellite Maps
+Methods using 2D satellite maps mainly include satellite-
+tile retrieval and pose regression. Retrieval-based approaches,
+exemplified by University-1652 [4] and OffNadirLoc [18],
+provide approximate locations limited by tile granularity.
+Bearing-UAV [5] regresses position and heading, while
+Uni-CVGL [6] combines local reconstruction and bird’s-
+eye rendering with retrieval and 3-DoF pose regression.
+However, metric pose estimation under oblique views remains
+challenging without explicit map elevation.
+C. Local Geometry Estimation from Image Sequences
+Visual SLAM systems such as ORB-SLAM3 [7] estimate
+camera motion and local geometry through tracking and geo-
+metric optimization. VGGT [8] predicts camera parameters
+and dense geometry, while SLAM3R [9] extends learned
+reconstruction to image sequences. However, these methods
+operate in local coordinate frames. Monocular reconstruction
+without metric priors remains subject to scale ambiguity, and
+sequential estimation may accumulate drift without global
+constraints.
+ObliqueLoc instead combines local geometry reconstructed
+from image sequences with a geo-referenced 2D satellite map
+for continuous localization without map-side elevation.
+III. METHOD
+A. Overview
+Given a monocular UAV sequence I = {It}N
+t=1 and a
+geo-referenced 2D satellite map, ObliqueLoc estimates the
+horizontal position and heading of every frame. The calibrated
+intrinsic matrix K, onboard pitch and roll, relative height, and
+an initial geographic prior are assumed available. The overall
+pipeline is shown in Fig. 2. The sequence is processed in
+overlapping temporal windows. For each window, ObliqueLoc
+first reconstructs local geometry and aligns it with the satellite
+map to recover metric scale and an initial global trajectory. It
+then refines the window trajectory using bearing constraints
+that do not depend on reconstructed scene depth. Finally,
+a temporal estimator connects independently reconstructed
+windows, regulates satellite search using predicted uncertainty,
+and rejects map observations that are inconsistent with
+the propagated state. Validated window estimates provide
+map-referenced positions, while the temporal state supplies
+headings and fallback positions when a visual update is
+unavailable.
+B. Aligning Local Reconstruction with Satellite Map
+We divide I into temporal windows {Wℓ}L
+ℓ=1. The ℓ-th
+window is defined as follows:
+Wℓ=
+
+Iτℓ,i
+	Nℓ
+i=1 ,
+(1)
+where ℓindexes the window, i is the local frame index, τℓ,i
+maps it to the global frame index, and Nℓis the number of
+frames in the window.
+Adjacent windows overlap so that their local reconstruc-
+tions can subsequently be connected.
+For each Wℓ, VGGT [8] reconstructs scene points Xℓ
+ij ∈
+R3 and camera centers Cℓ
+i ∈R3 in a window-local coordinate
+frame. The index j identifies a reconstructed point observed
+in frame i. Because this monocular reconstruction has an
+unknown metric scale and orientation, it must be related to
+the satellite map before it can provide global poses.
+The first window uses the available geographic prior,
+whereas each subsequent window uses the state propagated
+by the temporal estimator. These priors identify the satellite
+region visible in each UAV frame. For local frame i, let k =
+τℓ,i and define its predicted horizontal position and heading
+as pprior
+i
+= [E−
+k , N −
+k ]⊤and ψprior
+i
+= ψ−
+k , respectively. Their
+uncertainties are summarized by σp,k and σψ,k. Using the
+predicted heading, the measured pitch and roll, and the relative
+height hi above a nominal ground plane, we rotate each
+sampled image ray into the East–North–Up (ENU) frame.
+Let re
+im = [re
+im,x, re
+im,y, re
+im,z]⊤denote the resulting unit
+direction of ray m. Its approximate ground intersection is:
+gim = pprior
+i
+−
+hi
+re
+im,z
+re
+im,x
+re
+im,y
+
+,
+(2)
+where gim ∈R2 is expressed in global map coordinates.
+We discard near-horizontal rays and intersections outside
+the valid distance range. The remaining intersections define
+the nominal footprint. The position uncertainty σp,k expands
+
+
+Fig. 2.
+Overview of ObliqueLoc. Overlapping image windows are reconstructed locally and aligned with a georeferenced 2D map. Horizontal bearing
+constraints refine the window trajectory, while temporal state propagation guides subsequent map search and validates visual updates. No map-side elevation
+is used.
+its spatial margin, while the heading uncertainty σψ,k deter-
+mines the evaluated yaw range, yielding the satellite crop for
+matching.
+Within this crop, we establish UAV-to-satellite pixel cor-
+respondences using RoMa [19] with the retrained weights
+released with AerialExtreMatch [14]. Each matched satellite
+pixel is converted through the crop geo-reference to a UTM
+coordinate qij ∈R2. On the UAV side, grid-based sampling
+preserves spatially distributed matches. When multiple corre-
+spondences refer to the same satellite location, neighborhood
+consistency in the reconstructed 3D point cloud removes
+ambiguous associations and retains the most reliable one.
+To estimate a planar similarity transformation that aligns
+the local reconstruction with global UTM coordinates, we first
+map the reconstruction to 2D horizontal coordinates. Under
+the right–down–forward convention, the downward pitch θℓ
+of the reference camera defines the projection matrix:
+Bℓ=
+1
+0
+0
+0
+−sin θℓ
+cos θℓ
+
+∈R2×3.
+(3)
+The projected scene points and camera centers are:
+xh,ℓ
+ij = BℓXℓ
+ij,
+ch,ℓ
+i
+= BℓCℓ
+i,
+(4)
+where xh,ℓ
+ij and ch,ℓ
+i
+are the local horizontal point and camera-
+center coordinates, respectively.
+The retained matches form the weighted local-to-map
+correspondence set:
+Cℓ=
+n
+(xh,ℓ
+ij , qij, wij)
+o
+,
+wij ∈[0, 1],
+(5)
+where wij is the RoMa matching confidence retained for the
+correspondence; the same indices (i, j) identify its originating
+UAV pixel (uij, vij).
+Each correspondence links a projected local point to its
+UTM position. We jointly estimate the metric scale, planar
+rotation, and horizontal translation as follows:
+(bαℓ, bγℓ,btℓ) = arg min
+αℓ>0, γℓ,
+tℓ∈R2
+X
+(x,q,w)∈Cℓ
+w ∥q −αℓR2(γℓ)x −tℓ∥2
+2 ,
+(6)
+where αℓis the metric scale, R2(γℓ) ∈SO(2) is the planar
+rotation by γℓ, and tℓ∈R2 is the translation; hats denote
+their estimates.
+We estimate these parameters using confidence-guided
+RANSAC [20] and weighted-inlier refinement. Solutions with
+insufficient multi-frame support, inlier ratio, spatial coverage,
+or residual quality are rejected.
+This gives the initial global trajectory:
+(
+pℓ
+i = bαℓR2(bγℓ)ch,ℓ
+i
++ btℓ,
+ψ
+ℓ
+i = wrap
+ bγℓ+ ∆ψℓ
+i
+
+,
+(7)
+
+
+where the relative yaw ∆ψℓ
+i is obtained from the local camera
+trajectory, and wrap(·) maps an angle to a fixed 2π interval.
+The positions pℓ
+i and headings ψ
+ℓ
+i initialize the bearing
+refinement.
+C. Refining Position and Heading with Bearing Constraints
+The preceding alignment depends on reconstructed 3D
+scene points and can therefore inherit depth and geometry
+errors. We refine its initial positions pℓ
+i and headings ψ
+ℓ
+i
+using only the directional consistency between each UAV
+observation and its matched UTM location. A single hori-
+zontal translation and heading correction is optimized for
+the complete window, preserving its reconstructed relative
+motion.
+For a retained correspondence in Cℓ, the associated
+UAV pixel (uij, vij) defines the camera-frame ray rc
+ij =
+K−1[uij, vij, 1]⊤. Using the initial heading and the measured
+pitch θi and roll ϕi, its horizontal ENU component is:
+hij =
+h
+Rc→e(ψ
+ℓ
+i, θi, ϕi)rc
+ij
+i
+xy ,
+(8)
+where Rc→e(·) ∈SO(3) is the 3D rotation from the
+camera frame to ENU, and [·]xy extracts its East and North
+components.
+The normalized image and map bearings are:
+
+
+
+
+
+
+
+d
+cam
+ij
+=
+hij
+∥hij∥2
+,
+dmap
+ij
+(pi) =
+qij −pi
+∥qij −pi∥2
+.
+(9)
+Normalization removes the unknown camera-to-landmark
+distance, so this stage does not require reconstructed point
+depths or map elevations.
+Let δℓ= (δtℓ, δψℓ) denote the window-level correction,
+where δtℓ∈R2 and δψℓare the horizontal translation and
+heading correction, respectively. To preserve the reconstructed
+relative motion, we apply this correction rigidly about the
+window centroid µℓ= N −1
+ℓ
+PNℓ
+i=1 pℓ
+i:
+pi(δℓ) = R2(−δψℓ)(pℓ
+i −µℓ) + µℓ+ δtℓ.
+(10)
+We reserve part of the retained correspondences for
+validation and denote the indices used for fitting by Ifit
+ℓ.
+The signed angular residual and the resulting window-level
+optimization are:
+
+
+
+
+
+
+
+
+
+
+
+
+
+ang(a, b) = atan2
+ a × b, a⊤b
+
+,
+βij(δℓ) = ang
+
+R2(−δψℓ)d
+cam
+ij
+, dmap
+ij
+(pi(δℓ))
+
+,
+bδℓ= arg min
+δℓ
+X
+(i,j)∈Ifit
+ℓ
+n−1/2
+ℓi
+ρb
+βij(δℓ)
+σβ
+
+,
+(11)
+where atan2(y, x) returns the signed angle in (−π, π] whose
+sine and cosine are proportional to y and x, respectively;
+a × b = aEbN −aNbE is the scalar 2D cross product; nℓi
+is the number of fitting matches from frame i; ρb is a robust
+loss; and σβ is the angular residual scale.
+We compare the frame-averaged median angular error
+on held-out correspondences before and after refinement,
+retaining the correction only when the latter is lower. The
+accepted trajectory, with the metric scale inherited from the
+preceding alignment, is passed to the temporal estimator.
+D. Propagating and Validating the Temporal State
+The preceding refinement provides intermittent map-
+referenced window trajectories. We propagate relative camera
+motion in a shared global state and incorporate each validated
+window estimate to obtain a continuous frame-level trajectory.
+For frame k, let xk denote the global state and Pk ∈R7×7
+its covariance:
+xk = [Ek, Nk, vE,k, vN,k, ψk, ˙ψk, log sk]⊤.
+(12)
+where (Ek, Nk) denotes horizontal position, (vE,k, vN,k)
+denotes inter-frame horizontal displacement, ψk is heading,
+˙ψk is heading change, and sk is metric scale.
+Because every window has an independent local frame,
+consecutive windows are connected through their shared
+frames Oℓ= Wℓ−1 ∩Wℓ. Let ch,ℓ
+i
+and pst
+i
+be the local
+horizontal camera center and propagated global position of a
+shared frame, respectively, and let Pp
+i be its 2 × 2 position-
+covariance block. We assign each shared frame an uncertainty
+weight and estimate the planar similarity transformation bTℓ
+into the propagated global frame:
+
+
+
+
+
+
+
+
+
+ωo
+i =
+1
+tr(Pp
+i ) + ϵP
+,
+bTℓ= arg min
+T ∈Sim(2)
+X
+i∈Oℓ
+ωo
+i
+T (ch,ℓ
+i
+) −pst
+i
+
+2
+2 ,
+(13)
+where T (·) applies a candidate planar similarity transforma-
+tion, Sim(2) denotes the set of such transformations, tr(·)
+denotes the matrix trace, and ϵP > 0 is a small stabilizing
+constant that prevents the weight from diverging when the
+position covariance approaches zero. The weight ωo
+i therefore
+reduces the influence of shared frames with high position
+uncertainty.
+The estimated transformation carries the current window’s
+relative positions and heading changes into the global state.
+If the overlap geometry is degenerate, the previous scale
+and heading are retained while the current relative motion is
+propagated.
+Let x−
+k and P−
+k denote the predicted state and covariance
+obtained by propagating the preceding temporal state before
+any map update. Before processing the next window, we
+summarize the predicted position and heading uncertainties
+as follows:
+σp,k =
+q
+λmax(P−,p
+k
+),
+σψ,k =
+q
+P−
+k [ψ, ψ],
+(14)
+where P−,p
+k
+is the horizontal-position covariance block,
+λmax(·) denotes its largest eigenvalue, and P−
+k [ψ, ψ] is the
+predicted heading variance. The resulting standard deviations
+σp,k and σψ,k determine the spatial search margin and the
+range of heading hypotheses for the next satellite crop,
+respectively.
+
+
+Algorithm 1: ObliqueLoc Localization Pipeline
+Input
+: Sequence I; satellite map M; calibration K; onboard
+attitudes and heights; initial geographic prior.
+Output
+: Map-referenced trajectory {(bpk, bψk)}N
+k=1.
+{Wℓ}L
+ℓ=1 ←SLIDINGWINDOWS(I); initialize (x, P) from the
+prior
+for ℓ= 1 to L do
+{Xℓ
+ij, Cℓ
+i} ←VGGT(Wℓ)
+Predict uncertainty-guided satellite crops from (x, P)
+Cℓ←MATCHANDFILTER(Wℓ, M)
+if Cℓpasses geometric validation then
+(bαℓ, bγℓ,btℓ) ←WEIGHTEDSIM2(Cℓ)
+{pℓ
+i, ψ
+ℓ
+i} ←APPLYALIGNMENT(bαℓ, bγℓ,btℓ)
+bδℓ←BEARINGREFINE(Cℓ)
+Retain the correction only if the held-out angular error
+decreases
+Align shared frames and form window observations
+(zk,ℓ, Σobs
+k,ℓ)
+foreach frame k processed in temporal order do
+(x−
+k , P−
+k ) ←PROPAGATE(xk−1, Pk−1)
+if a window observation exists and Dk,ℓpasses the NIS
+gate then
+(xk, Pk) ←EKFUPDATE(x−
+k , P−
+k )
+else
+(xk, Pk) ←(x−
+k , P−
+k )
+(bpk, bψk) ←([Ek, Nk]⊤, ψk)
+return {(bpk, bψk)}N
+k=1
+Before incorporating a validated window estimate into the
+temporal state, we test its consistency with the prediction.
+The observation zk,ℓcontains the horizontal position and
+heading of frame k estimated from window ℓ, and Σobs
+k,ℓ
+describes their uncertainty. Under the state ordering above,
+the fixed selection matrix H extracts the first, second, and
+fifth components of x−
+k , such that Hx−
+k = [E−
+k , N −
+k , ψ−
+k ]⊤.
+The consistency statistics are computed as follows:
+
+
+
+
+
+νk,ℓ= zk,ℓ−Hx−
+k ,
+Sk,ℓ= HP−
+k H⊤+ Σobs
+k,ℓ,
+Dk,ℓ= ν⊤
+k,ℓS−1
+k,ℓνk,ℓ.
+(15)
+where νk,ℓ∈R3 is the measurement innovation, namely the
+residual between the window observation and its prediction;
+Sk,ℓ∈R3×3 is its covariance; and Dk,ℓis the Normalized
+Innovation Squared (NIS) statistic.
+The heading component of νk,ℓis angle-wrapped. Com-
+paring Dk,ℓwith the appropriate chi-square threshold rejects
+observations whose discrepancy is too large relative to
+the combined state and observation uncertainty. Accepted
+observations update the state and covariance through an
+Extended Kalman Filter (EKF) [21]; otherwise, the prediction
+is retained. A large map correction is reconsidered only when
+it is supported by consistent observations from consecutive
+overlapping windows.
+Together, overlap-based propagation, covariance-guided
+satellite search, NIS gating, and EKF updates form a closed
+temporal loop: the propagated state guides the next satellite
+search, and each validated map observation corrects the state.
+This process converts intermittent window estimates into a
+Fig. 3.
+Overview of the datasets. (a) Moving Drone: Synthetic satellite
+image and synthetic UAV image sequence. (b) Oblique UAV: Real satellite
+image and real UAV image sequence.
+continuous frame-level trajectory with globally referenced
+position and heading while preserving the metric scale estab-
+lished by the window alignment. Algorithm 1 summarizes
+the complete pipeline.
+IV. EXPERIMENTS
+A. Experimental Setup
+1) Datasets: We evaluate on two complementary datasets.
+MovingDrone [3] is a synthetic benchmark with 194 tra-
+jectories, frame-level 6-DoF ground-truth poses, and co-
+registered satellite maps and DSMs at 0.20 m resolution. Its
+camera pitch spans −89.9◦to −7.4◦, covering nearly the full
+downward-pitch range. For real-world validation, we construct
+ObliqueUAV, containing 139 videos with straight, curved,
+and orbit trajectories, relative heights of 149.2–255.4 m, and
+strongly oblique pitch angles of −40.5◦to −26.8◦. Frames
+are sampled at 1 fps with RTK/inertial poses. We provide
+co-registered satellite maps and DSMs at 0.30 m resolution
+for DSM-dependent baselines, while ObliqueLoc uses only
+the satellite maps. Fig. 3 illustrates this synthetic-to-real
+evaluation, which tests localization under varied viewpoints
+and trajectory patterns. ObliqueUAV will be publicly released
+upon publication.
+2) Evaluation metrics: We evaluate performance using five
+metrics: (1) coverage (%), the percentage of evaluated frames
+with valid pose estimates; (2) position/yaw Recall@1/3/5 (m,
+◦), the percentage of frames below each error threshold, with
+invalid outputs counted as misses; (3) median and (4) P95
+position/yaw errors (m, ◦), both computed over valid outputs;
+and (5) processing time (s/frame), the average localization
+time per frame. Higher coverage and recall, and lower errors
+and processing time, indicate better performance. Evaluated
+frames are sampled frames covered by at least one complete
+
+
+Fig. 4.
+Trajectory comparison on representative ObliqueUAV sequences. Green dashed curves denote ground truth, red solid curves denote predictions, and
+the white box in the upper-left corner reports the median position error in meters.
+inference window. Metrics are aggregated across trajectories
+without post-hoc alignment. Yaw error is the wrapped absolute
+difference between estimated and reference compass headings.
+3) Baseline methods: We compare three groups of base-
+lines. DSM-assisted geo-localization methods use AnyVis-
+Loc (RoMa+PnP) [13], OrthoLoC [15], and OrthoTrack [3] to
+recover map-referenced poses. Scale-aligned sequence-only
+methods initialize ORB-SLAM3 [7], DROID-SLAM [22],
+and VGGT-SLAM [23] from the first global pose and propa-
+gate relative motion. Periodically re-anchored sequence
+methods match a UAV frame to a prior-guided satellite
+crop every 7 s and use DSM-assisted PnP for absolute pose
+correction. Both A and C use first-pose anchoring, but only
+C receives further map correction every 7 s, matching the
+visual-observation interval of ObliqueLoc. ObliqueLoc instead
+performs window-level trajectory correction using satellite-
+map matching without DSMs.
+4) Implementation details: ObliqueLoc uses the public
+pretrained VGGT weights [8]. For image matching, we
+use the RoMa [19] checkpoint retrained and released with
+AerialExtreMatch [14]. Each window contains Nℓ= 10
+frames, the window stride is S = 7 frames, and all parameters
+are fixed across datasets. The first-frame ground-truth pose
+initializes only the first satellite search; no subsequent ground-
+truth global pose is provided. For each frame, the pitch and
+roll angles and relative height are obtained from onboard
+sensors. All experiments run on one NVIDIA GeForce RTX
+4090 GPU.
+B. Comparison with Existing Methods
+Table I summarizes the results on both datasets. On
+MovingDrone, DSM-assisted methods achieve lower median
+position errors, while AnyVisLoc yields higher position
+recall. Nevertheless, ObliqueLoc achieves complete coverage
+and outperforms all sequence-only baselines in position
+recall. Notably, without map-side 3D priors, ObliqueLoc
+achieves competitive accuracy with DSM-assisted methods on
+MovingDrone and superior performance on real ObliqueUAV.
+DSM degradation experiments reveal the sensitivity of exist-
+ing methods to DSM quality, while matching experiments
+highlight the dependence of cross-view matching on accurate
+scale and heading alignment. On ObliqueUAV, ObliqueLoc
+achieves the lowest median position error and highest position
+recall at all thresholds, with complete coverage.
+Fig. 4 compares representative trajectories. ObliqueLoc
+better follows the ground truth than sequence baselines, while
+comparison with the unrefined variant confirms the benefit
+of bearing refinement.
+Fig. 5 shows that ObliqueLoc maintains stable position
+accuracy and R@5 throughout both datasets, whereas VGGT-
+SLAM suffers from substantial accumulated drift, particularly
+on ObliqueUAV. Periodic re-anchoring mitigates but does not
+eliminate this drift.
+Despite its position accuracy, ObliqueLoc does not con-
+sistently improve heading estimation, with several sequence
+baselines achieving lower median yaw errors on ObliqueUAV.
+Its computational efficiency also remains limited compared
+with lightweight SLAM methods. Thus, ObliqueLoc primarily
+targets accurate and continuous map-referenced position
+localization.
+C. Ablation Study
+Table II reports the cumulative contributions of the three
+localization stages. Metric alignment provides an initial metric
+reference, while bearing refinement accounts for the main
+position accuracy gains on both datasets, substantially reduc-
+ing median error and improving R@5 without constructing
+DSM-derived 3D map points.
+Temporal regulation further improves localization conti-
+nuity, achieving complete coverage and additional gains in
+position accuracy and recall on both datasets. However, head-
+ing accuracy does not improve consistently, indicating that
+
+
+TABLE I
+QUANTITATIVE COMPARISON ON MOVINGDRONE AND OBLIQUEUAV. SUPERSCRIPTS A AND C BOTH INDICATE FIRST-POSE ANCHORING; ONLY C
+PERFORMS PERIODIC ABSOLUTE RE-ANCHORING EVERY 7 S. THE BEST RESULTS ARE HIGHLIGHTED IN BOLD.
+MovingDrone
+ObliqueUAV
+Method
+Cov.
+Pos. R@1/3/5
+Yaw R@1/3/5
+Pos. Med. Yaw Med. Time
+Cov.
+Pos. R@1/3/5
+Yaw R@1/3/5
+Pos. Med. Yaw Med. Time
+A. DSM-Assisted Geo-Localization Methods
+AnyVisLoc [13]
+100.00 70.98/95.62/98.49 95.69/98.49/98.99
+0.567
+0.093
+7.29
+99.79
+0.84/8.66/22.52
+15.69/58.27/88.95
+9.117
+2.637
+15.68
+OrthoLoC [15]
+85.13
+64.30/80.46/82.18 79.81/81.97/82.26
+0.478
+0.086
+9.64
+71.92
+0.35/4.36/10.84
+13.30/43.42/58.13
+12.127
+2.516
+15.67
+OrthoTrack [3]
+100.00 51.15/87.21/96.12 90.95/96.19/97.27
+0.975
+0.139
+0.16
+92.82
+0.35/7.74/22.52
+13.58/53.41/78.54
+8.422
+2.504
+0.41
+B. Scale-Aligned Sequence-Only Methods
+ORB-SLAM3A [7]
+85.06
+3.66/12.43/18.18
+45.55/46.12/46.12
+14.536
+0.363
+0.13
+82.90
+0.14/1.27/2.74
+43.77/54.89/56.72
+68.294
+0.868
+0.38
+DROID-SLAMA [22] 100.00 40.01/49.07/56.03 67.89/68.53/68.61
+3.220
+0.181
+0.10
+100.00
+0.99/1.13/1.55
+74.81/100.00/100.00
+342.768
+0.609
+0.12
+VGGT-SLAMA [23]
+92.74
+1.65/3.95/7.40
+34.99/61.21/64.30
+37.562
+1.554
+2.62
+99.72
+2.39/6.33/8.73
+39.83/68.61/85.57
+43.570
+1.438
+6.47
+C. Periodically Re-Anchored Sequence Methods
+ORB-SLAM3C [7]
+85.06
+9.05/30.96/46.34
+55.39/67.96/67.96
+4.460
+0.314
+0.21
+82.90
+0.14/0.70/2.39
+29.20/44.19/54.05
+54.738
+2.273
+1.07
+DROID-SLAMC [22] 100.00 46.19/53.23/65.73 72.92/73.85/73.92
+1.807
+0.238
+0.32
+100.00
+0.56/0.77/1.34
+49.12/84.24/100.00
+342.768
+1.013
+1.42
+VGGT-SLAMC [23]
+92.74
+1.51/4.17/7.90
+43.25/62.57/64.22
+26.553
+1.205
+2.85
+99.72
+1.76/5.35/9.08
+22.38/52.50/79.24
+39.350
+2.840
+7.76
+ObliqueLoc (Ours)
+100.00 50.66/94.12/97.35 92.87/98.82/99.19
+0.990
+0.248
+2.491
+100.00 5.03/40.16/78.72
+6.12/56.05/87.90
+3.386
+2.760
+2.792
+TABLE II
+CUMULATIVE ABLATION OF METRIC ALIGNMENT, BEARING REFINEMENT, AND TEMPORAL REGULATION ON MOVINGDRONE AND OBLIQUEUAV. THE
+BEST RESULTS ARE HIGHLIGHTED IN BOLD.
+Ablation Configuration
+MovingDrone
+ObliqueUAV
+Cov.
+Pos. R@1/3/5
+Yaw R@1/3/5
+Pos. Med. Yaw Med.
+Cov.
+Pos. R@1/3/5
+Yaw R@1/3/5
+Pos. Med. Yaw Med.
+Metric Alignment
+92.6
+1.27/10.33/20.10
+73.32/93.95/95.86
+14.079
+0.55
+99.6
+0.40/3.09/8.38
+10.89/53.15/92.20
+16.704
+2.89
++ Bearing Refinement
+93.5
+44.93/86.86/92.56 90.88/94.68/95.71
+1.109
+0.19
+99.7
+3.29/35.49/68.59
+9.19/58.56/95.44
+3.728
+2.74
++ Temporal Regulation (Ours) 100.0 50.66/94.12/97.35 92.87/98.82/99.19
+0.990
+0.25
+100.0 5.03/40.16/78.72
+6.12/56.05/87.90
+3.386
+2.76
+Fig. 5.
+Position accuracy over normalized trajectory progress. The top and
+bottom rows report MovingDrone and ObliqueUAV, respectively; the left
+and right columns show median position error and position recall at 5 m.
+its primary contribution lies in maintaining continuous map-
+referenced position estimates rather than heading refinement.
+D. Sensitivity Analysis
+Fig. 6 evaluates the sensitivity of ObliqueLoc to prior
+uncertainty, attitude noise, and depth bias. Position and head-
+ing priors mainly affect initialization availability, with little
+impact on post-initialization accuracy. In contrast, attitude
+noise noticeably degrades localization accuracy, whereas
+radial depth bias has a comparatively limited effect, with
+coverage maintained in all controlled trials. These results are
+consistent with the method design: attitude directly affects
+ray projection and bearing refinement, while the refinement
+objective is depth-decoupled and reconstructed depth is used
+only for initial metric alignment.
+E. Computational Efficiency
+Using five keyframes after initialization and a coarse RoMa
+resolution of 448, the optimized implementation requires
+2.491 and 2.792 s/frame on MovingDrone and ObliqueUAV,
+respectively, on an NVIDIA RTX 4090, reducing runtime by
+28.9% and 29.3% over full-frame matching. The 2.642 s/frame
+average comprises local reconstruction (0.213), inter-frame
+flow (0.223), candidate search (2.199), bearing refinement
+(0.007), and temporal update (< 0.001 s/frame). Candidate
+search comprises cross-view matching (1.042), correspon-
+dence construction (0.631), metric alignment (0.356), satellite
+cropping (0.164), and cross-frame consistency (0.006 s/frame);
+peak allocated GPU memory is 10.32 GB.
+
+
+0 10 25
+50
+100
+Initial position error (m)
+(a)
+0
+1
+2
+3
+4
+5
+Median position error (m)
+0
+5
+15
+30
+Initial heading error (°)
+(b)
+0
+1
+2
+3
+4
+5
+0
+1
+2
+5
+Attitude noise std. (°)
+(c)
+0
+2
+4
+6
+8
+Median position error (m)
+Cov. = 100%
+-20
+-10
+0
+10
+20
+Reconstruction depth bias (%)
+(d)
+0
+2
+4
+6
+8
+Cov. = 100%
+0
+25
+50
+75
+100
+0
+25
+50
+75
+100
+Coverage (%)
+0
+5
+10
+15
+20
+0
+5
+10
+15
+20
+P95 position error (m)
+MovingDrone
+ObliqueUAV
+Median (left)
+Coverage/P95 (right)
+Fig. 6.
+Robustness to initialization and sensor uncertainties. Solid and
+dashed curves denote median position error and coverage (a,b) or P95 error
+(c,d), respectively.
+V. CONCLUSION
+This paper introduced ObliqueLoc for continuous oblique-
+view UAV geo-localization with a geo-referenced 2D satellite
+map as the only global map reference. ObliqueLoc aligns
+locally reconstructed geometry with the satellite map, refines
+horizontal position and yaw using bearing constraints, and
+uses propagated state uncertainty to guide search and visual
+updates. We also introduced ObliqueUAV, a real-world
+benchmark with continuous oblique-view trajectories and
+frame-level global poses. Experiments on MovingDrone
+and ObliqueUAV show that online local reconstruction can
+support continuous oblique-view geo-localization with a 2D
+satellite map, without map-side elevation. On ObliqueUAV,
+ObliqueLoc achieves 100% coverage and a median horizontal
+error of 3.386 m.
+REFERENCES
+[1] S. Yan, X. Cheng, Y. Liu, J. Zhu, R. Wu, Y. Liu, and M. Zhang,
+“Render-and-compare: Cross-view 6-DoF localization from noisy prior,”
+in IEEE International Conference on Multimedia and Expo, 2023, pp.
+2171–2176.
+[2] J. Zhu, S. Yan, L. Wang, S. Zhang, Y. Liu, and M. Zhang, “LoD-Loc:
+Aerial visual localization using LoD 3D map with neural wireframe
+alignment,” in Advances in Neural Information Processing Systems,
+vol. 37, 2024, pp. 119 063–119 098.
+[3] O. Dhaouadi, Z. Bauer, J. M. Meier, O. Wysocki, M. Pollefeys, and
+D. Cremers, “OrthoTrack: Continuous 6-DoF UAV trajectory estimation
+anchored in public orthophotos,” in European Conference on Computer
+Vision, 2026, pp. 55–73.
+[4] Z. Zheng, Y. Wei, and Y. Yang, “University-1652: A multi-view
+multi-source benchmark for drone-based geo-localization,” in ACM
+International Conference on Multimedia, 2020, pp. 1395–1403.
+[5] K. Liu, H. Zhou, R. Xu, P. Wang, M. Song, and H. Zhang, “Beyond
+matching to tiles: Bridging unaligned aerial and satellite views
+for vision-only UAV navigation,” in Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition, 2026, pp.
+5359–5368.
+[6] H. Li, W. Yang, F. Xu, H. Tan, H. Zhang, S. Li, and G.-S.
+Xia, “Unifying UAV cross-view geo-localization via 3D geometric
+perception,”
+arXiv
+preprint
+arXiv:2604.01747,
+2026.
+[Online].
+Available: https://arxiv.org/abs/2604.01747
+[7] C. Campos, R. Elvira, J. J. G. Rodríguez, J. M. M. Montiel, and J. D.
+Tardós, “ORB-SLAM3: An accurate open-source library for visual,
+visual-inertial, and multimap SLAM,” IEEE Transactions on Robotics,
+vol. 37, no. 6, pp. 1874–1890, 2021.
+[8] J. Wang, M. Chen, N. Karaev, A. Vedaldi, C. Rupprecht, and
+D. Novotny, “VGGT: Visual geometry grounded transformer,” in
+Proceedings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, 2025, pp. 5294–5306.
+[9] Y. Liu, S. Dong, S. Wang, Y. Yin, Y. Yang, Q. Fan, and B. Chen,
+“SLAM3R: Real-time dense scene reconstruction from monocular RGB
+videos,” in Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, 2025, pp. 16 651–16 662.
+[10] R. Wu, X. Cheng, J. Zhu, Y. Liu, M. Zhang, and S. Yan, “UAVD4L:
+A large-scale dataset for UAV 6-DoF localization,” in International
+Conference on 3D Vision, 2024, pp. 1574–1583.
+[11] J. Zhu, S. Peng, L. Wang, H. Tan, Y. Liu, M. Zhang, and S. Yan,
+“LoD-Loc v2: Aerial visual localization over low level-of-detail city
+models using explicit silhouette alignment,” in Proceedings of the
+IEEE/CVF International Conference on Computer Vision, 2025, pp.
+26 610–26 621.
+[12] S. Peng, J. Zhu, X. Li, K. Yang, Y. Liu, M. Zhang, and S. Yan, “LoD-
+Loc v3: Generalized aerial localization in dense cities using instance
+silhouette alignment,” in Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2026, pp. 12 193–12 205.
+[13] Y. Ye, X. Teng, S. Chen, L. Liu, K. Wang, X. Song, and Z. Li,
+“Exploring the best way for UAV visual localization under low-altitude
+multi-view observation condition: A benchmark,” in Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR) Findings, 2026, pp. 1731–1741.
+[14] R. Wu, Z. Huang, X. He, Y. Liu, S. Yan, S. Peng, M. Zhang, and
+X. Zhou, “AerialExtreMatch: A benchmark for extreme-view image
+matching and localization,” IEEE Robotics and Automation Letters,
+vol. 11, no. 6, pp. 6951–6958, 2026.
+[15] O. Dhaouadi, R. Marin, J. M. Meier, J. Kaiser, and D. Cremers,
+“OrthoLoC: UAV 6-DoF localization and calibration using orthographic
+geodata,” in Advances in Neural Information Processing Systems,
+Datasets and Benchmarks Track, vol. 38, 2025, pp. 37 086–37 123.
+[16] X. Cheng, L. Wang, Y. Liu, X. Liu, H. Tan, Y. Liu, M. Zhang, and
+S. Yan, “PiLoT: Neural pixel-to-3D registration for UAV-based ego and
+target geo-localization,” in Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, 2026, pp. 5379–5388.
+[17] Z. Deng and L. Sentis, “AeroMap3D: Anchoring monocular
+UAV 6-DoF localization to visual-geometric-semantic map priors,”
+arXiv preprint arXiv:2607.14009, 2026. [Online]. Available: https:
+//arxiv.org/abs/2607.14009
+[18] Q. Qiao, W. Liu, T. Liu, J. Shu, and P. Wang, “OffNadirLoc: Benchmark
+and framework for challenging UAV-to-satellite geo-localization under
+large off-nadir views,” in Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR) Findings, 2026,
+pp. 6394–6403.
+[19] J. Edstedt, Q. Sun, G. Bökman, M. Wadenbäck, and M. Felsberg,
+“RoMa: Robust dense feature matching,” in Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+2024, pp. 19 790–19 800.
+[20] M. A. Fischler and R. C. Bolles, “Random sample consensus: A
+paradigm for model fitting with applications to image analysis and
+automated cartography,” Communications of the ACM, vol. 24, no. 6,
+pp. 381–395, 1981.
+[21] S. Thrun, W. Burgard, and D. Fox, Probabilistic Robotics.
+Cambridge,
+MA, USA: MIT Press, 2005.
+[22] Z. Teed and J. Deng, “DROID-SLAM: Deep visual SLAM for
+monocular, stereo, and RGB-D cameras,” in Advances in Neural
+Information Processing Systems, vol. 34, 2021, pp. 16 558–16 569.
+[23] D. Maggio, H. Lim, and L. Carlone, “VGGT-SLAM: Dense RGB
+SLAM Optimized on the SL(4) Manifold,” in Advances in Neural
+Information Processing Systems, vol. 38, 2025.
