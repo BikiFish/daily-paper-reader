@@ -1,0 +1,64 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-06T19:29:35.811341+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 0,
+    "deep_cap": 6,
+    "deep_selected": 0,
+    "quick_candidates": 1,
+    "quick_skim_target": 11,
+    "quick_selected": 1
+  },
+  "deep_dive": [],
+  "quick_skim": [
+    {
+      "id": "2612.04842v1",
+      "source": "arxiv",
+      "title": "Learning Visual Navigation Policies through Differentiable Motion Prediction",
+      "abstract": "Quadruped navigation requires velocity commands that account for the execution response of the robot and its locomotion controller. We learn compact visual navigation policies through a differentiable motion predictor trained on recorded execution. The predictor maps measured states and candidate commands to future planar poses and body velocities. During offline imitation learning, it remains frozen while trajectory, footprint-aware safety, and reference endpoint losses update the policy through predicted motion. The policy combines depth, a local goal, recent commands, and causal motion history to generate forward-velocity and yaw-rate sequences. Evaluations on simulated trajectories and held-out Unitree Go2 recordings show improved prediction over analytic SE(2) integration. Closed-loop evaluation on 1,500 matched simulation episodes compares our framework with analytic-integration training and navigation baselines. On Cluttered-Hard, training through the learned predictor improves the in-goal rate from 92.93\\% to 95.20\\%. The deployed navigation model contains 5.39 million parameters and averages 12.00 ms per complete inference call on a Jetson Orin NX. We further deploy the policy on a physical Unitree Go2 through its existing locomotion controller.",
+      "authors": [
+        "Longrui Yang",
+        "Nianjin Ye",
+        "Zhenyu Hou",
+        "Bo Yang",
+        "Bingling Huang",
+        "Yang Ren",
+        "Lei Hao",
+        "Lanpeng Jia"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-03T02:25:12+00:00",
+      "link": "https://arxiv.org/pdf/2612.04842v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "learned visual navigation policies from depth and goal",
+      "llm_evidence_cn": "基于深度与目标的视觉导航策略学习",
+      "llm_evidence": "基于深度与目标的视觉导航策略学习",
+      "canonical_evidence": "基于深度与目标的视觉导航策略学习",
+      "llm_tldr_en": "Compact visual navigation policies are learned via a differentiable motion predictor and offline imitation learning for quadruped robots.",
+      "llm_tldr_cn": "该文针对四足机器人导航需考虑执行响应与运动控制的问题，提出通过可微分运动预测器学习紧凑视觉导航策略。预测器将状态与候选指令映射为未来位姿和速度，在离线模仿学习中保持冻结，用轨迹与足迹安全损失更新策略。策略融合深度、局部目标与运动历史生成速度指令。仿真与Unitree Go2实测表明预测与策略性能提升，为视觉导航策略学习提供可迁移思路。",
+      "llm_tldr": "该文针对四足机器人导航需考虑执行响应与运动控制的问题，提出通过可微分运动预测器学习紧凑视觉导航策略。预测器将状态与候选指令映射为未来位姿和速度，在离线模仿学习中保持冻结，用轨迹与足迹安全损失更新策略。策略融合深度、局部目标与运动历史生成速度指令。仿真与Unitree Go2实测表明预测与策略性能提升，为视觉导航策略学习提供可迁移思路。",
+      "llm_title_zh": "通过可微分运动预测学习视觉导航策略",
+      "llm_motivation_cn": "四足机器人导航需要速度指令兼顾执行响应与运动控制器特性。",
+      "llm_method_cn": "用可微分运动预测器建模执行响应，在离线模仿学习中更新融合深度与目标的视觉策略。",
+      "llm_result_cn": "在仿真轨迹与Unitree Go2实测中，预测与策略性能均得到提升。",
+      "llm_conclusion_cn": "该视觉策略学习框架面向四足平台，方法思路可迁移至其他视觉导航任务。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "end-to-end policy learning for visual UAV navigation",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}

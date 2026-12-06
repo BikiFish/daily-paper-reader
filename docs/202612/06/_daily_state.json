@@ -1,0 +1,25 @@
+{
+  "date": "20261206",
+  "date_label": "",
+  "generated_at": "2026-12-06 19:29:48 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.04842v1",
+      "route": "202612/06/2612.04842v1-learning-visual-navigation-policies-through-differentiable-motion-prediction",
+      "title": "Learning Visual Navigation Policies through Differentiable Motion Prediction",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "基于深度与目标的视觉导航策略学习",
+      "first_seen_at": "2026-12-06 19:29:48 UTC",
+      "updated_at": "2026-12-06 19:29:48 UTC"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "label": "2026-12-06",
+  "date": "2026-12-06",
+  "generated_at": "2026-12-06T19:29:49",
+  "count": 1,
+  "papers": [
+    {
+      "paper_id": "202612/06/2612.04842v1-learning-visual-navigation-policies-through-differentiable-motion-prediction",
+      "section": "quick",
+      "title_en": "Learning Visual Navigation Policies through Differentiable Motion Prediction",
+      "authors": "Longrui Yang, Nianjin Ye, Zhenyu Hou, Bo Yang, Bingling Huang, Yang Ren, Lei Hao, Lanpeng Jia",
+      "date": "2026-12-03",
+      "pdf": "https://arxiv.org/pdf/2612.04842v1",
+      "score": "6.0",
+      "evidence": "基于深度与目标的视觉导航策略学习",
+      "tldr": "该文针对四足机器人导航需考虑执行响应与运动控制的问题，提出通过可微分运动预测器学习紧凑视觉导航策略。预测器将状态与候选指令映射为未来位姿和速度，在离线模仿学习中保持冻结，用轨迹与足迹安全损失更新策略。策略融合深度、局部目标与运动历史生成速度指令。仿真与Unitree Go2实测表明预测与策略性能提升，为视觉导航策略学习提供可迁移思路。",
+      "tags": "query:uav-vision",
+      "abstract_en": "Quadruped navigation requires velocity commands that account for the execution response of the robot and its locomotion controller. We learn compact visual navigation policies through a differentiable motion predictor trained on recorded execution. The predictor maps measured states and candidate commands to future planar poses and body velocities. During offline imitation learning, it remains frozen while trajectory, footprint-aware safety, and reference endpoint losses update the policy through predicted motion. The policy combines depth, a local goal, recent commands, and causal motion history to generate forward-velocity and yaw-rate sequences. Evaluations on simulated trajectories and held-out Unitree Go2 recordings show improved prediction over analytic SE(2) integration. Closed-loop evaluation on 1,500 matched simulation episodes compares our framework with analytic-integration training and navigation baselines. On Cluttered-Hard, training through the learned predictor improves the in-goal rate from 92.93\\% to 95.20\\%. The deployed navigation model contains 5.39 million parameters and averages 12.00 ms per complete inference call on a Jetson Orin NX. We further deploy the policy on a physical Unitree Go2 through its existing locomotion controller.",
+      "source": "arxiv",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "errors": []
+}
