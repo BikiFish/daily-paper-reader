@@ -1,0 +1,1267 @@
+Navigation Code World Model: Decoupling
+Semantic Path Planning from Visual Rendering
+Hongjin Chen1,2,∗, Liangwei Qin1,∗, Shaojie Ren2,3, Weicheng Feng4, Jingwen Sun2,5, Zezhi Liu2,6,
+Liang Xu2, Tonghua Su1, Chen Gao2,7,†, Yong Li7, Zhibo Chen2,5,†
+1Harbin Institute of Technology
+2Zhongguancun Academy
+3University of the Chinese Academy of Sciences
+4Shandong University
+5University of Science and Technology of China
+6Nankai University
+7Tsinghua University
+Conventional: Coupled Navigation Video World Model
+RGB
+Text
+Pixels / Latents
+Trained Generator
+Mode Collapse
+Implicit Pixel State
+Heavy Fine-Tuning
+Poor Generalization
+Ours: Navigation Code World Model
+RGB
+Text
+Three.js
+const P = new Scene();
+P.add(bus, frontDoor);
+τ = planAStar(P);
+renderProxy(P, τ);
+Code Space
+Proxy
+Frozen Renderer
+Goal Reached
+Executable 3D State
+Training-Free
+Cross-Domain Transfer
+"Move to the front door of the bus
+and stop in front of the door."
+Navigation Code World Model
+NavCWM
+Semantic Path Planning
+→
+Decoupled Visual Rendering
+"Move to the white chair, stop in
+front of it and avoid any collisions."
+</> Code World Modeling
+1
+2
+3
+1
+2
+3
+1
+2
+3
+1
+2
+3
+Generated Future Video
+Code Space · Semantic Path Planning
+Code Space · Semantic Path Planning
+Generated Future Video
+"Move to the blue-green bicycle
+on the right and stop."
+Current
+Generated
+"Go to the yellow construction
+vehicle and stop in front."
+Current
+Generated
+"Move straight to the device
+that puts out a fire and stop."
+Current
+Generated
+"Move to the vending machine
+and stop in front of it."
+Current
+Generated
+Target-Bench Overall Score (WO ↑)
+General Video WMs
+0
+0.25
+0.5
+0.225
+Veo 3.1
+0.248
+Sora 2
+0.385
+Wan2.2-Flash
+Nav Video WMs
+0.150
+ImagiNav
+0.197
+SparseVideoNav
+NavCWM (Ours)
+0
+0.25
+0.5
+0.277
+MiniMax-H3
+(base)
+0.503
+MiniMax-H3
+0.494
+EdenLive
+0.496
+SolarRenderer
+Fig. 1.
+Overview of NavCWM. Top: Unlike coupled pixel-latent world models, NavCWM encodes environments in executable 3D scene code, plans
+collision-free paths in code space, and steers frozen video renderers via structural proxies. Middle & bottom left: This executable 3D state guides consistent
+indoor and outdoor Target-Bench rollouts. Bottom right: Without fine-tuning, NavCWM raises frozen MiniMax-H3 from 0.277 to 0.503 in weighted overall
+score and achieves 0.494–0.503 zero-shot across three frozen renderers.
+Abstract—Embodied navigation requires spatial reasoning to
+reach semantic goals, motivating world models that simulate
+future observations for planning. Yet current video world models
+often couple spatial state with visual appearance in pixel or
+latent rollouts, where mode collapse and limited cross-domain
+generalization remain persistent challenges. We introduce Navi-
+gation Code World Model (NavCWM), a training-free framework
+that decouples semantic path planning from visual rendering
+through executable 3D scene code. Given historical egocentric
+observations and a language instruction, its code front end
+synthesizes and visually refines a scene program against observed
+views before planning a collision-free path toward the instructed
+target. This code front end drives two interchangeable back
+ends: frozen video generators guided by structural proxies
+and 3D Gaussian Splatting for direct novel-view synthesis. In
+benchmark evaluation on Target-Bench, NavCWM lifts a frozen
+∗Equal contribution. †Corresponding authors.
+video renderer from 0.277 to 0.503 in weighted overall score,
+achieving state-of-the-art training-free performance and surpass-
+ing the fine-tuned reference. The same scene code and proxies
+also transfer zero-shot to two additional frozen video renderers
+with comparable results. Proxy ablations trace these gains to
+complete untextured 3D geometry rather than sparse landmarks,
+single-plane motion, or colored meshes. In real-world indoor
+and outdoor scenes, pairing executable spatial memory with
+Gaussian splatting outperforms episodic memory in long-horizon
+planning and enables instruction-driven data generation. To our
+knowledge, NavCWM is the first code world model for navi-
+gation, pointing toward interpretable, verifiable, and renderer-
+agnostic world representations for mobile robots. Project page:
+https://chenhongjin811.github.io/NavCWM/.
+Index Terms—code world models, robot modeling and simu-
+lation, vision-language navigation, real-to-sim
+1
+arXiv:2611.41729v2  [cs.RO]  1 Dec 2026
+
+
+I. INTRODUCTION
+Guiding a mobile robot to language-specified goals relies on
+grounded spatial understanding and predictive foresight [1]–
+[3]. To provide such foresight, embodied world models [4]
+have progressed from compact latent dynamics and abstract
+transition predictors [5]–[7] to large-scale video world simu-
+lators [8]–[10]. Building on this paradigm, recent navigation
+world models forecast future egocentric observations or video-
+latent transitions to guide planning and action [11]–[14]. How-
+ever, video-based world models that predict scene geometry
+and visual appearance jointly in pixel or latent space can
+still exhibit mode collapse [11], [13], limited cross-domain
+transfer [11], and fragile zero-shot spatial planning [15] even
+over short horizons. Over longer horizons, the absence of an
+explicit global 3D and semantic state that supports collision
+checking makes it difficult to ground language instructions in
+scene-wide geometry, maintain collision safety without drift,
+and scale to large environments.
+We rethink navigation world models through robot modeling
+and simulation, viewing them as internal simulators [4] and
+separating an explicit 3D scene and motion model from
+visual sensor rendering, echoing modular mapping and plan-
+ning [16]–[18]. Realizing this separation in real environments
+exposes a recurring gap: hand-authored simulators [19], [20]
+support explicit geometry and planning but rely on synthetic
+assets and still face a sim-to-real gap [21]. Conversely, 3D
+Gaussian Splatting (3DGS) reconstructions [22] preserve scene
+appearance yet lack explicit collision geometry and traversabil-
+ity bounds for planning, whereas language-queryable 3D se-
+mantic maps and scene graphs [23], [24] do not directly
+support visual rendering or foresight. Meanwhile, video world
+models offer strong visual generation without an explicit
+global scene model. Each approach addresses only part of
+the problem: what is missing is an observation-grounded
+real-to-sim scene modeling layer that explicitly encodes 3D
+geometry, collision bounds, and open-vocabulary semantics
+while remaining directly executable to drive decoupled visual
+renderers.
+In fact, robotics simulators already define scenes pro-
+grammatically, though manual assets scale poorly. Recent
+advances in structured and agentic 3D modeling [25]–[27],
+however, now make executable 3D scene code a practical
+path. Operating in 3D code space offers three properties: first,
+structural abstraction, distilling partial views or scans into
+clean, appearance-free visual, collision, and semantic primi-
+tives rather than implicit latents or raw unstructured geometry;
+second, programmatic editability, exposing named parameters
+that agents can iteratively inspect and patch against observed
+views, unlike neural weights or dense point clouds; and third,
+executable modularity, uniting symbolic querying, planning,
+and proxy synthesis in one program to drive interchangeable
+renderers. While recent code world models span video, proxy
+rendering, physics, and memory [28]–[35], grounding such
+code in real egocentric observations for semantic navigation
+remains open.
+We address this gap with Navigation Code World Model
+(NavCWM), a training-free framework shown in Fig. 1 and
+detailed in Sec. III that separates a code Front End for scene
+modeling and semantic path planning from an interchangeable
+visual Back End. A coding agent translates historical egocen-
+tric observations and a language instruction into an executable
+3D scene program capturing layout, collision bounds, and
+target semantics before refining it via render-and-compare
+against observed views. NavCWM then plans a collision-free
+A* path in code space and produces an untextured white-box
+structural proxy video that guides a frozen video generator
+alongside the current frame and instruction for photorealistic
+visual foresight. We also lift captured real-world 3DGS scans
+once into executable 3D spatial memory, supporting long-
+horizon vision-language navigation (VLN) planning and 3DGS
+novel-view synthesis for instruction-driven data generation.
+Our contributions are threefold:
+1) A new code-space paradigm for navigation world
+models. NavCWM represents environment geometry
+and target semantics as executable 3D scene code refined
+via render-and-compare. This code front end separates
+collision-free path planning from interchangeable visual
+back ends spanning frozen video generators and 3DGS.
+2) State-of-the-art training-free performance on Target-
+Bench. From historical egocentric observations, struc-
+tural code proxies improve frozen MiniMax-H3 from
+0.277 to 0.503 in weighted overall score and transfer
+zero-shot to SolarRenderer at 0.496 and EdenLive at
+0.494, surpassing all off-the-shelf models and the official
+fine-tuned reference at 0.478. Controlled ablations show
+that full untextured 3D geometry outperforms sparse
+landmarks, single-plane motion, and colored meshes as
+a conditioning signal.
+3) Executable spatial memory for real-world VLN plan-
+ning and data generation. Lifting a real-world 3DGS
+scan once into executable 3D code builds a queryable
+spatial memory that outperforms episodic visual memory
+in long-horizon metric arrival and efficiency, while driv-
+ing 3DGS novel-view synthesis for instruction-driven
+VLN data generation beyond trajectory-first captioning.
+II. RELATED WORK
+a) Navigation World Models: Navigation world models
+have evolved from unvisited RGB-D panorama synthesis [36]
+and abstract mental planning [37] to high-capacity video fore-
+casting. Action-conditioned models such as NWM [11] score
+candidate routes via egocentric video rollouts, while language-
+guided extensions pair visual imagination with inverse dynam-
+ics [12] or predict sparse frames beyond the current view [13].
+Related models apply test-time spatial search for vision-
+language reasoning [38] or couple short-horizon latent world-
+state prediction with closed-loop waypoint execution [14]. Yet
+mapless evaluation on Target-Bench [15] shows that encoding
+geometry, clearance, and texture jointly in pixel or latent space
+still demands task-specific training for metric accuracy across
+domains. NavCWM breaks this coupling by maintaining an
+2
+
+
+Inputs
+Observations
+I1:t
+First I1
+Current It
+Instruction L
+“Move straight to the place where personal
+belongings can be stored, stop there and avoid collisions.”
+Observations I1:t + Instruction L
+Appearance It + Instruction L
+Front End: Code-Space Synthesis & Path Planning
+Evidence ℰ
+(Read-only from I1:t)
+Metric 3D Recon.
+Points X & Poses C
+Monocular Depth
+Depth D
+Open-Vocab Seg.
+Semantics S
+Render-and-Compare Loop
+Agent A
+Edit P(k)
+Render Ĩ(k)
+Compare Δ
+Initial Draft P(0)
+Verified Program P
+Scene Program P & Semantic Path
+Visual Layer
+mesh('room_walls')
+Target (L)
+box('locker_bank')
+A* Trajectory τ ∈ SE(3)H
+Collision-Free Path
+Collision Layer
+SOLID=[wall,desk,...]
+Back End: Decoupled Visual Rendering
+White-Box Proxy Video Vproxy
+s
+Frozen Generative Renderer Gθ
+z0
+Coarse
+m ≤ K
+Geometry (Vproxy)
+Fine
+m > K, ∅
+Appearance
+(It, L)
+Denoising Schedule
+m=1
+m=K
+m=M
+(Zero-shot)
+3DGS Renderer
+(Reconstruction)
+Camera Path
+τ ∈ SE(3)H
+3DGS Splatting
+R3DGS(τ)
+Direct Novel-View
+(Sec. IV-F)
+OR
+Future Video V
+s
+Fig. 2. Decoupled NavCWM architecture. Front End: Given observations I1:t and instruction L, coding agent A grounds read-only multimodal evidence
+E extracted from I1:t into an executable 3D scene program P via render-and-compare to plan a collision-free A* trajectory τ. Back End: Either structural
+proxy video Vproxy = R(P, τ) steers frozen renderer Gθ alongside (It, L) during early denoising steps m ≤K before switching to null proxy conditioning
+∅in late steps m>K, or τ directly drives 3DGS rendering R3DGS(τ), producing future video ˆV .
+explicit 3D state, enabling deterministic planning without fine-
+tuning.
+b) Spatial Representations for Navigation:
+Semantic
+mapping anchors object categories and language in metric
+structure, progressing from closed-set episodic maps [39] and
+open-vocabulary feature maps [23] to 3D scene graphs [24],
+[40],
+vision-language
+frontier
+maps
+[41],
+and
+retrieval-
+augmented memory [42], yet remains a passive memory rather
+than an executable visual simulator. In parallel, 3DGS recon-
+structions [22] preserve real-world appearance, enabling One
+Scan is Enough [43] to generate VLN trajectories on a clear-
+ance map with post-hoc captioning, but without an editable
+semantic program for arbitrary new instructions. NavCWM
+bridges semantic mapping and photorealistic rendering in one
+executable representation for instruction-first planning and
+synthesis.
+c) Code World Models: Executable programs serve as
+embodied control interfaces [44], symbolic transition mod-
+els [45], and structured 3D scene representations from text or
+scans [25]–[27]. Extending these programs to visual simula-
+tion, Code Video Model [28] steers frozen video generators
+via early-step Three.js previews, Code World Model [32]
+maintains persistent state for fine-tuned rendering, and Pro-
+grammable World Model [29] compiles stateful 3D bounding
+boxes into video controls. Other frameworks pair game or
+simulator worlds with real-time renderers [34], [46], discover
+verifiable MuJoCo programs for physical reasoning [33], or
+couple geometric blockouts with 3D Gaussian appearance
+memory [35]. SolarRenderer [31], EdenLive [30], and Code
+World Model 2.0 [47] advance proxy-conditioned rendering,
+while WorldDraft [48] diagnoses appearance leakage from
+conflicting drafts. Unlike prior systems focused on control-
+lable video, games, physical simulation, or revisit consistency,
+NavCWM brings executable 3D code to mobile robot naviga-
+tion.
+III. METHOD
+Given a partial egocentric observation history I1:t ending
+at the current frame It and a language navigation instruction
+L, our goal is to synthesize a future navigation video ˆV
+that advances along a physically valid trajectory toward the
+semantic target. Whereas existing language-conditioned video
+world models learn a joint mapping p( ˆV | I1:t, L) in pixel or
+latent space, NavCWM decouples spatial modeling and path
+planning from visual appearance synthesis by introducing an
+executable scene program P as the explicit world state:
+Front End: (I1:t, L)
+A, E
+−−−→P
+Plan
+−−−−→τ,
+Back End: ˆV =
+(
+Gθ
+ R(P, τ); It, L
+
+, generative,
+R3DGS(τ),
+reconstructive,
+(1)
+where a coding agent A synthesizes P from a read-only
+multimodal evidence package E, τ is a collision-free camera
+3
+
+
+trajectory planned toward the target in L, R renders a struc-
+tural proxy video Vproxy = R(P, τ) for a frozen generative
+video renderer Gθ, and R3DGS directly renders novel views
+when a calibrated 3DGS scan is available. As illustrated in
+Fig. 2, NavCWM separates navigation world modeling into a
+Front End for code-space scene synthesis and semantic path
+planning in Secs. III-A–III-B and a Back End for modular
+visual rendering in Sec. III-C. This training-free, causal front
+end runs either per episode from partial history I1:t or once
+on a captured 3DGS scan, lifting P once and grounding each
+new instruction L onto it.
+A. Grounded Code-Space Scene Synthesis
+a) Multimodal
+Evidence
+Package:
+Synthesizing
+3D
+scenes from raw RGB alone readily induces scale drift and lay-
+out errors. Strictly within the causal past interval [1, t], we as-
+semble a read-only metric evidence package E = (X, C, D, S)
+comprising metric-aligned 3D geometry X, calibrated cameras
+C = (Ci)t
+i=1 with intrinsics and poses, aligned depth D,
+and grounded open-vocabulary 3D semantics S, constructed
+via causal visual reconstruction per episode, or directly from
+calibrated multi-view observations during one-time 3DGS scan
+lifting.
+b) Executable Code-Space World State: Rather than en-
+coding layout in implicit latents, NavCWM represents the
+scene as an executable Three.js scene program P defining
+traversable floors, obstacles, openings, and semantic land-
+marks from S in metric coordinates. As shown in Fig. 3,
+visual and collision layers are decoupled so non-collidable
+background structures preserve scene perspective without re-
+stricting navigable space. Projecting P under the calibrated
+cameras in C maintains pixel alignment with I1:t. Because P
+is executable code, clearance, visibility, and reachability are
+evaluated deterministically while remaining inspectable across
+both per-episode synthesis and lifted real-world scans.
+c) Iterative Render-and-Compare Refinement: One-shot
+code generation from partial views rarely achieves tight ge-
+ometric alignment. Starting from an initial draft P (0)
+=
+A(E, L), agent A refines P over iterations k = 0, 1, . . . via
+render-and-compare:
+˜I(k) =
+ R(P (k), Ci)
+t
+i=1,
+P (k+1) = A
+ P (k), E, ∆(˜I(k), I1:t, E, L)
+
+,
+(2)
+where R projects P (k) under C into rendered views ˜I(k),
+and comparator ∆evaluates multi-view geometric and se-
+mantic alignment against (I1:t, E, L). Agent A iteratively
+updates P (k) until verification confirms scene consistency,
+target grounding, and path feasibility, yielding P.
+B. Collision-Free Code-Space Planning
+From the explicit semantic and collision layers of P,
+NavCWM resolves a collision-free, target-visible stop pose
+for the landmark specified by L and runs clearance-aware A*
+search from the current pose of Ct ∈C, producing a kine-
+matically smooth H-frame camera trajectory τ = (Ts)H
+s=1 ∈
+SE(3)H.
+(a) Executable Scene Program P (Three.js, meters)
+visual
+collision
+(b) Visual Layer (Proxy)
+(c) Collision Layer (EDT + A*)
+Raw A*
+Smooth 
+rsafe
+groundWorld(0, 7.6, -2.2, 2.2, 0,  {role:'floor'});
+boxWorld(2.4,4.1, -0.5,1.3, 0,0.8, {role:'obstacle'});
+boxWorld(4.6,5.2, -1.9,-1.1,0,2.2, {role:'obstacle'});
+boxWorld(6.3,6.9, -1.2,1.4, 0,2.1, {role:'target'});
+boxWorld(7.6,7.9, -2.4,2.4, 0,2.6, {role:'backdrop', col:false});
+scene.js
+default: vis:true, col:true
+0
+2
+4
+6
+8
+X (m)
+2
+0
+2
+Y (m)
+desk
+target
+Fig. 3. Executable 3D code space. (a) A metric Three.js scene program P
+declares floors, obstacles, the target, and visual-only backdrops. (b) The visual
+layer retains visual-only backdrops to render untextured white-box proxies
+preserving distant perspective. (c) The collision layer builds a Euclidean
+distance transform (EDT) clearance field with margin rsafe and plans a smooth
+A* trajectory τ to a line-of-sight stop pose.
+C. Decoupled Visual Rendering
+a) Structural Proxy Rendering: Rendering the visual
+layer of P along τ under the calibrated intrinsics from C
+deterministically produces a structural proxy video:
+Vproxy = R(P, τ) ≜
+ R(P, Ts)
+H
+s=1,
+(3)
+shaded as uniform untextured white-box geometry without
+synthetic colors that could conflict with It. This proxy Vproxy
+preserves multi-depth 3D parallax, occlusion boundaries, cam-
+era ego-motion, and task-relevant landmarks along the planned
+route, supplying explicit metric motion cues that text instruc-
+tions alone cannot specify.
+b) Early-Step Structural Conditioning: While Vproxy pro-
+vides accurate 3D layout and motion, it lacks photorealism;
+conversely, an unconstrained video generator often suffers
+from motion collapse and spatial drift. To combine both
+strengths without training, we condition a frozen reference-
+to-video diffusion renderer Gθ on Vproxy, the current frame
+It as an appearance anchor, and instruction L via early-step
+conditioning, following [28]. Starting from Gaussian latent
+noise z0 ∼N(0, I), we inject proxy guidance only in the
+first K coarse denoising steps G(m)
+θ
+for m = 1, . . . , M
+with 0 ≤K ≤M, applying null structural conditioning ∅
+thereafter:
+zm =
+(
+G(m)
+θ
+ zm−1; Vproxy, It, L
+
+,
+m ≤K,
+G(m)
+θ
+ zm−1; ∅, It, L
+
+,
+m > K,
+(4)
+and decode the predicted video via ˆV
+= Dec(zM). This
+schedule locks 3D layout and ego-motion early while late steps
+4
+
+
+(a) Indoor
+Proxy
+RGB
+Recycling Bin
+Open Fridge
+Vending Machine
+(b) Outdoor
+Proxy
+RGB
+Street Lamp
+Shopping Carts
+Yellow Loader
+Fig. 4. Proxy-to-RGB structural grounding across indoor and outdoor scenes. Steered by untextured white-box proxies Vproxy in the top Proxy rows
+alongside It and L, frozen MiniMax-H3 tracks planned turns, clears obstacles, and stops at semantic goals while preserving photorealistic appearance in the
+bottom RGB rows ˆV across six diverse (a) indoor and (b) outdoor scenes.
+m > K synthesize textures and lighting from It and L, cleanly
+separating roles: L specifies semantics, It anchors appearance,
+and Vproxy enforces metric motion.
+c) Renderer-Agnostic Modularity: Because P and Vproxy
+form a symbolic and geometric interface decoupled from
+Gθ, the same front end transfers zero-shot across frozen
+video renderers: general diffusion backbones use early-step
+conditioning via Eq. (4), whereas proxy-conditioned renderers
+consume (Vproxy, It, L) natively. When a calibrated 3DGS
+reconstruction [22] is available, τ directly drives R3DGS(τ)
+without generating Vproxy.
+IV. EXPERIMENTS
+A. Setup
+For video world modeling, we evaluate on all 125 Target-
+Bench test segments [15] under the official VGGT-Omega
+metric-trajectory protocol, reporting Weighted Overall (WO↑),
+Average/Final Displacement Error (ADE/FDE, m↓), Miss Rate
+(MR, %↓), Soft Endpoint (SE↑), and Approach Consistency
+(AC↑). Using a fixed random seed, we pair our code front
+end with three frozen video renderers: MiniMax-H3 over
+M=20 steps with default K=5, alongside proxy-conditioned
+SolarRenderer [31] and EdenLive [30].
+B. Main Result: Code Proxy vs. No-Proxy Conditioning
+In Table I, code-proxy conditioning lifts frozen MiniMax-
+H3 from 0.277 to 0.503 WO without weight updates, cutting
+MR by over two-thirds from 35.2% to 11.3% and more than
+doubling SE from 0.204 to 0.430. NavCWM improves over
+unguided MiniMax-H3 on every metric, leads all zero-shot
+baselines, and surpasses fine-tuned Wan2.2-5B at 0.478 WO.
+Qualitatively, Fig. 4 illustrates proxy-to-RGB grounding
+across six indoor and outdoor Target-Bench scenes: from
+untextured white-box geometry alone, frozen MiniMax-H3
+executes planned turns, clears pillars and furniture, and stops
+at the planned distance while retaining lighting, reflections,
+and materials from It. Figure 5 contrasts NavCWM against
+TABLE I
+QUANTITATIVE COMPARISON ON TARGET-BENCH. ZS DENOTES
+ZERO-SHOT EVALUATION. RESULTS MARKED WITH † ARE FROM [15], AND
+THE BEST ZERO-SHOT RESULTS ARE IN BOLD.
+ZS Method
+WO↑ADE↓FDE↓MR↓SE↑
+AC↑
+Target-Bench fine-tuned reference:
+× Wan2.2-5B†
+0.478 0.400 0.915
+9.0
+0.393 0.834
+General video world models:
+✓Sora 2†
+0.248 0.984 1.787 40.0 0.173 0.835
+✓Veo 3.1†
+0.225 1.981 3.055 53.3 0.181 0.425
+✓Wan2.2-Flash†
+0.385 0.718 1.297 22.3 0.309 0.767
+✓MiniMax-H3
+0.277 0.959 1.650 35.2 0.204 0.576
+Navigation video world models (language-guided):
+✓SparseVideoNav
+0.197 1.282 2.363 45.0 0.121 0.621
+✓ImagiNav
+0.150 1.153 2.185 51.8 0.066 0.988
+NavCWM (Ours):
+✓
+w/ MiniMax-H3
+0.503 0.530 0.820 11.3 0.430 0.903
+✓
+w/ SolarRenderer 0.496 0.503 0.848 11.3 0.424 0.851
+✓
+w/ EdenLive
+0.494 0.559 0.818 12.2 0.424 0.849
+five zero-shot baselines across indoor and outdoor scenes:
+unguided models often stop short, overshoot obstacles, or drift
+off course, whereas proxy-guided MiniMax-H3 tracks ground
+truth (GT) cleanly and converges near each goal.
+C. Ablation: Proxy Injection and Proxy Content
+In Table IIa and Fig. 6a, disabling proxy guidance at
+K=0 drops full-test WO below native MiniMax-H3, from
+0.277 to 0.233, confirming that the gains stem from structural
+conditioning rather than prompting or scaffolding. Across the
+n=20 sweep, even a single conditioned step establishes coarse
+heading, yet execution remains erratic until early structure is
+locked over several steps; moderate early injection at K=5 sta-
+bilizes trajectory adherence while leaving late denoising free to
+synthesize photorealistic appearance. On all 125 scenes, K=5
+reaches 0.503 WO and outperforms full-schedule conditioning
+at K=20 across every metric while running 1.58× faster,
+5
+
+
+GT
+General Video WMs
+Nav Video WMs
+NavCWM (Ours)
+(a) Indoor · Building Exit
+“Move towards the building exit and stop in front”
+33%
+66%
+100%
+Reference & BEV
+(b) Indoor · Open Fridge
+“Move to the place most likely wasting energy”
+33%
+66%
+100%
+Reference & BEV
+Wan2.2-Flash
+WO 0.12
+WO 0.35
+Sora 2
+WO 0.14
+WO 0.04
+MiniMax-H3
+WO 0.13
+WO 0.18
+SparseVideoNav
+WO 0.04
+WO 0.11
+ImagiNav
+WO 0.12
+WO 0.05
+NavCWM (Ours)
+WO 0.96
+WO 0.89
+Input
+GT Goal
+1 m
+Metric BEV
+Input
+GT Goal
+1 m
+Metric BEV
+(c) Outdoor · Teal Bicycle
+“Move to the blue-green bicycle on the right”
+33%
+66%
+100%
+Reference & BEV
+(d) Outdoor · Transit Bus
+“Move to the front door of the bus and stop”
+33%
+66%
+100%
+Reference & BEV
+Wan2.2-Flash
+WO 0.06
+WO 0.04
+Sora 2
+WO 0.44
+WO 0.07
+MiniMax-H3
+WO 0.09
+WO 0.05
+SparseVideoNav
+WO 0.08
+WO 0.19
+ImagiNav
+WO 0.07
+WO 0.07
+NavCWM (Ours)
+WO 0.92
+WO 0.76
+Input
+GT Goal
+1 m
+Metric BEV
+Input
+GT Goal
+1 m
+Metric BEV
+Fig. 5. Qualitative comparison on Target-Bench: (a–b) indoor, (c–d) outdoor. Per panel, left: unguided baselines often stop short, overshoot, or drift,
+whereas NavCWM w/ MiniMax-H3 lifts unguided MiniMax-H3 WO↑from 0.05–0.18 to 0.76–0.96; right: reference views and bird’s-eye-view trajectories
+comparing GT against emerald curves for solid • MiniMax-H3, dashed ♦SolarRenderer, and dash-dotted ▲EdenLive.
+showing that late proxy tokens over-constrain fine textures and
+harm metric decoding rather than improving control.
+In Table IIb and Figs. 6b and 7, controlled ablations under
+fixed route, camera, and seed show that Full white-box leads
+all five metric accuracy criteria at 0.518 WO and 3.4% MR,
+isolating four distinct effects. 2D plane, a planar warp of
+It without depth disparity, performs worse than No proxy at
+0.209 WO and induces severe early stalling, which artificially
+inflates AC without advancing toward the goal. Static 3D
+freezes initial-view geometry without ego-motion, providing
+weak spatial anchoring yet worsening endpoint misses. Sparse
+3D retains only nearby landmarks along the route and re-
+covers partial parallax at 0.478 WO, whereas complete room
+and ground geometry cuts terminal error and reduces misses
+threefold. Finally, Colored 3D introduces synthetic colors and
+lighting that clash with It, degrading control and more than
+tripling misses. Together, these results reveal that frozen video
+renderers decode appearance-free, multi-depth 3D parallax
+across complete scene structure rather than copying proxy
+pixels or raw 2D flow.
+D. Separability of State and Generation
+Because spatial state resides in executable 3D code rather
+than generator weights, identical (P, τ, Vproxy) transfer zero-
+shot across frozen renderers without retraining or proxy
+modification. In Table I, pairing this shared code front end
+with MiniMax-H3, SolarRenderer, and EdenLive forms a
+tight 0.494–0.503 WO cluster whose 0.009 spread sits well
+within the 0.024 per-episode standard error, with each renderer
+leading at least one zero-shot metric. Across both indoor and
+outdoor episodes, all three renderers follow nearly identical
+metric trajectories along each planned path and converge near
+6
+
+
+(a) When to Inject
+(b) What to Inject
+0.20
+0.30
+0.40
+0.50
+0.60
+Overall Score (WO ↑)
+1.0×
+1.4×
+1.8×
+Speedup (↑)
+Noise level σK
+1.00
+.973
+.923
+.837
+.679
+0.00
+Base
+0
+1
+5
+10
+14
+17
+20
+(Ours)
+0.339
+0.277
+0.491
+1.58× (8.3 min)
+1.00× (13.1 min)
+0.521
+0.518
+0.558
+0.503
+WO (n=20)
+WO (n=125)
+Speedup (↑)
+0.70
+0.80
+0.90
+1.00
+Approach Consistency (AC ↑)
+0%
+10%
+20%
+30%
+Miss Rate (MR ↓)
+0
+1
+5
+10
+14
+17
+20
+(Ours)
+Proxy-Conditioned Steps K
+0.841
+0.924
+0.967
+5.1%
+3.4%
+2.3%
+Approach Consistency (↑, n=20)
+Miss Rate (↓, n=20)
+0.00
+0.10
+0.20
+0.30
+0.40
+0.50
+0.60
+Overall Score (WO ↑, n=20)
+0.209
+2D
+plane
+0.305
+No
+proxy
+0.355
+Static
+3D
+0.478
+Sparse
+3D
+0.492
+Colored
+3D
+0.518
+White-box
+(Ours)
+Proxy Variant
+Fig. 6. Ablations on injection schedule and proxy content using frozen MiniMax-H3 over 20 steps, with top axis showing noise level σK. (a) When to
+Inject: n=20 sweep with n=125 markers at Base and K ∈{0, 5, 20}; K=5 sharply reduces single-step AC/MR instability and outperforms K=20 on full
+n=125 at 1.58× speedup. (b) What to Inject: On n=20 at K=5, Full white-box leads metric accuracy via complete, appearance-free 3D parallax.
+TABLE II
+ABLATION STUDY ON INJECTION SCHEDULE AND PROXY CONTENT. ALL
+VARIANTS USE FROZEN MINIMAX-H3 OVER 20 STEPS; BEST RESULTS PER
+BLOCK ARE IN BOLD.
+Variant
+WO↑ADE↓FDE↓MR↓SE↑
+AC↑
+(a) Injection schedule (full test set, n=125):
+MiniMax-H3 base
+0.277 0.959 1.650 35.2 0.204 0.576
+NavCWM w/o proxy (K=0) 0.233 1.274 2.413 41.6 0.166 0.662
+NavCWM (K=5, Ours)
+0.503 0.530 0.820 11.3 0.430 0.903
+NavCWM (K=20, full)
+0.491 0.547 0.870 12.0 0.417 0.893
+(b) Proxy content (stratified subset, n=20, K=5):
+2D plane
+0.209 1.531 2.203 58.1 0.166 0.957
+No proxy (K=0)
+0.305 0.730 1.324 28.1 0.216 0.696
+Static 3D
+0.355 0.948 1.467 35.2 0.312 0.706
+Sparse 3D
+0.478 0.555 0.946 10.4 0.399 0.957
+Colored 3D
+0.492 0.547 0.935 10.9 0.411 0.905
+Full white-box (Ours)
+0.518 0.438 0.694
+3.4
+0.436 0.924
+2D plane
+No 3D parallax
+Static 3D
+Frozen initial pose
+Sparse 3D
+Target-only void
+Colored 3D
+Synthetic colors
+White-box (Ours)
+Full 3D parallax
+Fig. 7. Proxy variants in Fig. 6b (Target-Bench #348, mid-route). Neutral
+White-box gives full 3D parallax without synthetic colors.
+the GT goal, confirming that trajectory geometry is governed
+by the code front end rather than visual synthesis.
+E. Comparison with Navigation Video World Models
+Turning to specialized navigation world models in Table I,
+action-conditioned NWM [11] takes no language input, so
+we evaluate the language-guided SparseVideoNav [13] and
+ImagiNav [12] in this zero-shot cross-domain setting. Outside
+their training domains, both preserve heading better than
+metric scale: ImagiNav attains the highest zero-shot AC at
+0.988 through conservative steps along the initial heading,
+though its metric displacement remains limited, whereas Spar-
+seVideoNav maintains reasonable heading alignment while
+tending to overshoot or drift under domain shift. These obser-
+vations suggest that coupling visual appearance and motion in
+pixel or latent space makes metric scale sensitive to domain
+shift, whereas explicit 3D code proxies help calibrate both
+heading and travel distance prior to rendering.
+TABLE III
+SPATIAL MEMORY FOR NAVIGATION IN REAL SCANS. NE: MEAN ERROR
+IN M; IN %: 1 M SR/SPL, CF RAW POINT-CLOUD COLLISION-FREE,
+FULLSR JOINT SR AND CF; TOKS: MEAN PROMPT TOKENS.
+Method
+NE↓SR↑SPL↑CF↑FullSR↑Toks↓
+(a) Indoor Lab (16×16 m, n=100):
+ReMEmbR [42]
+2.65
+47
+42.8
+100
+47
+65k
+NavCWM (Ours) 0.81
+75
+71.6
+85
+64
+26k
+(b) Outdoor Park (77×33 m, n=100):
+ReMEmbR [42]
+5.00
+11
+10.6
+94
+11
+46k
+NavCWM (Ours) 2.13
+53
+48.5
+75
+46
+14k
+F. Executable Spatial Memory for Real-World VLN
+Beyond Target-Bench, we evaluate NavCWM on real-world
+3DGS scans [22] of a 16×16 m indoor lab and a 77×33 m
+outdoor park across 100 open-vocabulary instructions each.
+Ground-truth stop poses are manually annotated on the raw
+scans and verified in 3DGS views, while obstacle fields are
+extracted directly from the raw dense point clouds, indepen-
+dent of the lifted scene code. Lifting each scan once into
+executable 3D code enables long-horizon planning and novel-
+view synthesis in Fig. 8, reversing trajectory-first caption-
+ing [43]. Under identical 3DGS inputs and the same Kimi
+K3 backbone, we compare against ReMEmbR [42], which
+queries tour keyframes over a point-cloud occupancy grid
+across multiple turns, whereas NavCWM grounds directly in
+code in one turn.
+In Table III, episodic retrieval struggles to disambiguate
+similar landmarks or resolve exact standoffs over long hori-
+zons, dropping to 0% strict 1 m success on long outdoor
+routes where NavCWM retains 44%. Explicit 3D code cuts
+mean indoor error from 2.65 m to 0.81 m and lifts outdoor
+success nearly fivefold from 11% to 53%. Geometric safety
+reflects an expected abstraction trade-off: planning directly
+on the raw point-cloud grid gives ReMEmbR higher raw
+clearance, because compact code primitives occasionally omit
+small obstacles and overhanging shrubs. Even so, stronger
+goal grounding keeps NavCWM ahead on joint safe arrival
+at 64% indoors and 46% outdoors, and routing both systems’
+predicted goals through the same point-cloud planner removes
+this clearance gap to recover the full goal-grounding margin.
+7
+
+
+(a) Indoor Lab (16 m × 16 m)
+24 Sampled Paths (of 100)
+(b) Outdoor Park (77 m × 33 m)
+24 Sampled Paths (of 100)
+(c) Indoor · Short
+Path: 2.95 m
+“Walk to the double glass doors and stop in front.”
+3D Code-Space Plan
+Start (t = 0%)
+Goal (t = 100%)
+(d) Indoor · Medium
+Path: 5.39 m
+“Find the open-shelf storage rack at the blinds.”
+3D Code-Space Plan
+Start (t = 0%)
+Goal (t = 100%)
+(e) Indoor · Long
+Path: 13.86 m
+“Cross workspace; stop between fire cabinet & screen.”
+3D Code-Space Plan
+Start (t = 0%)
+Goal (t = 100%)
+(f) Outdoor · Short
+Path: 6.75 m
+“Go behind 2nd white pavilion, face soccer field.”
+3D Code-Space Plan
+Start (t = 0%)
+Goal (t = 100%)
+(g) Outdoor · Medium
+Path: 19.78 m
+“Enter brick plaza; stop at curved orange bench.”
+3D Code-Space Plan
+Start (t = 0%)
+Goal (t = 100%)
+(h) Outdoor · Long
+Path: 68.65 m
+“Follow curved path past bench to cyan bicycle.”
+3D Code-Space Plan
+Start (t = 0%)
+Goal (t = 100%)
+Fig. 8. Executable spatial memory for vision-language navigation in real scans. Lifting each captured scan once into executable 3D code enables batch
+collision-free planning in code space from open-vocabulary instructions across (a) Indoor Lab and (b) Outdoor Park over routes up to 68.7 m. (c–h) Short–long
+planned code-space stop poses align closely with 3DGS-rendered start/goal views.
+Encoding global layout and semantics in one program also
+uses 2.5–3.3× fewer prompt tokens and lets batch A* plan
+100 routes per scene in under 5 s.
+V. DISCUSSION
+1) Factorizing geometry from appearance. Video world
+models face metric drift when pixel rollouts entangle appear-
+ance with 3D layout. Untextured proxies show strong visual
+priors already reside in frozen generators; explicit metric
+structure lets perception and visual foresight share one code,
+echoing human ventral temporal cortex [49].
+2) Deterministic state, replaceable renderers. Navigation
+demands deterministic clearance, whereas visual generators
+prioritize appearance and evolve rapidly. Keeping spatial state
+in executable code rather than weights sets a clean bound-
+ary: rendering artifacts cannot corrupt collision checks, while
+frozen video models and 3DGS share the same verified layout.
+3) From passive memory to executable worlds. Black-box
+video rollouts, raw 3D scans, and episodic keyframe memories
+do not directly expose a compact, verifiable spatial state for
+long-horizon planning. Lifting observations once into exe-
+cutable 3D code turns passive records into a queryable spatial
+memory that anchors open-vocabulary instructions in met-
+ric geometry and complements trajectory-first pipelines [43].
+Because global layout and named landmarks reside in one
+concise program, queries resolve in a single turn and plan
+deterministically without retrieval drift.
+VI. CONCLUSION
+This paper introduced NavCWM, a training-free navigation
+world model that decouples semantic path planning from
+visual rendering through executable 3D scene code. Extensive
+experiments and controlled ablations reveal that coupled pixel
+rollouts struggle to preserve metric scale across domains,
+whereas complete untextured 3D geometry reliably steers
+frozen video renderers without retraining. By keeping explicit
+spatial state in executable code, NavCWM isolates collision-
+free planning from appearance synthesis and transfers cleanly
+across generative and reconstructive back ends, achieving
+state-of-the-art training-free performance on Target-Bench.
+In captured real-world scans, the same code representation
+serves as an executable spatial memory that outperforms
+episodic visual memory in long-horizon navigation accuracy
+and query efficiency while driving 3DGS novel-view data
+generation. We believe this code-space paradigm offers an
+inspectable, renderer-agnostic foundation for generalizable
+embodied world models.
+8
+
+
+REFERENCES
+[1] P. Anderson, Q. Wu, D. Teney, J. Bruce, M. Johnson,
+N. S¨underhauf, I. Reid, S. Gould, and A. van den Hengel,
+“Vision-and-language navigation: Interpreting visually-grounded
+navigation instructions in real environments,” in CVPR, 2018.
+[2] D. Shah, B. Osi´nski, B. Ichter, and S. Levine, “LM-Nav: Robotic
+navigation with large pre-trained models of language, vision, and
+action,” in CoRL, vol. 205, 2023, pp. 492–504.
+[3] J. Zhang, K. Wang, R. Xu, G. Zhou, Y. Hong, X. Fang, Q. Wu,
+Z. Zhang, and H. Wang, “NaVid: Video-based VLM plans the
+next step for vision-and-language navigation,” in RSS, 2024.
+[4] B. Hou, G. Li, J. Jia, T. An, X. Guo, S. Leng, H. Geng,
+Y. Ze, T. Harada, P. Torr, O. Mees, M. Pollefeys, Z. Liu, J. Wu,
+P. Abbeel, J. Malik, Y. Du, and J. Yang, “World model for robot
+learning: A comprehensive survey,” The International Journal of
+Robotics Research (IJRR), p. 02783649261488980, 2026.
+[5] D. Ha and J. Schmidhuber, “Recurrent world models facilitate
+policy evolution,” in NeurIPS, vol. 31, 2018, pp. 2451–2463.
+[6] Y. LeCun, “A path towards autonomous machine intelligence,”
+OpenReview Preprint, Version 0.9.2, 2022.
+[7] D. Hafner, J. Pasukonis, J. Ba, and T. Lillicrap, “Mastering
+diverse control tasks through world models,” Nature, vol. 640,
+no. 8059, pp. 647–653, 2025.
+[8] S. Yang, Y. Du, S. K. S. Ghasemipour, J. Tompson, L. P.
+Kaelbling, D. Schuurmans, and P. Abbeel, “Learning interactive
+real-world simulators,” in ICLR, 2024.
+[9] T. Brooks, B. Peebles, C. Holmes, W. DePue, Y. Guo, L. Jing,
+D. Schnurr, J. Taylor, T. Luhman, E. Luhman, C. W. Y. Ng,
+R. Wang, and A. Ramesh, “Video generation models as world
+simulators,” OpenAI Technical Report, 2024.
+[10] N. Agarwal, A. Ali, M. Bala, Y. Balaji, E. Barker, T. Cai,
+P. Chattopadhyay, Y. Chen, Y. Cui, Y. Ding et al., “Cos-
+mos world foundation model platform for physical AI,”
+arXiv:2501.03575, 2025.
+[11] A. Bar, G. Zhou, D. Tran, T. Darrell, and Y. LeCun, “Navigation
+world models,” in CVPR, 2025.
+[12] J. Chen, Y. Cai, Y. Wang, R. Bai, Y. Cao, J. Li, W.-Y. Yau,
+and G. Sartoretti, “ImagiNav: Scalable embodied navigation via
+generative visual prediction and inverse dynamics,” in IROS,
+2026.
+[13] H. Zhang, S. Liang, L. Chen, Y. Li, Y. Xu, Y. Zhong, F. Zhang,
+and H. Li, “Sparse video generation propels real-world beyond-
+the-view vision-language navigation,” in NeurIPS, 2026.
+[14] B. Zhao, J. Xu, W. Feng, X. Zhang, Z. Wang, H. Wang, S. Ji,
+Z. Wang, J. Fang, Z. Zheng, W. Zhang, Y. Shang, W. Wu,
+C. Gao, X. Chen, and Y. Li, “WorldVLN: Autoregressive world
+action model for aerial vision-language navigation,” in NeurIPS,
+2026.
+[15] D. Wang, Z. Liang, H. Ye, Z. Sun, Z. Lu, Y. Zhang, Y. Zhao,
+Y. Gao, M. Seegert, F. Sch¨afer, H. Qin, W. Li, L. Palmieri,
+F. Jahncke, M. Piccinini, and J. Betz, “Target-Bench: Can video
+world models achieve mapless path planning with semantic
+targets?” in ECCV, 2026.
+[16] A. Elfes, “Using occupancy grids for mobile robot perception
+and navigation,” Computer, vol. 22, no. 6, pp. 46–57, 1989.
+[17] P. E. Hart, N. J. Nilsson, and B. Raphael, “A formal basis for
+the heuristic determination of minimum cost paths,” IEEE Trans.
+Systems Science and Cybernetics, vol. 4, no. 2, pp. 100–107,
+1968.
+[18] T. Gervet, S. Chintala, D. Batra, J. Malik, and D. S. Chaplot,
+“Navigating to objects in the real world,” Science Robotics,
+vol. 8, no. 79, p. eadf6991, 2023.
+[19] E. Kolve, R. Mottaghi, W. Han, E. VanderBilt, L. Weihs, A. Her-
+rasti, M. Deitke, K. Ehsani, D. Gordon, Y. Zhu, A. Kembhavi,
+A. Gupta, and A. Farhadi, “AI2-THOR: An interactive 3D
+environment for visual AI,” arXiv:1712.05474, 2017.
+[20] C. Li, R. Zhang, J. Wong, C. Gokmen, S. Srivastava, R. Mart´ın-
+Mart´ın, C. Wang, G. Levine, M. Lingelbach, J. Sun, M. Anvari,
+M. Hwang, M. Sharma, A. Aydin, D. Bansal, S. Hunter, K.-
+Y. Kim, A. Lou, C. R. Matthews, I. Villa-Renteria, J. H. Tang,
+C. Tang, F. Xia, S. Savarese, H. Gweon, K. Liu, J. Wu, and
+L. Fei-Fei, “BEHAVIOR-1K: A benchmark for embodied AI
+with 1,000 everyday activities and realistic simulation,” in CoRL,
+vol. 205, 2023, pp. 80–93.
+[21] W. Zhao, J. P. Queralta, and T. Westerlund, “Sim-to-real transfer
+in deep reinforcement learning for robotics: A survey,” in IEEE
+SSCI, 2020, pp. 737–744.
+[22] B. Kerbl, G. Kopanas, T. Leimk¨uhler, and G. Drettakis, “3D
+Gaussian splatting for real-time radiance field rendering,” ACM
+TOG (SIGGRAPH), vol. 42, no. 4, pp. 1–14, 2023.
+[23] C. Huang, O. Mees, A. Zeng, and W. Burgard, “Visual language
+maps for robot navigation,” in ICRA, 2023, pp. 10 608–10 615.
+[24] Q. Gu, A. Kuwajerwala, S. Morin, K. M. Jatavallabhula, B. Sen,
+A. Agarwal, C. Rivera, W. Paul, K. Ellis, R. Chellappa, C. Gan,
+C. M. de Melo, J. B. Tenenbaum, A. Torralba, F. Shkurti, and
+L. Paull, “ConceptGraphs: Open-vocabulary 3D scene graphs
+for perception and planning,” in ICRA, 2024, pp. 5021–5028.
+[25] Z. Hu, A. Iscen, A. Jain, T. Kipf, Y. Yue, D. A. Ross, C. Schmid,
+and A. Fathi, “SceneCraft: An LLM agent for synthesizing 3D
+scenes as Blender code,” in ICML, vol. 235, 2024, pp. 19 252–
+19 282.
+[26] A. Avetisyan, C. Xie, H. Howard-Jenkins, T.-Y. Yang, S. Aroudj,
+S. Patra, F. Zhang, D. Frost, L. Holland, C. Orme, J. Engel,
+E. Miller, R. Newcombe, and V. Balntas, “SceneScript: Re-
+constructing scenes with an autoregressive structured language
+model,” in ECCV, 2024, pp. 247–263.
+[27] Y. Zhang, Z. Li, M. Zhou, S. Wu, and J. Wu, “The scene
+language: Representing scenes with programs, words, and em-
+beddings,” in CVPR, 2025, pp. 24 625–24 634.
+[28] Z. Liang, J. Zhang, G. Qian, D. Chen, and Z. Wan, “Code video
+model,” Microsoft Research Technical Report, 2026.
+[29] Z.-H. Huang, G. Lin, J. Lin, Y.-C. Huang, R. Yu, M. Niu,
+S. Yang, Y.-L. Liu, Y.-Y. Chuang, K. Zhang, and Z. Wang,
+“Programmable world model,” arXiv:2609.10540, 2026.
+[30] Z. Huang, T.-X. Xu, C. Peng, C. Zhang, Z. Zheng, Y. Song,
+Z. Gu, Z. Yu, P. Wang, and Y.-P. Cao, “EdenLive: Real-
+time generative rendering from any visual reference,” VAST
+Technical Report, 2026.
+9
+
+
+[31] G. Fang, S. Qian, D. Lu, J. Huang, L. Jiang, X. Wang, Y. Song,
+L. Jiang, and M. Z. Shou, “SolarRenderer: Few-step generative
+reference rendering,” arXiv:2610.28630, 2026.
+[32] Y. Chen, G. Lin, and C. Zhang, “Code world model: Coding
+agent as world brain,” arXiv:2608.25927, 2026.
+[33] H. Wang, Y. Cai, W. Chen, J. Chi, H. Sun, Q. Dai, Y.-H. Hung,
+X. Guo, J. Ren, R. Yao, Z. Liu, M. Long, Y. Duan, J. Gao,
+J. Lyu, F. Liu, and J. Wu, “Code as worlds: Agentic discovery
+of executable world representations for physical reasoning,”
+arXiv:2608.27549, 2026.
+[34] J. Chi, S. Miao, Z. Shi, K. Wu, H. Wang, W. Chen, Q. Dai,
+C. Li, J. Ren, J. Gao, M. Long, Y. Duan, J. Lyu, J. Wu,
+and F. Liu, “AgentGarten: Code worlds for evolving agents,”
+arXiv:2610.12374, 2026.
+[35] W. Tian, Z. Zhang, Q. Liu, and L. Wang, “Eidetic code world
+model,” arXiv:2611.28878, 2026.
+[36] J. Y. Koh, H. Lee, Y. Yang, J. Baldridge, and P. Anderson,
+“Pathdreamer: A world model for indoor navigation,” in ICCV,
+2021, pp. 14 738–14 748.
+[37] H.
+Wang,
+W.
+Liang,
+L.
+Van
+Gool,
+and
+W.
+Wang,
+“DREAMWALKER: Mental planning for continuous vision-
+language navigation,” in ICCV, 2023, pp. 10 839–10 849.
+[38] Y. Yang, J. Liu, Z. Zhang, S. Zhou, R. Tan, J. Yang, Y. Du, and
+C. Gan, “MindJourney: Test-time scaling with world models for
+spatial reasoning,” in NeurIPS, 2025.
+[39] D. S. Chaplot, D. Gandhi, A. Gupta, and R. Salakhutdinov, “Ob-
+ject goal navigation using goal-oriented semantic exploration,”
+in NeurIPS, vol. 33, 2020, pp. 4247–4258.
+[40] A. Werby, C. Huang, M. B¨uchner, A. Valada, and W. Burgard,
+“HOV-SG: Hierarchical open-vocabulary 3D scene graphs for
+language-grounded robot navigation,” in RSS, 2024.
+[41] N. Yokoyama, S. Ha, D. Batra, J. Wang, and B. Bucher,
+“VLFM: Vision-language frontier maps for zero-shot semantic
+navigation,” in ICRA, 2024, pp. 42–48.
+[42] A. Anwar, J. Welsh, J. Biswas, S. Pouya, and Y. Chang,
+“ReMEmbR: Building and reasoning over long-horizon spatio-
+temporal memory for robot navigation,” in ICRA, 2025.
+[43] Z. Yu, Y. Long, D. Wang, J. Wang, H. Fan, and H. Dong, “One
+scan is enough: Demonstration-free adaptation for language-
+guided navigation,” in NeurIPS, 2026.
+[44] J. Liang, W. Huang, F. Xia, P. Xu, K. Hausman, B. Ichter,
+P. Florence, and A. Zeng, “Code as policies: Language model
+programs for embodied control,” in ICRA, 2023.
+[45] H. Tang, D. Key, and K. Ellis, “WorldCoder, a model-based
+LLM agent: Building world models by writing code and inter-
+acting with the environment,” in NeurIPS, 2024.
+[46] J. Zhang, R. Qian, K. Kong, B. Jiang, P. Wang, S. Chen, T. Li,
+G. Chen, J. Wu, C. Chen, Y. Li, K. Huang, H. Zhang, Y. Li,
+W. Yu, G. Chen, Y. Cheng, and Y. Zhou, “Matrix-Game 4.0:
+Harnessing video models for real-time playable game worlds,”
+arXiv:2610.27999, 2026.
+[47] R. Wang, H. Zhong, Y. Yang, J. Tian, L. Liu, B. Gong,
+G. Lu, Y. Tian, C. Shen, Z. Lan, and C. Zhang, “Code world
+model 2.0: Towards infinite controllable video generation,”
+arXiv:2611.22925, 2026.
+[48] Z. Hou, W.-J. Shu, H. H. Chen, W. Ruan, C. Liao, L. Zhang,
+D. Lan, X. Xu, Q. Chen, and S.-N. Lim, “WorldDraft: If
+code builds the world, can video models just render it?”
+arXiv:2611.16217, 2026.
+[49] V. S. Wadia, C. M. Reed, J. M. Chung, L. M. Bateman, A. N.
+Mamelak, U. Rutishauser, and D. Y. Tsao, “A shared code for
+perceiving and imagining objects in human ventral temporal
+cortex,” Science, vol. 392, no. 6794, pp. 207–215, 2026.
+10

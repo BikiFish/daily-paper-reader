@@ -1,0 +1,25 @@
+{
+  "date": "20261207",
+  "date_label": "",
+  "generated_at": "2026-12-07 20:00:18 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.41729v2",
+      "route": "202612/07/2611.41729v2-navigation-code-world-model-decoupling-semantic-path-planning-from-visual-rendering",
+      "title": "Navigation Code World Model: Decoupling Semantic Path Planning from Visual Rendering",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "通过解耦世界模型规划无碰撞路径的视觉具身导航",
+      "first_seen_at": "2026-12-07 20:00:18 UTC",
+      "updated_at": "2026-12-07 20:00:18 UTC"
+    }
+  ]
+}

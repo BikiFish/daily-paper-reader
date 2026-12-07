@@ -1,0 +1,24 @@
+{
+  "label": "2026-12-07",
+  "date": "2026-12-07",
+  "generated_at": "2026-12-07T20:00:20",
+  "count": 1,
+  "papers": [
+    {
+      "paper_id": "202612/07/2611.41729v2-navigation-code-world-model-decoupling-semantic-path-planning-from-visual-rendering",
+      "section": "quick",
+      "title_en": "Navigation Code World Model: Decoupling Semantic Path Planning from Visual Rendering",
+      "authors": "Hongjin Chen, Liangwei Qin, Shaojie Ren, Weicheng Feng, Jingwen Sun, Zezhi Liu, Liang Xu, Tonghua Su, Chen Gao, Yong Li, Zhibo Chen",
+      "date": "2026-11-30",
+      "pdf": "https://arxiv.org/pdf/2611.41729v2",
+      "score": "6.0",
+      "evidence": "通过解耦世界模型规划无碰撞路径的视觉具身导航",
+      "tldr": "现有视频世界模型将空间状态与视觉外观耦合在像素或潜空间推演中，易出现模式坍塌且跨域泛化不足。作者提出免训练的导航代码世界模型NavCWM，用可执行三维场景代码解耦语义路径规划与视觉渲染，先依据历史自我中心观测合成并精修场景程序，再规划通往语言指定目标的无碰撞路径。该框架为视觉导航中的规划与感知融合提供了新范式。",
+      "tags": "query:uav-vision",
+      "abstract_en": "Embodied navigation requires spatial reasoning to reach semantic goals, motivating world models that simulate future observations for planning. Yet current video world models often couple spatial state with visual appearance in pixel or latent rollouts, where mode collapse and limited cross-domain generalization remain persistent challenges. We introduce Navigation Code World Model (NavCWM), a training-free framework that decouples semantic path planning from visual rendering through executable 3D scene code. Given historical egocentric observations and a language instruction, its code front end synthesizes and visually refines a scene program against observed views before planning a collision-free path toward the instructed target. This code front end drives two interchangeable back ends: frozen video generators guided by structural proxies and 3D Gaussian Splatting for direct novel-view synthesis. In benchmark evaluation on Target-Bench, NavCWM lifts a frozen video renderer from 0.277 to 0.503 in weighted overall score, achieving state-of-the-art training-free performance and surpassing the fine-tuned reference. The same scene code and proxies also transfer zero-shot to two additional frozen video renderers with comparable results. Proxy ablations trace these gains to complete untextured 3D geometry rather than sparse landmarks, single-plane motion, or colored meshes. In real-world indoor and outdoor scenes, pairing executable spatial memory with Gaussian splatting outperforms episodic memory in long-horizon planning and enables instruction-driven data generation. To our knowledge, NavCWM is the first code world model for navigation, pointing toward interpretable, verifiable, and renderer-agnostic world representations for mobile robots.",
+      "source": "arxiv",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "errors": []
+}

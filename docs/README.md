@@ -48,7 +48,7 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-06</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-07</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 1 篇</strong>
@@ -58,7 +58,7 @@
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-06 19:29:48 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-07 20:00:18 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选 1 篇速读论文，聚焦可微运动预测驱动的视觉导航策略学习。值得关注的是该工作将运动预测融入策略学习，以提升视觉导航的可解释性与规划能力（评分 6.0/10，适合了解思路）。普通读者可先速读摘要与实验部分，判断是否与自身导航或具身智能方向相关，再决定是否精读。</p>
+<p>今日速读 1 篇，聚焦导航代码世界模型：将语义路径规划与视觉渲染解耦。</p>
+<p>值得关注的方向是：在规划与渲染分离后，导航模型可能更易调试、更省算力，但该文评分 6.0，属中等水平，结论仍需谨慎看待。</p>
+<p>普通读者可先看其解耦思路是否适用于自己的场景，再决定是否深读原文验证效果。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -94,7 +96,7 @@
     <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Learning Visual Navigation Policies through Differentiable Motion Prediction">Learning Visual Navigation Policies through Differentiable Motion Prediction</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Navigation Code World Model: Decoupling Semantic Path Planning from Visual Rendering">Navigation Code World Model: Decoupling Semantic Path Planning from Visual Rendering</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>1</strong></span></div>
 </section>
