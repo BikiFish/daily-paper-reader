@@ -1,0 +1,570 @@
+Title: High-Order Control Barrier Function Adaptation in SE(3)
+
+URL Source: https://arxiv.org/pdf/2612.09062v1
+
+Published Time: Tue, 08 Dec 2026 02:44:44 GMT
+
+Number of Pages: 8
+
+Markdown Content:
+# High-Order Control Barrier Function Adaptation in SE(3) 
+
+Nicholas Mohammad, Nicola Bezzo 
+
+Abstract — Safe navigation of Unmanned Aerial Vehicles (UAVs) in cluttered environments remains a challenging prob-lem in robotics. While Model Predictive Contouring Control (MPCC) offers high-performance trajectory tracking, it often lacks rigorous safety assurances in the presence of complex obstacle geometries. Conversely, Control Barrier Functions (CBFs) can provide these formal guarantees but are restricted to simple dynamic systems. To address these challenges, we propose a High-Order Control Barrier Function (HOCBF) enabled MPCC framework that enforces safety constraints derived from a receding-horizon, swept elliptical safety corridor. To ensure feasibility across diverse obstacle geometries, we employ a Soft Actor-Critic (SAC) policy to dynamically adapt the HOCBF gain parameters at runtime. The approach is validated with extensive simulation and experimental studies on UAV navigation in cluttered environments. 
+
+Note —Additional results and videos are available at 
+
+https://www.bezzorobotics.com/nm-cdc26 
+
+I. I NTRODUCTION 
+
+Over the last decade, Unmanned Aerial Vehicles (UAVs) have seen rapid adoption across applications such as aerial delivery [1], space exploration [2], and intelligence and surveillance [3]. While significant progress has been made within each of these domains, safe operation during ag-gressive flight remains an open challenge. As underactuated systems with tightly coupled translational and rotational dynamics, UAVs face fundamental limitations in their abil-ity to avoid hazardous obstacles while maintaining agility. This challenge is particularly pronounced during real-world deployments in cluttered environments such as dense forests and collapsed buildings, where achieving both safety and agility remains a key roadblock to reliable real-world de-ployment. Modern UAV systems typically rely on a two-stage motion planning pipeline consisting of a high-level path planner and a low-level tracking controller. However, this split design is fragile: safety violations arise when the high-level planner generates trajectories too close to obstacles, or when the low-level controller fails to accurately track the desired trajectory. As illustrated in Fig. 1, a high-level planner may generate an aggressive trajectory (light blue line) that minimizes travel time but cuts too close to surrounding obstacles. Typical path planners fail to consider real-world uncertainties such as tracking errors, model mismatch, and noise, leading to collisions. Alternatively in the case on the right in Fig. 1, enforcing safety at the control level by constraining the system to remain within an obstacle-free corridor around the reference path can preserve safety without sacrificing agility. Control Barrier Functions (CBFs) have emerged as aprincipled framework for enforcing safety constraints in low-          
+
+> Nicholas Mohammad and Nicola Bezzo are with the Autonomous Mobile Robots Lab (AMR Lab) and the Department of Electrical and Com-puter Engineering, University of Virginia, Charlottesville, VA 22903, USA
+
+{nm9ur, nbezzo }@virginia.edu  
+
+> Fig. 1. (Left) The generated time-optimal trajectory cuts too close to surrounding obstacles, causing a collision. (Right) Our proposed CBF-enabled MPCC framework which ensures the UAV’s safety. (Bottom) CBF parameters being tuned at runtime.
+
+level controllers by ensuring forward invariance of a safe set [4]. While effective for low-relative-degree systems, standard CBF formulations are insufficient for UAVs operating in 
+
+SE (3) , where position-based safety constraints are separated from the control inputs (thrusts and body rates) by several integrator chains. High Order CBFs (HOCBFs) [5] address this limitation by constructing a recursive set of constraints that account for the system’s higher-order dynamics. Due to their formulation as input constraints, HOCBFs are natu-rally integrated into Optimal Control Problems (OCPs). In this work, we consider their application within a Model Predictive Contour Controller (MPCC) [6], which has been demonstrated to enable high-speed trajectory tracking in 
+
+SE (3) by balancing tracking error and progress along the trajectory [7]. To ensure safety, we construct a three-dimensional obstacle-free corridor around the planned trajectory and encode this region as a single HOCBF constraint within the MPCC. Building on [8], the corridor is generated in a re-ceding horizon fashion, enabling adaptation to local obstacle geometry. While this formulation provides theoretical safety guarantees, practical deployment remains challenging due to the sensitivity of HOCBF tuning gains Kα. These parameters govern the trade-off between safety and feasibility: small gains produce overly restrictive control inputs, while large gains enable aggressive flight but risk safety violations and solver infeasibility. To address this, we propose a Soft Actor-Critic (SAC) [9], [10] framework to adapt HOCBF gains online within the MPCC. The learned policy adapts the safety parameters as the UAV maneuvers through the environment, enabling a context-aware balance between safety and agility during operation (bottom plot in Fig. 1). This scenario is discussed further in Sec. VI. This paper presents two main contributions: 1) a receding-horizon, corridor-based HOCBF formulation in SE (3) tai-arXiv:2612.09062v1 [cs.RO] 5 Dec 2026 lored to the UAV dynamics, which ensures the system re-mains within a safety corridor around the reference trajectory and 2) an adaptive, HOCBF-enabled MPCC framework that leverages SAC to dynamically tune HOCBF gains, enabling safe and agile flight in cluttered environments. II. R ELATED WORK 
+
+As computation continues to improve, Model Predictive Control (MPC) has become increasingly viable for on-board deployment in UAV systems, particularly for trajectory tracking in SE (3) [11]. Among these approaches, Model Predictive Contour Control (MPCC) has emerged as an effective framework for agile trajectory tracking, allowing the controller to regulate progression along a geometric path rather than adhering to a predefined time allocation [6], [12]. This flexibility enables improved handling of distur-bances and dynamically infeasible trajectories by slowing progression along the path to reduce tracking error. However, MPCC alone does not provide formal safety guarantees in the presence of obstacles. To address safety, Control Barrier Functions (CBFs), grounded in set invariance theory [13], provide a principled framework for enforcing forward invariance of safe sets [4]. CBFs have been successfully integrated into MPC formula-tions in both continuous [14] and discrete-time settings [15], [16]. Within trajectory tracking frameworks such as MPCC, safety is often defined using the minimum distance to nearby obstacles. While intuitive, this metric introduces numerical challenges due to non-smooth gradients that arise when the identity of the closest obstacle changes [17], [18]. While CBFs are effective for enforcing safety, their ap-plication to higher-order nonlinear systems such as UAVs can be challenging. High-Order Control Barrier Functions (HOCBFs) extend the CBF framework to systems with higher relative degree [5]. Prior work has incorporated HOCBFs within MPC for obstacle avoidance [11], [19], though these approaches typically rely on simple distance-based constraints to nearby obstacles and thus inherit the non-smooth gradient limitation. Other works, such as [20], apply HOCBFs to UAV systems but focus on simplified dynamics and do not focus on trajectory tracking. A key limitation across both CBF and HOCBF-based methods is their sensitivity to the selection of gain parameters within the safety barrier constraints. Gains that perform well in one environment may lead to infeasibility or overly conservative behavior in another, particularly in cluttered environments. This challenge is further exacerbated in the HOCBF case due to the increased number of parameters and their complex relationship with solver feasibility. To address this limitation, we extend our Soft Actor-Critic (SAC)-based adaptation framework [10], originally developed for CBFs in SE (2) , to the HOCBF setting within an MPCC framework in SE (3) . The proposed approach enables real-time adaptation of HOCBF gains based on the local environment, improving robustness across diverse environments. To the best of our knowledge, the proposed approach is the first to combine a SAC-based HOCBF safety mechanism onto an MPCC in SE (3) for safe UAV trajectory tracking. III. P RELIMINARIES 
+
+In this section, we provide a background on UAV dynam-ics and High-Order Control Barrier Functions (HOCBFs). 
+
+A. UAV Dynamics 
+
+The UAV is modeled as a rigid body operating in a world frame W = {xW , yW , zW } with a body-fixed frame B =
+
+{xB, yB, zB}, where zB points downward along the thrust axis (see Fig. 2). The state vector x = [ pT , vT , qT ]T ∈
+
+R10 , where p = [ x, y, z ]T ∈ R3 is the position expressed in W, v = [ vx, v y , v z ]T ∈ R3 is the velocity in W, and 
+
+q = [ qw, q x, q y , q z ]T ∈ S3 is the unit quaternion encoding the rotation from B to W. The control input is u = [ fz , ωdes ]T ∈
+
+R4, where fz ∈ R is the collective thrust along zB and 
+
+ω = [ ωx, ω y , ω z ]T ∈ R3 is the angular velocity in B. 
+
+> Fig. 2. Drone Model
+
+The dynamics of the UAV are governed by: 
+
+˙p = v, ˙v = g − fz
+
+m R(q)zB ˙q = 12 Ξ( q)ω, (1) where g = [0 , 0, −g]T is the gravity vector, R(q) : S3 →
+
+SO (3) is the quaternion-to-rotation-matrix map, and Ξ( q) ∈
+
+R4×3 is defined such that Ξ( q)ω = q ⊙ [0 ω]T , where 
+
+⊙ denotes the Hamilton quaternion multiplication. With the UAV dynamics defined, the next section discusses how to formulate HOCBFs for high-order systems like UAVs. 
+
+B. High-Order Control Barrier Functions 
+
+Consider a nonlinear, control-affine system like the UAV dynamics presented in (1): 
+
+˙x = f (x) + g(x)u (2) where the state x ∈ Rn and input is given by u ∈ Rm.The dynamics are defined by the locally Lipschitz continuous functions f : Rn → Rn and g : Rn → Rn×m.The safety of the system can be enforced using the forward invariance of a “safe” set C = {x ∈ X : h(x) ≥ 0}, where 
+
+h(x) is referred to as the Control Barrier Function (CBF). 
+
+Definition 3.1 (Forward Invariance): The set C is forward invariant if, for every initial condition x0 ∈ C , the solution 
+
+xt of (2) satisfies xt ∈ C ∀ t ≥ 0.
+
+Definition 3.2 (Control Barrier Function [4]): Let C ⊆X define the 0-super-level set of a continuously differentiable function h : X → R, then h(x) is a CBF for the system in (2) if ∀x ∈ C :
+
+sup 
+
+> u∈U
+
+
+
+Lf h(x) + Lg h(x)u
+
+| {z }
+
+> ˙h(x,u)
+
+
+
+≥ − αe(h(x)) , (3) where αe ∈ K∞ is a class-K function typically of the form 
+
+αe(x) = αx , α ∈ R+, and Lf h(x), L g h(x) are the Lie derivatives along f and g respectively. While the formulation in (3) ensures safety where the control input directly influences the first derivative of the barrier function ( r = 1 ), it is insufficient for higher relative degree systems where this is no longer the case. 
+
+Definition 3.3 (Relative Degree): The function h(x) has relative degree r with respect to the system (2) if: 
+
+Lg Lkf h(x) = 01×m, ∀k < r − 1,Lg Lr−1 
+
+> f
+
+h(x)̸ = 01×m. (4) For the UAV dynamics described in (1), the control inputs are separated from the lower-order states by multiple inte-grator chains. Consequently, safety-critical constraints often exhibit a relative degree r ≥ 2, resulting in Lg h(x) = 01×m.In such cases, the control input u has no direct influence over the first-order safety condition (3). To address this, High-Order CBFs (HOCBFs) [5] extend the CBF framework to higher relative degree systems by requiring h and its successive derivatives to remain non-negative. The associated safety sets are defined as: 
+
+Ci = {x ∈ Rn : h(i)(x) ≥ 0}, i ∈ { 0, . . . , r − 1}, (5) and safety is guaranteed when x ∈ Tr−1 
+
+> i=0
+
+Ci ⊂ D ⊂ Rn. In this work, the class-K functions are chosen as linear with constant gains αi ∈ R+.
+
+Definition 3.4 (High-Order Control Barrier Function [5]): 
+
+Given (2), an r-th order differentiable function h : Rn → R
+
+is an HOCBF of order r on D if ∀x ∈ D :
+
+sup 
+
+> u∈U
+
+
+
+Lrf h(x) + Lg Lr−1 
+
+> f
+
+h(x)u
+
+| {z }
+
+> h(r)(x,u)
+
+
+
+≥ − Kαηh(x), (6) where ηh(x) = [ h(x), ˙h(x), . . . , h (r−1) (x)] T ∈ Rr and 
+
+Kα = [ α1, . . . , α r ] ∈ R1×r is the vector of class-K gains. In this work, the HOCBF constraint (6) is implemented as a safety filter on top of a nominal controller to ensure forward invariance. We employ a Model Predictive Controller (MPC) as the nominal control law, which solves a finite-horizon Optimal Control Problem (OCP) at each timestep k subject to the system dynamics and safety constraints. The precise formulation of the MPC and HOCBF h(x) are detailed in Sec. V. IV. P ROBLEM FORMULATION 
+
+In this work, we consider a UAV as in (1) that utilizes an MPC to track a reference contour r(ξ) ∈ R3 generated by a motion planning policy Π. To ensure safety, the UAV utilizes an onboard depth sensor to produce a time-varying pointcloud Pt = {pj }Mj=1 from perceived obstacles. Because r is typically optimized for traversal time, the resulting trajectories often involve aggressive maneuvers that approach Pt, increasing collision risk. To ensure safety, the MPC incorporates the HOCBF constraint (6), allowing the controller to deviate from r when necessary. However, the efficacy of the HOCBF depends crucially on the class-K
+
+parameters Kα, which govern the tradeoff between safety and tracking performance. Fixed gains tuned a priori often result in excessive conservatism or deadlocks in sparse environments, while being insufficiently cautious in cluttered ones. To address this, Kα must be adapted dynamically based on the current environment and system state. 
+
+Problem 1 (Adaptive Safe Contour Control in SE (3) ): 
+
+Given a HOCBF-enabled MPC for the UAV model in (1), find an adaptation policy πθ (·| st) that adjusts Kα in real-time, where the observation st captures relevant environment and system information. The policy should ensure the UAV tracks r while maintaining safety with respect to Pt.In the following sections, we discuss in detail both the design of our HOCBF-enabled MPC, along with the con-struction of the reinforcement learning-based policy πθ for adapting Kα.V. M ETHODOLOGY 
+
+We propose a framework that augments the MPCC control paradigm with a free-space, corridor-based HOCBF scheme in SE (3) . This approach improves the safety of the MPCC in cluttered environments while eliminating the need for manual tuning of the HOCBF gains Kα. The proposed control system architecture is illustrated in Fig. 3. A high level motion-planning policy Π generates an obstacle-free, arc-length parameterized contour r(·) starting at the current state 
+
+xt using the sensed pointcloud Pt. This contour is passed to a safety corridor generation algorithm inspired by [8], which constructs the safe set C as an elliptical swept volume around 
+
+r. This corridor serves as an HOCBF constraint (6) within the MPCC.  
+
+> Fig. 3. Block Diagram of the proposed approach.
+
+However, HOCBFs are difficult to tune in general, and suboptimal gain selections can lead to overly conservative or overly aggressive behavior. To prevent this, we extend our prior work [10] to SE (3) by training a SAC-based policy 
+
+πθ offline to adapt the gains Kα in (6) based on predicted values of h(r)(·), ηh(·). The following sections detail our framework, starting with contour generation. 
+
+A. Contour Generation 
+
+The system tracks a C2-continuous contour r ∈ R3
+
+parameterized by arc length ξ. This contour is generated by sampling a time-parameterized trajectory r(t) at constant intervals ∆ξ via bisection and fitting cubic B´ ezier segments [12]. To define the system state relative to the path, a coordinate frame is required. The classical Frenet-Serret frame defines a basis {tr , nr , br } from the tangent, normal, and binormal vectors respectively: 
+
+tr (ξ) = ˙ r(ξ), nr (ξ) = ˙tr (ξ)
+
+˙tr (ξ) 2
+
+, br (ξ) = tr (ξ) × nr (ξ).
+
+(7) However, the frame is singular wherever curvature 
+
+˙tr (ξ) 2 = 0 . At such inflection points, the basis undergoes a discrete 180 ◦ rotation, causing discontinuities in the swept volume (Fig. 4(a)). (a) (b) Fig. 4. (a) Frenet-Serret vs (b) Bishop frames for swept volumes 
+
+We resolve this by adopting the rotation-minimizing Bishop frame [21], F = {tr , e1, e2}, shown in Fig. 4(b). Starting from an initial orthogonal basis at ξ0, the normal vectors e1, e2 are propagated via parallel transport , applying the minimal rotation required to align consecutive tangents 
+
+tr (ξi). This construction eliminates the Frenet-Serret sin-gularity, yielding a smooth, consistent orthonormal basis through inflection points. This formulation enables a numer-ically stable representation of the UAV’s state relative to the reference trajectory, serving as the geometric foundation for the MPCC formulation described in the following section. 
+
+B. Model Predictive Contour Control 
+
+The objective in MPCC is to control the UAV along a contour r(ξ) while simultaneously maximizing progress and minimizing path deviation. The tracking error is referred to as the contour error ϵc, which is the minimum distance from the UAV position p to the contour: 
+
+ϵc = min   
+
+> ξ∈[0 ,s r]
+
+∥p − r(ξ)∥2 , (8) where sr is the total arc length of r(·). However, since this definition of ϵc is itself an optimization problem, it cannot be used directly within the OCP. To approximate this error in real time, a virtual progress state term ˆξ is introduced, governed by the dynamics ˙ˆξ = ν,where the virtual speed ν ∈ [0 , ν +] is a control input. We then quantify the deviation by projecting the approximate position error ˆϵ(p, ˆξ) = p − r( ˆξ) onto the Bishop frame F
+
+introduced in Sec. V-A. Since {tr , e1, e2} forms an orthonor-mal basis for R3, the tracking error can be decomposed into a lag error ˆϵl along the tangent and the contour error ϵc
+
+within the normal plane: 
+
+ˆϵl(p, ˆξ) = tTr ( ˆξ)ˆ ϵ(p, ˆξ), (9) 
+
+ˆϵc(p, ˆξ) = N Tr ( ˆξ)ˆ ϵ(p, ˆξ), (10) where Nr (ξ) = [ e1(ξ) e2(ξ)] ∈ R3×2 acts as the orthogonal projector onto the normal plane (see Fig. 5).  
+
+> Fig. 5. Illustration of MPCC contour and lag errors.
+
+As established in [6], the accuracy of this approximation is coupled to the lag error: when the controller maintains ϵl ≈
+
+0, the virtual parameter ξ remains a high-fidelity proxy for the true closest point ξ∗, and the projected deviation accuracy represents the true contour error. We define the MPCC augmented state z = [ xT , ˆξ, ν ]T
+
+and control input μ = [ uT , ˙ν]T . To ensure smooth traversal, path progress is modeled as a second-order system where ˙ν
+
+represents virtual acceleration. The error vector in the Bishop frame is defined as ϵF (z) = [(ˆ ϵc(z)) T ˆϵl(z)] T , allowing the objective to independently penalize lateral deviation while rewarding progress ν. The resulting OCP is: 
+
+min  
+
+> zi|k,μi|k
+
+ϵF (zN |k)T Q ϵ F (zN |k) − qν νN |k
+
++ 
+
+> N−1
+
+X
+
+> i=0
+
+"
+
+ϵF (zi|k)T Q ϵ F (zi|k) − qν νi|k
+
+#
+
++ 
+
+> N−2
+
+X
+
+> i=0
+
+∆μTi|kW ∆μi|k (11a) subject to 
+
+z0|k = zk, (11b) 
+
+zi+1 |k = fd(zi|k) + gd(zi|k)μi|k, (11c) 
+
+¨h(zi|k, μi|k) ≥ − Kαηh(zi|k, μi|k), (11d) 
+
+zi|k ∈ X × [0 , s r ] × [0 , ν +], (11e) 
+
+μi|k ∈ U × [0 , ˙ν+] (11f) where ∆t is the MPCC sampling time, ∆μi|k = μi+1 |k −
+
+μi|k. Q = diag( qc, q c, q l) ∈ S3++ and W ∈ Sm+1 ++ are positive-definite weighting matrices. 
+
+Assumption 1: The MPCC cost weight Q is tuned such that ql ≫ qc, ql, q c ∈ R+ ensuring ˆϵl ≈ 0 throughout the horizon. Under this condition, ˆξ ≈ ξ∗ and the MPCC formulation remains valid. The HOCBF constraint in (6) is of relative degree r = 2 
+
+with respect to h(·), ensuring the UAV remains within C. The formalization of h(·) and the proof of this relative degree condition are presented in the following section. 
+
+C. CBF Formulation for MPCC 1) CBF Formulation: To ensure the UAV remains within obstacle-free space, we define the safe corridor C as a tube of varying elliptical cross-section swept along r(·) in the Bishop normal plane, the process of which is illustrated in Fig. 6. At each ξ, the cross-section is an axis-aligned ellipse with shaping matrix E(ξ) ∈ S2++ and center offset 
+
+pE (ξ) ∈ R2, both of which vary continuously along the path to conform to the local obstacle geometry. For the purposes of tractability, the corridor is defined over a local interval 
+
+I = [ ξk, ξ f ], where ξf = min( ξk + s+, s r ) and s+ is the corridor horizon length, and is recomputed at every MPCC timestep in a receding-horizon fashion. As discussed in Sec. III-B, C is defined as the 0-superlevel set of a continuously differentiable function h:
+
+h(z) = 1 − ∥ ˆϵc(p, ξ ) − pE (ξ)∥2 
+
+> E(ξ)
+
+. (12) Note that ϵc(p, ξ ) is the contour error (10) evaluated at the virtual progress state ξ from the MPCC (11). This evaluation is a valid safety estimate under Assumption 1, ensuring 
+
+ξ ≈ ξ∗ and thus indexing approximately the closest normal plane to the UAV position p. The construction of E(ξ) and (a) (b) (c) (d) Fig. 6. (a) Example scenario encountered as the UAV (orange dot) tracks the reference r(ξ) while avoiding obstacles. (b) Illustration of the obstacle decomposition used in corridor generation process for 2 sampled obstacles in the pointcloud. (c) Visualized safe set C along the interval I, along with the elliptical cross-sections for each example obstacle point. (d) Top down view of the same corridor along with the corridor center line. 
+
+pE (ξ) over the interval I is detailed in the following section. The remainder of this section discusses the validity of the proposed h(·) as an HOCBF for the UAV dynamics (1). 
+
+Lemma 1 (HOCBF Validity): The function h(z) defined in (12) is a HOCBF of order r = 2 for the UAV rigid body dynamics (1). 
+
+Proof: The UAV MPCC augmented dynamics take the control-affine form ˙z = f (z) + g(z)μ, where z =[pT , vT , qT , ξ, ν ]T , μ = [ fz , ωTdes , ˙ν]T , and: 
+
+f (z) = 
+
+
+
+vg
+
+04×1
+
+ν
+
+0
+
+ , g (z) = 
+
+
+
+03×1 03×3 03×1
+
+− 1 
+
+> m
+
+R(q)zB 03×3 03×1
+
+04×1 12 Ξ( q) 04×1
+
+0 01×3 00 01×3 1
+
+
+
+Since h(·) depends on z only through p and ξ:
+
+∇z h = [ −wT 01×7
+
+∂h ∂ξ 0] (13) where w = ∂h ∂p = 2 Nr E∆p ∈ R3 and ∆p = ˆ ϵc − pE .Since the non-zero entries of ∇z correspond only to rows in 
+
+g(z) that are exactly zero, it follows that: 
+
+Lg h(z) = ∇z h · g(z) = 01×(m+1) , (14) confirming a relative degree r ≥ 2 by Definition 3.3. The first Lie derivative is then: 
+
+Lf h = ∇z h · f (z) = −wT v + ∂h ∂ξ ν. (15) To compute Lg Lf h(z) = ( ∇z Lf h(z)) · g(z), we note that the only terms in Lf h whose derivatives align with the non-zero rows of g(z) are v and ν. This yields: 
+
+Lg Lf h(z) = 
+
+ 1
+
+m wT R(q)zB, 01×3, ∂h ∂ξ 
+
+
+
+. (16) Simultaneous vanishing of both terms in (16) requires phys-ically degenerate conditions. The first term is zero only if the UAV is centered on PE (ξ) or the thrust is parallel to the path tangent. Conversely, ∂h ∂ξ is non-zero for any regular curve, as it depends directly on the non-vanishing ˙r. Thus, 
+
+Lg Lf h̸ = 0 in all practical flight regimes, confirming r = 2 
+
+and the validity of h as a second-order HOCBF. 
+
+Remark 1: The entries of (16) corresponding to the an-gular velocity input ω are zero, as the angular rates only enter (12) at relative degree r = 3. However, they are indirectly filtered through −wT R(q)zB/m in (16), since the quaternion q evolves under ω. We show in Sec. VI that this indirect filtering is sufficient for practical application. 
+
+2) Construction of C: The corridor parameters E(ξ) and 
+
+pE (ξ) introduced in (12) are computed following the dif-ferentiable corridor generation framework of [8], which formulates the problem as a volume maximization Linear Program (LP) over obstacle-free space. Specifically, the pa-rameters a(·), b (·), p 1(·), p 2(·) are represented as Chebyshev polynomial expansions over I:
+
+a(ξ) = ϕ(ξ; d)T ca, b(ξ) = ϕ(ξ; d)T cb,p1(ξ) = ϕ(ξ; d)T cp1, p2(ξ) = ϕ(ξ; d)T cp2, (17) where ϕ(ξ; d) ∈ Rd+1 is the Chebyshev basis vector of degree d and c∗ ∈ Rd+1 are the corresponding coefficient vectors. To construct the corridor, let P = {pj }Mj=1 denote the pointcloud obtained from the UAV’s onboard depth sensor while tracking r (see Fig. 6(a)). Each point pj ∈ P is associated to its closest arc-length parameter on I:
+
+ξ∗ 
+
+> j
+
+= arg min  
+
+> ξ∈I
+
+∥r(ξ) − pj ∥2 , (18) and projected onto the Bishop normal plane at ξ∗ 
+
+> j
+
+(see Fig. 6(b)): 
+
+p⊥ 
+
+> j
+
+= N Tr (ξ∗ 
+
+> j
+
+)  pj − r(ξ∗ 
+
+> j
+
+) ∈ R2. (19) Note that p⊥∗ is precisely the contour error (10) evaluated at ξ∗ 
+
+> j
+
+for each obstacle point, establishing a direct parallel between the obstacle projection and the UAV’s own contour error used in (12). A bound rmax is used in the LP to prevent unbounded corridor growth in obstacle-free regions. The corridor coefficients are then found by solving the following convex LP [8]: 
+
+min 
+
+> ca,cb,cp1,cp2
+
+− VC ≈
+
+> N
+
+X
+
+> i=1
+
+tr (E(ξi; a, b )) (20) s.t. a(ξi), b (ξi) ≥ 1
+
+r2
+
+> max
+
+, ∀i (21) 
+
+∆p(p⊥ 
+
+> j
+
+, ξ ∗ 
+
+> j
+
+)T E(ξ∗ 
+
+> j
+
+; ·)∆ p(p⊥ 
+
+> j
+
+, ξ ∗ 
+
+> j
+
+) ≥ 1, ∀j, 
+
+(22) where ∆p(p⊥ 
+
+> j
+
+, ξ ∗ 
+
+> j
+
+) = p⊥ 
+
+> j
+
+− pE (ξ∗ 
+
+> j
+
+). The objective approx-imates the corridor volume, VC , through a discrete sum of 
+
+tr( E) at N sweep points. Minimizing tr( E) approximates maximizing the ellipse area since a, b are the inverse squared semi-axes. The constraint (22) is the complement of (12): obstacle contour projections must lie outside C, while the HOCBF enforces the UAV’s contour error remains inside .As illustrated in Figs. 6(c)-6(d), this optimization yields a continuous, safe tube where the elliptical cross-section dynamically transforms to separate free and occupied space. The resulting corridor center PE (ξ) effectively snakes through the environment (orange line in Fig. 6(d)), providing a differentiable centerline for the HOCBF that accounts for the local obstacle geometry. With the safe corridor C and its associated HOCBF h(·)
+
+fully defined, the remaining section discusses how to learn a policy πθ which adapts Kα online to balance safety and performance as the UAV operates in its environment. 
+
+D. Soft Actor-Critic for Parameter Adaptation 
+
+The adaptation process can be modeled as a Markov Decision Process (MDP), T = ( S, A, R, P, ρ 0), and the Soft Actor Critic (SAC) [9] algorithm is used to learn a policy for online adaptation of Kα. SAC learns by maximizing an objective that balances expected cumulative reward and entropy: 
+
+Jπ = E 
+
+> τ∼π
+
+" ∞X
+
+> k=0
+
+γk
+
+R(sk, ak, sk+1 ) + βH (πσ )
+
+#
+
+, (23) and trains its networks using the following loss functions: 
+
+L(σ, D) = E  
+
+> sk∼D
+> ak∼πσ
+
+
+
+− min  
+
+> j=1 ,2
+
+Qϕj (sk, ak) + β log πσ (ak|sk)
+
+
+
+,L(ϕi, D) = E 
+
+> ζk∼D
+
+h
+
+(Qϕi (sk, ak) − y(rk, sk+1 , d k)) 2i
+
+,
+
+(24) where Qϕi are the critic networks and y(·) is their target function, computed from the received reward and the target value of the next state-action pair [9]. Training is imple-mented following [18]. The RL state is constructed from the predicted HOCBF values and their derivatives, along with path progress speed 
+
+ν, and the current gains Kα,k sampled at H uniformly spaced indices IH over the MPC prediction horizon: 
+
+sk =
+
+n
+
+ηh(zi|k, μi|k), ¨h(zi|k, μi|k)
+
+o
+
+> i∈I H
+
+, ν 0|k, Kα,k 
+
+
+
+.
+
+(25) This state formulation provides the agent with a safety mar-gin profile over the horizon rather than a single measurement. The action ak = ∆ Kα = [∆ α0, ∆α1] is defined as the desired change in the HOCBF gain at step k, such that the current gain is determined cumulatively by Kα,k = Kα, 0 +
+
+Pk−1 
+
+> i=1
+
+ai. In this work, the adaptive gains Kα = [ α0, α 1] are constrained to the interval [α−, α +], the selection of which is discussed further in Sec. VI. The reward function is formulated as follows: 
+
+R(·) = wν rν − whrh − wαr∆ − wbrb − wz rz , (26) where wν , w h, w α, w b, w z ∈ R+ are scalar weights. The progress term rν = clip( ν, 0, ν +) rewards selecting Kα
+
+which permit forward traversal along r. The term rh pe-nalizes gain selections that result in HOCBF constraint violations over the horizon: 
+
+rh =
+
+> H
+
+X
+
+> i=0
+
+min 
+
+¨h + Kαη, 0
+
+
+
+, (27) which is zero when all constraints are satisfied and negative proportional to the violation magnitude otherwise. The term 
+
+r∆ = ∥∆Kα∥ serves as an input regulation term which penalizes overly large gain adjustments. Lastly, the bounds penalty: 
+
+rb = ∥ min( Kα − α−, 0) ∥2 + ∥ max( Kα − α+, 0) ∥2, (28) softly enforces Kα ∈ [α−, α +]2, ensuring πθ learns to operate within the prescribed gain limits. Finally, rz is a binary penalty that is 1 when the MPCC solver fails to find a feasible solution at the current step k, guiding the policy away from gain selections that induce solver infeasibility. VI. R ESULTS 
+
+A. Simulation 
+
+The proposed framework was validated in simulation and compared against a baseline MPCC with static HOCBF gains. The UAV is controlled via the MPCC formulation in (11) to track predefined trajectories in SE (3) . The re-sulting OCP is solved using ACADOS [22] in Python with a horizon of 40 nodes over a 2.5s window. To train the SAC policy πθ , we generated a suite of 5
+
+OpenAI Gym environments featuring unique trajectories and obstacle distributions to promote generalized feature extrac-tion. Training was parallelized for simultaneous experience collection across these environments. The policy state sk
+
+is constructed as in (25) from H = 10 equidistant nodes sampled along the receding horizon. Based on empirical feasibility analysis, the HOCBF gain adaptation bounds were constrained to α ∈ [0 .1, 10 .0] , with the policy initialized at the midpoint Kα = [5 .0, 5.0] . The safety corridor C is computed over a receding horizon with sr = 4 m. 
+
+1) HOCBF Gain Sweep Analysis To characterize the sen-sitivity of the HOCBF gains, a grid sweep was conducted over the admissible range αi ∈ [0 .1, 1.0] . Each parameter combination was evaluated over 10 trials in three distinct environments: 3D Cuboid (Fig. 1), 3D Pillar (Fig. 7(a)), and Figure-8 (Fig. 8(a)). We consider two primary performance metrics: 1) Violation Percentage – the fraction of total simulation steps where ( h(x) < 0), and 2) Completion Rate – the normalized distance traveled along the reference trajectory before a terminal collision or solver infeasibility. The results, illustrated in Figs. 7(c), 8(c) and 9, demon-strate that MPCC performance is highly sensitive to the selection of HOCBF gains. Notably, no single parameter combination was found to generalize effectively across all three evaluation environments. While a “middle-ground” pa-rameterization of α0 = 10 , α 1 = 6 achieved high completion rates in the 3D Cuboid ( 95 .4% ) and Figure-8 scenarios (100% ), the same gains in the 3D Pillar environment re-sulted in an average trajectory completion of only 81 .5% .Furthermore, the data reveals that a 100% completion does not strictly imply a violation-free trajectory. For instance, the ( 6.0, 8.0) configuration in the 3D Cuboid environment (a) (b) (c) Fig. 7. Simulation results for the 3D Pillar environment. (a) Illustration of the 3D pillar environment along with a trial run using static Kα. (b) Barrier value over the course of the tracking task.       
+
+> (a) (b) (c) Fig. 8. Simulation results for the Figure-8 environment. (a) Illustration of the Figure-8 environment along with a trial run using SAC Kαadaptation. (b) Barrier value and associated gains over the course of the tracking task.
+> Fig. 9. Parameter sweep results for the 3D Cuboid environment (Fig. 1).
+
+achieved 100% completion but still incurred intermittent barrier violations. Another notable result is demonstrated in comparing the 3D Cuboid and 3D Pillar environments. Despite sharing an identical reference trajectory, the differing obstacle distribu-tions necessitated vastly different optimal gains. For instance, while α0 = 6 , α 1 = 8 yielded a perfect success rate in the 3D cuboid world, the 3D Pillar scenario required α0 =8.0, α 1 = 2 .0 for the best performance. Even still, those two parameterizations fail to keep the violation percentage to 0.Overall the results suggest that the optimal HOCBF gains are highly sensitive to the specific local geometry of the operating environment. While higher values of α0 trended toward improved performance by relaxing the HOCBF con-straint, the relationship is non-monotonic, as α0 = 10 for the 3D Pillar world demonstrated poor performance for all 
+
+α1 values. This lack of a universal static gain across all environments underscores the necessity for the proposed policy πθ for HOCBF gain tuning. 
+
+2) Environment Case Studies To evaluate the proposed framework, the trained SAC policy was deployed across all evaluation environments for 10 trials each after training, achieving a 100% success rate without any safety violations. We first demonstrate the non-universality of static HOCBF parameterizations by deploying α0 = 10 , α 1 = 6 to the 3D Pillar environment (Fig. 7). We choose this configuration because it performs well in both the 3D Cuboid and Figure-8 environments (Figs. 9, 8(c)). As shown in Fig. 7(a), this static parameterization leads to solver infeasibilities as the system tracks the reference trajectory, resulting in a safety violation (Fig. 7(b)) and eventual collision. This failure is visually evident as the MPC horizon (dashed black) is forced to exit the safety corridor to maintain dynamic feasibility. We next evaluate the full SAC-based adaptive approach in the Figure-8 environment (Fig. 8). As illustrated in Fig. 8(b), as the UAV approaches the narrow corridor at A, the value of 
+
+h(·) decreases. In response, the policy reduces α1 to maintain feasibility within the narrowing corridor. This effect is less pronounced at B, likely due to the lower thrust required to descend into the corridor. Throughout both cluttered regions, the policy maintains generally lower values for both α0 and 
+
+α1. This behavior effectively “shrinks” the admissible safety region and, consequently, the admissible control set, forcing the UAV to track the reference trajectory more tightly when the obstacle geometry is most restrictive. Another notable observation arises from the statistical analysis of the gain adaptation. For the Figure-8 mission, the adapted gains yielded a mean of ¯α0 = 9 .01 (σ = 1 .29 )and ¯α1 = 4 .56 (σ = 1 .01 ) over the 10 trials. While the static sweep (Fig. 8(c)) indicated that the neighborhood of α0 =8, α 1 = 6 and α0 = 10 , α 1 = 4 contained several successful configurations, it also revealed a sharp performance drop at 
+
+α0 = 8 , α 1 = 4 where completion rates drop significantly. Despite the proximity to this sensitive region, the SAC policy maintained a 100% success rate across all 10 simulated trials. This suggests that while certain gain values may be globally risky for a static controller, the adaptive policy is able to leverage them locally to improve performance when the environment requires. Finally, a representative case for the 3D Cuboid environ-ment is also shown in Fig. 1, illustrating how the policy consistently modulates the HOCBF gains Kα to maintain safety and feasibility of the MPCC. 
+
+B. Experiments 
+
+The proposed framework was further validated on aBitcraze Crazyflie 2.1 quadrotor (Fig. 10), controlled by an offboard base station, with the controller tuned to accentuate the sensitivity of the HOCBF adaptation. As the UAV ap-proaches the first obstacle at A, the policy increases α0, ex-panding the admissible control set as the UAV makes a high speed evasive maneuver. In contrast, the UAV approached the second obstacle at B more directly, causing both α0 and 
+
+α1 to lower in order to constrict the control set, slowing the UAV down as it performed another evasive maneuver. These results demonstrate the ability of the proposed approach to successfully translate to real-world deployment on hardware. 
+
+Fig. 10. (Top) Crazyflie navigating through an environment using the HOCBF-enabled MPCC (Bottom) Kα adaptation plots during navigation. 
+
+VII. C ONCLUSIONS AND FUTURE WORK 
+
+In this work, we presented a novel HOCBF-enabled MPCC framework for UAV systems, leveraging receding-horizon free-space corridors to enforce safety constraints for obstacle avoidance. We further extended our prior SAC-based CBF parameter adaptation framework to the HOCBF setting and demonstrated its effectiveness through both simulation and experimental case studies. Future work will focus on deploying the framework in unknown environments by integrating it with a receding-horizon trajectory generator, as well as extending the ap-proach to handle dynamic obstacles. Additionally, we aim to strengthen the theoretical guarantees of the proposed method, particularly with respect to recursive feasibility and stability under adaptive gain modulation. VIII. A CKNOWLEDGEMENTS 
+
+This work was supported by DARPA YFA #D25AC00371 and NSF award #2616134. REFERENCES [1] E. Ackerman and M. Koziol, “The blood is here: Zipline’s medical delivery drones are changing the game in rwanda,” IEEE Spectrum ,vol. 56, no. 5, pp. 24–31, 2019. [2] E. Giacomini, L.-G. Westerberg, and G. Nikolakopoulos, “A survey on drones for planetary exploration: Evolution and challenges,” in 2022 30th Mediterranean Conference on Control and Automation (MED) ,2022, pp. 583–590. [3] S. Kumar, A. Tiwari, Y. Ahirwar, G. Kumar, and M. Y. Arafat, “The rise of uav-based smart surveillance: A systematic review of trends and technologies,” IEEE Access , vol. 13, pp. 181 553–181 575, 2025. [4] A. D. Ames, S. Coogan, M. Egerstedt, G. Notomista, K. Sreenath, and P. Tabuada, “Control barrier functions: Theory and applications,” in 2019 18th European Control Conference (ECC) , 2019, pp. 3420– 3431. [5] W. Xiao and C. Belta, “High-order control barrier functions,” IEEE Transactions on Automatic Control , vol. 67, no. 7, pp. 3655–3662, 2022. [6] D. Lam, C. Manzie, and M. Good, “Model predictive contouring control,” in 49th IEEE Conference on Decision and Control (CDC) ,2010, pp. 6137–6142. [7] M. Krinner, A. Romero, L. Bauersfeld, M. Zeilinger, A. Carron, and D. Scaramuzza, “Mpcc++: Model predictive contouring con-trol for time-optimal flight with safety constraints,” arXiv preprint arXiv:2403.17551 , 2024. [8] J. Arrizabalaga, Z. Manchester, and M. Ryll, “Differentiable collision-free parametric corridors,” in 2024 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , 2024, pp. 1839–1846. [9] T. Haarnoja, A. Zhou, K. Hartikainen, G. Tucker, S. Ha, J. Tan, V. Kumar, H. Zhu, A. Gupta, P. Abbeel et al. , “Soft actor-critic algorithms and applications,” arXiv preprint arXiv:1812.05905 , 2018. [10] N. Mohammad and N. Bezzo, “Corridor-based adaptive control barrier & lyapunov functions for safe mobile robot navigation,” in 2025 IEEE 64th Conference on Decision and Control (CDC) , 2025, pp. 3107– 3114. [11] S. Sun, A. Romero, P. Foehn, E. Kaufmann, and D. Scaramuzza, “A comparative study of nonlinear mpc and differential-flatness-based control for quadrotor agile flight,” IEEE Transactions on Robotics ,vol. 38, no. 6, pp. 3357–3373, 2022. [12] A. Romero, S. Sun, P. Foehn, and D. Scaramuzza, “Model predictive contouring control for time-optimal quadrotor flight,” IEEE Transac-tions on Robotics , vol. 38, no. 6, pp. 3340–3356, 2022. [13] M. Nagumo, “ ¨ Uber die lage der integralkurven gew¨ ohnlicher differentialgleichungen,” 1942. [Online]. Available: https://api. semanticscholar.org/CorpusID:118866209 [14] T. D. Son and Q. Nguyen, “Safety-critical control for non-affine nonlinear systems with application on autonomous vehicle,” in 2019 IEEE 58th Conference on Decision and Control (CDC) , 2019. [15] J. Zeng, B. Zhang, and K. Sreenath, “Safety-critical model predictive control with discrete-time control barrier function,” in 2021 American Control Conference (ACC) , 2021, pp. 3882–3889. [16] H. Abdi, P. Zhao, N. Hovakimyan, and R. Ghabcheloo, “Model predictive control barrier functions: Guaranteed safety with reduced conservatism and shortened horizon,” in 2024 American Control Conference (ACC) , 2024, pp. 1652–1657. [17] A. Singletary, K. Klingebiel, J. Bourne, A. Browning, P. Tokumaru, and A. Ames, “Comparative analysis of control barrier functions and artificial potential fields for obstacle avoidance,” in 2021 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) ,2021, pp. 8129–8136. [18] N. Mohammad and N. Bezzo, “Soft actor-critic-based control barrier adaptation for robust autonomous navigation in unknown environ-ments,” in 2025 IEEE/RSJ International Conference on Robotics and Automation (ICRA) , 2025 (to appear). [19] S. Liu, J. Zeng, K. Sreenath, and C. A. Belta, “Iterative convex optimization for model predictive control with discrete-time high-order control barrier functions,” in 2023 American Control Conference (ACC) , 2023, pp. 3368–3375. [20] B. Xu and K. Sreenath, “Safe teleoperation of dynamic uavs through control barrier functions,” in 2018 IEEE International Conference on Robotics and Automation (ICRA) , 2018, pp. 7848–7855. [21] R. Bishop, “There is more than one way to frame a curve,” The Amer-ican Mathematical Monthly , vol. 82, pp. Mathematical Association of America–, 03 1975. [22] R. Verschueren, G. Frison, D. Kouzoupis, J. Frey, N. van Duijkeren, A. Zanelli, B. Novoselnik, T. Albin, R. Quirynen, and M. Diehl, “acados – a modular open-source framework for fast embedded optimal control,” Mathematical Programming Computation , 2021.

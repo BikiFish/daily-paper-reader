@@ -1,0 +1,731 @@
+Title: Mid-JEPA: Learning Representations and Control through Multiscale Goal Decomposition
+
+URL Source: https://arxiv.org/pdf/2612.03235v1
+
+Published Time: Thu, 03 Dec 2026 02:13:55 GMT
+
+Number of Pages: 16
+
+Markdown Content:
+# Mid-JEPA: Learning Representations and Control through Multiscale Goal Decomposition 
+
+## Jiazhe Hu 1 Donghai Hong 1,2 Jingqi Wang 2 Chenlong Song 1,2 
+
+## Yaodong Yang 1 Juntao Dai 2 Jiaming Ji 2 Boyuan Chen 1,2,† 
+
+> 1
+
+Peking University 2Physis AI 
+
+## Abstract 
+
+Visual goal-conditioned control is a fundamental problem in embodied intelligence, bridging visual perception and goal-directed control. Prior work has used planning and goal decomposition to improve control, and dynamics modeling to learn visual representations; we explore whether goal decomposition and dynamics modeling can jointly shape representations for control. We introduce the Midpoint Joint-Embedding Predictive Architecture (Mid-JEPA), a method that jointly learns visual representations and control from offline trajectories through multiscale goal decomposition in latent space. The model recursively decomposes a start-to-goal trajectory by predicting latent representations at tem-poral midpoints as subgoals, with action prediction across temporal scales providing supervision. We evaluate Mid-JEPA across a range of navigation and robotic manipulation tasks. The learned representations improve average con-trol success rates by 13.1 percentage points, while using learned goal decomposition for coarse-to-fine planning and control at deployment yields an average improvement of 11.7 percentage points. These results highlight the potential of combining representation learning with goal decompo-sition to learn both control representations and planning capabilities. 
+
+## 1. Introduction 
+
+Visual goal-conditioned control requires an agent to act on its current observation to reach a desired state specified by a goal image [9, 22, 30, 42]. In long-horizon navigation and robotic manipulation, the current state and final goal are often connected by a sequence of intermediate states and co-ordinated actions. For example, picking up an object requires approaching it, establishing contact, and lifting it. Effective control therefore requires visual representations that support action prediction and the decomposition of distant goals into intermediate steps. 
+
+> †Corresponding author. Email: boyuan@physis-ai.com
+
+Prior work approaches this problem from several direc-tions. Goal-conditioned policies learn to select actions from the current observation and goal [11, 25]. Predictive repre-sentation learning and world models learn visual representa-tions and support planning by modeling how states change under actions [20, 33]. Hierarchical control and goal decom-position introduce intermediate targets to break long-horizon tasks into shorter control problems [16, 27, 30, 40, 41]. These approaches demonstrate the value of behavioral pre-diction and goal decomposition for control. We explore whether goal decomposition and multiscale behavioral pre-diction can be trained jointly, enabling a single model to learn both visual representations for control and a decompo-sition mechanism for planning. Our design rests on three related considerations. First, nearer intermediate goals may make the current action easier to predict from visual representations. Second, for a fixed total temporal span and number of subgoals, balancing the intervals avoids leaving some subproblems with dispropor-tionately long control horizons. This motivates splitting intervals at their temporal midpoints. Third, recursive bisec-tion builds the intermediate states progressively. Compared with sequential generation, it shortens the longest chain of predictor calls when generating a full trajectory and the cor-responding gradient path during training. We introduce the Midpoint Joint-Embedding Predic-tive Architecture (Mid-JEPA), which incorporates goal de-composition directly into visual encoder training so that intermediate-state and action prediction jointly shape the latent space. The model encodes the start and end images of an offline trajectory into a shared latent space, predicts the representation at the temporal midpoint, and recursively decomposes the two resulting intervals using the predicted midpoint as an endpoint. Encodings of real intermediate ob-servations supervise representation prediction, while the first action and action sum of each interval provide behavioral supervision across temporal scales. The learned model supports two modes of control. The visual encoder can be paired with a goal-conditioned action 1arXiv:2612.03235v1 [cs.LG] 2 Dec 2026 (a) Recursive midpoint prediction                   
+
+> Shared encoder
+> Enc
+> Enc
+> M
+> M
+> M
+> M…
+> M…
+> M…
+> M…
+> All internal midpoints
+> ……
+> ……sg
+> Enc
+> Iterate over all intervals
+> (b) Action supervision Example:
+> Real
+> Predicted Action
+> head
+> Real
+> Predicted Action
+> sum head
+> MModel Data Encoded latent Predicted latent Loss sg Stop-gradient
+> First-action supervision Interval-sum supervision
+
+Figure 1. Complete-tree training of control representations. (a) A shared encoder maps real observations to embeddings. A shared midpoint predictor recursively fills each interval; predicted endpoints remain differentiable through subsequent calls. Predictions are matched to detached real midpoint embeddings, and SIGReg regularizes sampled real embeddings. (b) The shared native action head A and auxiliary sum head S receive real and recursively predicted endpoint pairs. A predicts the interval’s first action; S predicts its standardized action sum. Training continues to one-step leaves. 
+
+head to act directly from the current observation and final goal. Alternatively, the midpoint predictor can generate an ordered sequence of latent subgoals through coarse-to-fine refinement, guiding action with real-observation feedback and replanning. Goal decomposition thus serves both as a training task for visual representations and as a way to organize control at deployment. We evaluate Mid-JEPA across four navigation and robotic manipulation environments. With frozen encoders and a common controller training recipe, Mid-JEPA achieves the highest success rate in three environments and performs com-parably to the strongest baseline in the fourth, improving over the direct action-supervision baseline by an average of 13.1 percentage points. With the model and native action head held fixed, the best subgoal planning strategy for each environment improves success in all four environments, aver-aging 11.7 percentage points over direct final-goal execution. Our contributions are as follows: • We introduce Mid-JEPA, which jointly learns visual rep-resentations and control from offline trajectories through multiscale goal decomposition and action supervision. • We develop a coarse-to-fine planning and control strategy that achieves higher success rates than final-goal execution by guiding actions through learned latent subgoals. • We demonstrate that training with goal decomposition learns representations better suited to control, yielding higher goal-conditioned success rates across navigation and robotic manipulation tasks. 
+
+## 2. Related Work 
+
+Predictive visual representations and world models. I-JEPA learns visual representations by predicting the embed-dings of masked image regions [2]. Earlier latent dynamics approaches learn representations from pixels to support plan-ning or behavior learning [12, 13, 37]. Predictive coding and contrastive forward modeling further connect latent predic-tion with learning representations for control [32, 38]. TD-MPC2 learns latent dynamics for reward-driven control [14], while TD-JEPA uses temporal-difference learning to predict long-term latent dynamics across policies [4]. For visual con-trol, DINO-WM learns action-conditioned dynamics over frozen pretrained features and plans toward image goals [42], 2while PLDM [33] and LeWorldModel [20] jointly learn vi-sual encoders and latent dynamics from offline interaction data. V-JEPA learns video representations through feature prediction [6], while V-JEPA 2 combines large-scale video pretraining with action-conditioned post-training for robot planning [3]. In action-conditioned world models, predictors use states and actions to predict future states. Our predictor instead conditions on both trajectory endpoints to complete the intermediate states. 
+
+Learning representations for control. Inverse dynamics provides behavioral supervision for visual representation learning [1, 29]. ICM learns features by predicting actions between observations [29]; ACRO uses multistep inverse prediction to learn control-relevant representations under exogenous visual distractions [15]. Latent prediction and inverse-dynamics supervision have also been studied within JEPA [34], and PLDM combines these objectives with rep-resentation regularization [33]. DynaMo pretrains visual representations through latent forward and inverse dynamics on in-domain demonstrations without ground-truth action labels [7]. Other approaches shape control representations through human-video pretraining [23], implicit goal-value learning [19], or bisimulation metrics [39]. Universal Plan-ning Networks learn representations through differentiable planning trained with an imitation objective [35]. Repre-sentation learning can also be decoupled from policy learn-ing [36]; GC-IDM learns a controller over frozen LeWorld-Model features, mapping the current state, goal, and remain-ing horizon directly to an action without online search [25]. We likewise evaluate frozen representations with a separately trained goal conditioned controller. 
+
+Hierarchical goal decomposition and control. GCP re-cursively predicts intermediate observations between ini-tial and goal images for coarse-to-fine visual planning [30]. Sub-Goal Trees constructs recursive intermediate-state pre-dictions through a goal-directed dynamic programming for-mulation [16]. Both provide direct precedents for our re-cursive decomposition. Goal-based hierarchies such as HIRO and HAC learn high-level subgoal policies and low-level controllers [17, 21]. HIQL organizes control through a high-level latent-subgoal policy and a low-level action policy, jointly learning goal representations [27]. Another route selects subgoals through graph search over past ob-servations [10] or latent-space optimization using goal-conditioned value functions [24]. Hierarchical world models place temporal abstraction in the dynamics: HWM learns multiscale dynamics and latent macro-actions in a shared state representation space [41], whereas H-JEPA learns a separate representation space at each level [40]. Both use high-level predictions as subgoals for lower-level plan-ning. Mid-JEPA builds on recursive endpoint completion, using a shared midpoint predictor trained with intermediate-representation alignment and multiscale action supervision. This makes goal decomposition a training constraint on vi-sual representations as well as a mechanism for generating subgoals at deployment. 
+
+## 3. Mid-JEPA 
+
+We introduce Mid-JEPA, a method that jointly learns vi-sual representations and action prediction through multi-scale goal decomposition. We first formulate the visual goal-conditioned control problem, then describe recursive midpoint training and its use for closed-loop control. 
+
+3.1. Problem Setup 
+
+Visual goal-conditioned control aims to generate actions that bring an environment to a desired configuration specified by a goal image [30, 42]. At each time step t, the agent selects an action conditioned on its interaction history and the goal: 
+
+at ∼ π(· | H t, g ), Ht = ( o0, a 0, . . . , a t−1, o t), (1) where ot ∈ RH×W ×3 is an RGB observation, at ∈ Rp is an action, and g ∈ RH×W ×3 is the goal image. We learn from an offline dataset D = {τ (n)}Nn=1 of observation–action trajectories, 
+
+τ (n) = ( o(n)0 , a (n)0 , . . . , a (n)
+
+> Tn−1
+
+, o (n) 
+
+> Tn
+
+), (2) whose lengths Tn may vary across the dataset. 
+
+3.2. Model and Training 
+
+Model. As shown in Fig. 1, a visual encoder and projection head map each observation to zt = fθ (ot) ∈ Rd. The mid-point predictor takes two endpoint embeddings and outputs 
+
+Mϕ(u, v ) = 12 (u + v) + bϕ([ u; v]) , (3) where bϕ is a multilayer perceptron and [u; v] denotes con-catenation. An action head Aψ and an auxiliary action-sum head Sω each map an endpoint pair to Rp. All three modules receive only endpoint embeddings and share their parameters across temporal scales. 
+
+Recursive midpoint prediction. We sample an interval 
+
+[i, j ] from an offline trajectory and encode its observations. At the temporal midpoint m = ⌊(i + j)/2⌋, we predict 
+
+ˆzm = Mϕ(zi, z j ), then recursively apply M to (zi, ˆzm) and 
+
+(ˆ zm, z j ) until all intervals contain one action. Each pre-dicted midpoint is supervised by mse(ˆ zm, sg( zm)) , where 
+
+sg stops gradients through the real target and mse denotes mean squared error. Predicted endpoints remain differen-tiable throughout the tree, allowing midpoint and action losses on finer intervals to shape both the coarser decompo-sition and the root endpoint representations. 3(a) Recursive latent subgoal prediction     
+
+> Shared encoder
+> Enc Enc
+> M
+> M
+> M
+> M…
+> M…
+> M…
+> M…
+> M
+> M
+> M
+> D1
+> 1 / 1
+> D2
+> 2 / 3
+> D3
+> 4 / 7
+> D6
+> 32 / 63 Subgoals new / total Position readout
+> New Subgoals Previous Subgoals Start Goal
+
+(b) Closed-loop execution 
+
+> …All subgoals in time order
+> Next 64 targets
+> Enc
+> Action head
+> Actual rollout
+> Observation feedback
+
+Figure 2. Recursive latent subgoal prediction and closed-loop execution. (a) A shared midpoint predictor recursively refines the interval between encoded observation and goal endpoints into ordered latent targets. (b) The action head uses the latest real observation and each target to produce one action. Observation feedback and replanning guide subsequent execution. 
+
+Multiscale action supervision. Let ¯at denote an action standardized using training-set statistics. For an interval 
+
+[l, r ], we train A to predict its first action ¯al and S to predict its action sum al:r 
+
+> sum
+
+= Pr−1 
+
+> t=l
+
+¯at. Both heads are supervised on real endpoint pairs (zl, z r ) and recursively generated pairs (ˆ zl, ˆzr ), as shown in Fig. 1(b). At one-step intervals, real-endpoint action prediction corresponds to inverse dy-namics [29]; at longer intervals, the same head predicts the first action toward a more distant goal. For an endpoint pair 
+
+e = ( u, v ), the losses are 
+
+ℓA(e; l, r ) = mse( Aψ (u, v ), ¯al) ,ℓS (e; l, r ) = mse 
+
+ Sω (u, v )
+
+r − l , al:r
+
+> sum
+
+r − l
+
+
+
+. (4) These objectives require the endpoint representations to sup-port both immediate action prediction and aggregate action statistics over the interval. The sum head is used only during training. 
+
+Joint objective. Aggregating action, midpoint, and action-sum losses over the tree gives LA, LM , and LS , respectively. We jointly optimize f , M , A, and S with 
+
+L = E[i,j ]∼D [LA + LM + LS ] + 0 .09 LSIGReg , (5) where SIGReg [5] regularizes sampled real embeddings to prevent collapse. 
+
+3.3. Coarse-to-Fine Planning and Control 
+
+Given a current observation ot and goal image g, the learned midpoint predictor decomposes their latent interval into an ordered sequence of targets. An action readout Ht(u, v )
+
+then maps the current and target embeddings to an environ-ment action. Figure 2 illustrates the decomposition and its execution with observation feedback. 
+
+Coarse-to-fine latent planning. Starting from zt = fθ (ot)
+
+and zg = fθ (g), one refinement inserts w = Mϕ(zt, z g ) be-tween the endpoints. Further refinements apply the same predictor to every resulting interval, preserving earlier pre-dictions. After k refinements, the interval is divided into 2k
+
+segments. Their ordered right endpoints form the target list 
+
+Q0(u, v ) = [ v],Qk(u, v ) = Qk−1(u, w ) ∥ Qk−1(w, v ), (6) where w = Mϕ(u, v ) and ∥ concatenates lists. The list ex-cludes the start and contains 2k − 1 predicted intermediate targets followed by the final goal. Thus k controls the res-olution of the latent plan without requiring additional goal images. 
+
+Control with observation feedback. We denote one ex-ecution of this target list by plan( k) (Algorithm 1). For 4Algorithm 1 Coarse-to-fine planning and control: plan( k)                                                                
+
+> Require: Depth k, goal embedding zg, action readout Ht
+> Require: Current observation ot, elapsed actions t, budget B
+> 1: q←TARGETS (fθ(ot), z g, k )
+> 2: for target vin qdo
+> 3: if successful or t≥Bthen
+> 4: return (ot, t )
+> 5: end if
+> 6: at←Ht(fθ(ot), v )
+> 7: Execute at; observe ot+1 ;t←t+ 1
+> 8: end for
+> 9: return (ot, t )
+> 10: function TARGETS (u, v, k )
+> 11: if k= 0 then
+> 12: return [v]
+> 13: end if
+> 14: w←Mϕ(u, v )
+> 15: return TARGETS (u, w, k −1) ∥TARGETS (w, v, k −1)
+> 16: end function
+
+each target v, the controller encodes the latest real obser-vation, computes at = Ht(fθ (ot), v ), and executes exactly one environment action before advancing to the next target, without waiting for arrival. The list remains fixed within a plan, while the current-observation embedding is refreshed after every action. In particular, plan(0) takes one action toward the final goal, and plan(1) takes one action toward a predicted midpoint followed by one toward the final goal. If the task remains unsolved after a plan, the next plan is generated from the new observation and the same final goal. Execution stops at task success or the action budget. 
+
+## 4. Experiments 
+
+4.1. Experimental Setup 
+
+Tasks and data. We evaluate Mid-JEPA in four environ-ments: PointMaze, AntMaze, Cube, and LIBERO-Goal, as illustrated in Figure 3. PointMaze requires an agent to navigate around maze obstacles to reach a target position; AntMaze requires a quadruped to coordinate locomotion while navigating a maze; Cube requires a robot arm to pick up a cube and transport it to a target location [28]. LIBERO-Goal [18] comprises ten manipulation tasks, including object placement, drawer manipulation, and stove control. For PointMaze and AntMaze, we use successful trajecto-ries collected with noisy navigation policies. For Cube, we use the expert dataset released by LeWM [20]. For LIBERO-Goal, we use the official demonstrations and construct eval-uation goal images from successful states in the training demonstrations. We use full-task goals in all evaluations. 
+
+Baselines. Mid-JEPA predicts M (z0, z h) and recursively bisects the interval. Direct predicts the first action ˆas =
+
+A(zs, z t) over the same set of real trajectory intervals. Se-quential starts from ˆz0 = z0 and generates internal repre-sentations ˆzt+1 = F (ˆ zt, z h) conditioned on the goal, while learning adjacent actions. These methods share the encoder architecture, data, and update budget. External baselines include LeWM dynamics representations [20] and publicly pretrained DINOv2 ViT-S/14 features [26]. 
+
+Evaluation. All methods are evaluated under the same initial conditions and goals, with a budget of 1,000 environ-ment actions and success determined by each environment’s native criterion. We report the mean and standard deviation of success rates across three random seeds. Each seed is evaluated on 250 cases in the first three environments and 500 in LIBERO-Goal. 
+
+4.2. Goal Decomposition for Control 
+
+Deployment. We fix Mid-JEPA and its native action head, repeatedly executing plan( k) from Section 3.3: each tar-get receives one action with real-observation feedback, and the target list is regenerated after execution. plan(0) uses the final goal directly. We compare k = 0 , . . . , 6, since LIBERO’s maximum training-tree depth is six. We also evaluate Repeat PLAN(6) , where PLAN( d) ex-ecutes plan( d), . . . , plan(0) . This schedule is motivated by the intuition that the remaining trajectory shortens as execu-tion progresses, so decomposition depth decreases at each replan. If the task remains unsolved, another cycle begins. 
+
+Results. In the first three tasks, mean success is non-decreasing with refinement depth (Table 1). LIBERO-Goal improves and then declines, peaking at depth three. Repeat 
+
+PLAN(6) performs strongly on the first three tasks but does not exceed LIBERO-Goal’s best fixed depth. These results suggest that finer goal decomposition benefits control over a task-dependent range of depths. 
+
+4.3. Evaluating Control Representations 
+
+Control evaluation. Following GC-IDM [25], we freeze each encoder and use a common recipe to train a goal-conditioned action head from current and goal represen-tations and a horizon condition, controlling directly toward the final goal. Mid-JEPA achieves the highest mean success on three tasks, approaches the best baseline on PointMaze, and ex-ceeds Direct on all four tasks (Table 2). 
+
+Physical and action readout. We probe frozen represen-tations for physical states, endpoint changes, and the first action (Table 3). State probes use one embedding; displace-ment/action probes use both endpoints without horizon input. Mid-JEPA yields lower mean errors than Direct on all dis-played targets with both readouts. Its advantages over other 5PointMaze 
+
+> Navigate a point around walls
+
+Ant 
+
+> Navigate an articulated body
+
+Cube 
+
+> Move a cube to the target
+
+LIBERO-Goal 
+
+> Open the middle drawer of the cabinet
+> Current Goal
+
+Figure 3. Visual goal-conditioned tasks. Current observations (top) and goal observations (bottom) for PointMaze, Ant, Cube, and LIBERO-Goal, re-rendered at higher resolution for display. These environments cover navigation around obstacles, articulated locomotion, object transport, and manipulation of articulated objects. 
+
+baselines vary by target: LeWM achieves lower MLP posi-tion errors in PointMaze, Ant, and Cube, whereas Mid-JEPA achieves the lowest mean MLP errors for Ant joint config-urations, gripper configurations in Cube and LIBERO, and first actions in all four environments. On LIBERO, DINOv2 better recovers static object position with an MLP, while Mid-JEPA better recovers object displacement. These results support the accessibility of control-relevant configuration and action information in the learned representation. 
+
+4.4. Architecture Ablation 
+
+Conventional one-step inverse dynamics predicts a single action from adjacent observations. Our decomposition pro-duces intervals of different lengths, so we supplement first-action prediction with an interval action-sum head S (Sec-tion 3.2). This supplies supervision over the whole interval while keeping the action output dimension fixed. Table 4 isolates the contribution of S within each ar-chitecture using common frozen-encoder GC evaluation. Adding S to Direct improves mean success in all four en-vironments. Adding it to Mid-JEPA improves PointMaze, Ant, and LIBERO-Goal by 3.20, 1.33, and 16.13 percentage points, respectively; Cube remains near saturation, with a 0.13-point decrease. These comparisons support interval action supervision, with an environment-dependent benefit. 
+
+4.5. Understanding Subgoal Decomposition 
+
+Do nearer subgoals simplify action prediction? We fix the Mid-JEPA encoder and native action head A. For each held-out trajectory window, we vary the real target zr over 
+
+r ∈ { 1, 2, 4, 8, 16 , 32 , 64 } while predicting the same first action a0 from (z0, z r ). Only the target horizon changes; the head is not refitted. Figure 4(a) shows that intermediate targets simplify ac-
+
+Table 1. Goal decomposition with the same native action head. Success rate (%, ↑), mean ± sample SD over three seeds, with a budget of 1,000 policy actions per evaluation episode. Each schedule repeats until success or the budget is exhausted. Bold marks each column’s highest mean. Method PointMaze Ant Cube LIBERO-Goal 
+
+plan(0) 66 .00 ± 4.18 85 .33 ± 3.23 90 .93 ± 1.01 18 .67 ± 2.84 
+
+plan(1) 78 .53 ± 4.11 92 .53 ± 1.85 96 .40 ± 1.60 23 .47 ± 3.37 
+
+plan(2) 81 .20 ± 3.67 93 .60 ± 0.80 97 .87 ± 1.67 25 .47 ± 4.51 
+
+plan(3) 82 .00 ± 3.82 94 .27 ± 1.67 98 .27 ± 0.23 27 .27 ± 4.04 
+
+plan(4) 82 .53 ± 4.03 94 .80 ± 1.39 98 .27 ± 0.61 26 .27 ± 4.97 
+
+plan(5) 83 .33 ± 3.84 95 .07 ± 1.62 99 .07 ± 0.23 25 .00 ± 5.01 
+
+plan(6) 83 .60 ± 3.20 95 .87 ± 2.27 99 .47 ± 0.92 21 .80 ± 6.05 
+
+PLAN(6) 84 .80 ± 3.02 96 .00 ± 0.69 99 .20 ± 0.69 22 .47 ± 5.15 
+
+6Table 2. Frozen representations with a common GC readout. Success rate (%, ↑), mean ± sample SD across three seeds, with a budget of 1,000 policy actions per evaluation episode. Bold marks each column’s highest mean. Method PointMaze Ant Cube LIBERO-Goal Direct 59 .73 ± 5.16 76 .53 ± 7.11 93 .60 ± 3.56 32 .13 ± 2.19 
+
+Sequential 66 .93 ± 5.21 92 .67 ± 1.51 99 .07 ± 0.61 31 .73 ± 1.62 
+
+LeWM 82 .00 ± 2.43 0.00 ± 0.00 58 .13 ± 8.60 2.87 ± 1.29 
+
+DINOv2-S/14 50 .93 ± 0.61 66 .00 ± 2.23 1.73 ± 0.92 34 .87 ± 0.95 
+
+Mid-JEPA 80 .93 ± 1.85 94 .00 ± 1.44 99 .73 ± 0.46 39 .80 ± 4.23 
+
+tion prediction. PointMaze and Cube benefit most from nearby targets, while LIBERO-Goal favors intermediate hori-zons, with its lowest plotted error at eight steps. Ant is less sensitive to target horizon. These patterns support multiscale decomposition as a way to provide informative targets at different temporal resolutions. 
+
+Does balanced placement reduce action error? We keep the same encoder and head, fix the number of internal sub-goals, and vary their placement within the same 64-step windows. At every step, A predicts the recorded action from the real current state and the next real target. All 64 actions receive equal weight. Balanced placement provides effective temporal coverage: position-averaged action error increases with concentration in 24 of 28 environment–budget combinations. Midpoint partitions closely track equal spacing across all tested bud-gets, with a maximum excess error of 2.55%. These results support midpoint decomposition as a simple and effective way to organize subgoals across temporal scales. 
+
+Why balance the intervals? Balanced placement mini-mizes exposure to distant targets, whose evidence about the current action can deteriorate through subsequent dynam-ics. We formalize this through Blackwell’s comparison of information: a signal obtained by stochastic processing of another cannot improve optimal decision risk [31]. Consider a full-state behavioral process with two proper-ties: past actions affect future states only through the current state ( Markov sufficiency ), and the Bayes action-prediction risk depends on target horizon but not trajectory stage ( risk homogeneity ). Both hold, for example, in linear dynamics driven by independent Gaussian action innovations. Let 
+
+μt,r = E[at | Xt, X t+r ] and e∗(r) = E∥at − μt,r ∥2.Markov sufficiency gives the exact loss of action predictabil-ity when the target moves one step farther: 
+
+dr := e∗(r + 1) − e∗(r) = E∥μt,r − μt,r +1 ∥2 ≥ 0. (7) For a predetermined partition P of H actions, let RP be the horizon to the next real target at a uniformly sampled action time. At a fixed number of segments, the balanced partition U minimizes every tail probability Pr( RP > r ).
+
+Table 3. Physical-state and action readouts. Test RMSE ( ↓) from frozen visual features, averaged over seeds 4072–4074. We report position, endpoint displacement, and first action in every environment, plus joint or gripper configuration where applicable. Bold marks the lowest mean in each column within each panel.                                                                                                                                                                        
+
+> PointMaze Ant Cube LIBERO Method Pos. ∆Pos. First action Pos. Joints ∆Pos. First action Pos. Grip. ∆Pos. First action Pos. Grip. ∆Pos. First action
+> (a) Linear
+> Direct 1.400 1.439 0.860 2.877 0.510 2.361 1.453 2.830 0.061 3.170 0.644 3.920 1.475 3.417 0.708
+> Sequential 0.691 0.768 0.843 0.874 0.445 0.962 1.442 1.798 0.046 1.920 0.636 3.587 0.959 3.003 0.642
+> LeWM 0.524 0.543 0.825 0.605 0.825 0.671 1.804 1.435 0.058 1.237 0.871 6.512 2.401 4.981 0.969
+> DINOv2 0.686 0.885 0.861 1.781 0.624 1.807 1.663 5.625 0.134 5.696 0.806 3.394 1.300 3.347 0.730
+> Mid-JEPA (ours) 0.441 0.525 0.841 0.794 0.388 0.922 1.399 1.466 0.035 1.598 0.622 3.154 0.734 2.555 0.587
+> (b) MLP
+> Direct 0.328 0.638 0.589 1.690 0.327 1.456 1.264 1.163 0.034 1.574 0.473 2.724 0.804 2.357 0.555
+> Sequential 0.151 0.294 0.536 0.594 0.292 0.367 1.212 0.779 0.030 1.031 0.442 2.922 0.738 2.310 0.516
+> LeWM 0.056 0.145 0.542 0.409 0.709 0.288 1.707 0.669 0.031 0.921 0.707 6.040 2.164 4.476 0.910
+> DINOv2 0.178 0.295 0.611 1.185 0.391 0.914 1.465 2.942 0.079 3.087 0.701 2.226 0.831 2.176 0.559
+> Mid-JEPA (ours) 0.153 0.250 0.529 0.647 0.261 0.403 1.157 0.723 0.029 0.875 0.420 2.434 0.565 1.909 0.472
+> Pos.: agent position in PointMaze/Ant (native units), object position in Cube/LIBERO (cm). ∆Pos.: endpoint displacement. Grip.: normalized gripper configuration in Cube (unitless), finger-joint opening in LIBERO (cm). Joints/actions use native units.
+
+7Table 4. Architecture ablation. Success rates with a common goal-conditioned controller (%, ↑), mean ± sample SD across three seeds. All rows use fixed epoch-50 heads and 1,000 policy actions. Bold marks the highest mean per environment and positive gains. Direct Mid-JEPA Environment −S +S Gain (pp) −S +S Gain (pp) PointMaze 59 .73 ± 5.16 62 .53 ± 5.43 +2.80 77 .73 ± 2.20 80 .93 ± 1.85 +3.20 
+
+Ant 76 .53 ± 7.11 79 .73 ± 1.01 +3.20 92 .67 ± 2.01 94 .00 ± 1.44 +1.33 
+
+Cube 93 .60 ± 3.56 95 .87 ± 3.03 +2.27 99 .87 ± 0.23 99 .73 ± 0.46 −0.13 
+
+LIBERO-Goal 32 .13 ± 2.19 38 .00 ± 2.96 +5.87 23 .67 ± 4.40 39 .80 ± 4.23 +16 .13                 
+
+> Gain is the success-rate increase (pp) from adding S: Direct+ Svs. Direct and Mid-JEPA vs. Mid-JEPA −S, computed before rounding. 124816 32 64
+> Target horizon (steps)
+> 0.0 0.1 0.2 0.3
+> First-action MSE
+> (a) Target horizon
+> 00.25 0.5 0.75 1
+> Partition imbalance
+> 0.0 0.1 0.2 0.3
+> Trajectory action MSE
+> (b) Subgoal placement (K = 8) PointMaze Ant Cube LIBERO-Goal Midpoint partitions
+
+Figure 4. Understanding subgoal decomposition. Fixed Mid-JEPA encoder and native action head, with real targets over 64-step windows. (a) First-action error versus target horizon. (b) Full-window error with eight internal subgoals; 0 is the most uniform partition and 1 the most concentrated. Curves average over long-interval positions; stars mark midpoint partitions. Lower standardized MSE is better. Shading shows pointwise 95% source-group bootstrap intervals. 
+
+Consequently, its average Bayes risk satisfies 
+
+J∗(P ) − J∗(U ) = 
+
+> H−1
+
+X
+
+> r=1
+
+wr (P, U )dr ≥ 0, (8) 
+
+wr (P, U ) := Pr( RP > r ) − Pr( RU > r ) ≥ 0.
+
+The cost of imbalance is exactly additional long-horizon ex-posure weighted by lost action predictability. Midpoint split-ting realizes a balanced two-segment partition, and complete bisection levels retain this optimality at finer resolutions. 
+
+## 5. Conclusion 
+
+We introduced Mid-JEPA, a method that jointly learns vi-sual representations and control through explicit multiscale goal decomposition. Recursive midpoint prediction and ac-tion supervision train intermediate representations to cap-ture observed states and support prediction of the behavior connecting them. Across four navigation and manipulation environments, Mid-JEPA’s frozen representations achieve the highest mean success rates in three environments under a common goal-conditioned controller training protocol. With the jointly trained action head held fixed, recursive subgoal planning improves success over direct goal execution across all four environments, without additional training. Our re-sults support goal decomposition as a learning objective for visual control representations and a mechanism for organiz-ing goal-directed behavior. 
+
+Limitation. Our method predicts a single latent midpoint using squared-error supervision. When multiple routes con-nect the same endpoints, this objective may favor averaging across distinct intermediate-state representations, analogous to mode averaging in behavioral cloning. Such averaged predictions may not correspond to reachable intermediate states, limiting the method’s ability to handle multimodal trajectories. 8References 
+
+[1] Pulkit Agrawal, Ashvin V. Nair, Pieter Abbeel, Jitendra Malik, and Sergey Levine. Learning to poke by poking: Experiential learning of intuitive physics. In Advances in Neural Informa-tion Processing Systems , 2016. 3 [2] Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bo-janowski, Pascal Vincent, Michael Rabbat, Yann LeCun, and Nicolas Ballas. Self-supervised learning from images with a joint-embedding predictive architecture. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 15619–15629, 2023. 2 [3] Mahmoud Assran, Adrien Bardes, David Fan, Quentin Gar-rido, Russell Howes, Mojtaba Komeili, Matthew Muckley, Ammar Rizvi, Claire Roberts, Koustuv Sinha, Artem Zholus, Sergio Arnaud, Abha Gejji, Ada Martin, Francois Robert Hogan, Daniel Dugas, Piotr Bojanowski, Vasil Khalidov, Patrick Labatut, Francisco Massa, Marc Szafraniec, Kapil Krishnakumar, Yong Li, Xiaodong Ma, Sarath Chandar, Franziska Meier, Yann LeCun, Michael Rabbat, and Nico-las Ballas. V-JEPA 2: Self-supervised video models en-able understanding, prediction and planning. arXiv preprint arXiv:2506.09985 , 2025. 3 [4] Marco Bagatella, Matteo Pirotta, Ahmed Touati, Alessandro Lazaric, and Andrea Tirinzoni. TD-JEPA: Latent-predictive representations for zero-shot reinforcement learning. In In-ternational Conference on Learning Representations , 2026. 2[5] Randall Balestriero and Yann LeCun. LeJEPA: Provable and scalable self-supervised learning without the heuristics. arXiv preprint arXiv:2511.08544 , 2025. 4 [6] Adrien Bardes, Quentin Garrido, Jean Ponce, Xinlei Chen, Michael Rabbat, Yann LeCun, Mahmoud Assran, and Nico-las Ballas. Revisiting feature prediction for learning visual representations from video. arXiv preprint arXiv:2404.08471 ,2024. 3 [7] Zichen Jeff Cui, Hengkai Pan, Aadhithya Iyer, Siddhant Hal-dar, and Lerrel Pinto. DynaMo: In-domain dynamics pretrain-ing for visuo-motor control. In Advances in Neural Informa-tion Processing Systems , 2024. 3 [8] Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Syl-vain Gelly, Jakob Uszkoreit, and Neil Houlsby. An image is worth 16x16 words: Transformers for image recognition at scale. In International Conference on Learning Representa-tions , 2021. 11 [9] Frederik Ebert, Chelsea Finn, Sudeep Dasari, Annie Xie, Alex Lee, and Sergey Levine. Visual foresight: Model-based deep reinforcement learning for vision-based robotic control. arXiv preprint arXiv:1812.00568 , 2018. 1 [10] Benjamin Eysenbach, Ruslan Salakhutdinov, and Sergey Levine. Search on the replay buffer: Bridging planning and reinforcement learning. In Advances in Neural Information Processing Systems , 2019. 3 [11] Benjamin Eysenbach, Tianjun Zhang, Sergey Levine, and Ruslan Salakhutdinov. Contrastive learning as goal-conditioned reinforcement learning. In Advances in Neural Information Processing Systems , 2022. 1 [12] Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Ville-gas, David Ha, Honglak Lee, and James Davidson. Learning latent dynamics for planning from pixels. In Proceedings of the 36th International Conference on Machine Learning ,pages 2555–2565, 2019. 2 [13] Danijar Hafner, Timothy Lillicrap, Jimmy Ba, and Moham-mad Norouzi. Dream to control: Learning behaviors by latent imagination. In International Conference on Learning Repre-sentations , 2020. 2 [14] Nicklas Hansen, Hao Su, and Xiaolong Wang. TD-MPC2: Scalable, robust world models for continuous control. In 
+
+International Conference on Learning Representations , 2024. 2[15] Riashat Islam, Manan Tomar, Alex Lamb, Yonathan Efroni, Hongyu Zang, Aniket Rajiv Didolkar, Dipendra Misra, Xin Li, Harm Van Seijen, Remi Tachet Des Combes, and John Langford. Principled offline RL in the presence of rich ex-ogenous information. In Proceedings of the International Conference on Machine Learning , pages 14390–14421, 2023. 3[16] Tom Jurgenson, Or Avner, Edward Groshev, and Aviv Tamar. Sub-goal trees a framework for goal-based reinforcement learning. In Proceedings of the International Conference on Machine Learning , pages 5020–5030, 2020. 1, 3 [17] Andrew Levy, George Konidaris, Robert Platt, and Kate Saenko. Learning multi-level hierarchies with hindsight. In 
+
+International Conference on Learning Representations , 2019. 3[18] Bo Liu, Yifeng Zhu, Chongkai Gao, Yihao Feng, Qiang Liu, Yuke Zhu, and Peter Stone. LIBERO: Benchmarking knowl-edge transfer for lifelong robot learning. In Advances in Neural Information Processing Systems , 2023. 5, 12 [19] Yecheng Jason Ma, Shagun Sodhani, Dinesh Jayaraman, Os-bert Bastani, Vikash Kumar, and Amy Zhang. VIP: Towards universal visual reward and representation via value-implicit pre-training. In International Conference on Learning Repre-sentations , 2023. 3 [20] Lucas Maes, Quentin Le Lidec, Damien Scieur, Yann LeCun, and Randall Balestriero. LeWorldModel: Stable end-to-end joint-embedding predictive architecture from pixels. arXiv preprint arXiv:2603.19312 , 2026. 1, 3, 5, 11 [21] Ofir Nachum, Shixiang Gu, Honglak Lee, and Sergey Levine. Data-efficient hierarchical reinforcement learning. In Ad-vances in Neural Information Processing Systems , 2018. 3 [22] Ashvin V Nair, Vitchyr Pong, Murtaza Dalal, Shikhar Bahl, Steven Lin, and Sergey Levine. Visual reinforcement learning with imagined goals. In Advances in Neural Information Processing Systems . Curran Associates, Inc., 2018. 1 [23] Suraj Nair, Aravind Rajeswaran, Vikash Kumar, Chelsea Finn, and Abhinav Gupta. R3M: A universal visual representation for robot manipulation. In Proceedings of The 6th Conference on Robot Learning , pages 892–909, 2023. 3 [24] Soroush Nasiriany, Vitchyr Pong, Steven Lin, and Sergey Levine. Planning with goal-conditioned policies. In Advances in Neural Information Processing Systems , 2019. 3 
+
+9[25] Hoang Nguyen, Xiaohao Xu, and Xiaonan Huang. Latent ge-ometry beyond search: Amortizing planning in world models. 
+
+arXiv preprint arXiv:2605.08732 , 2026. 1, 3, 5 [26] Maxime Oquab, Timothée Darcet, Théo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, Mahmoud Assran, Nicolas Ballas, Wojciech Galuba, Russell Howes, Po-Yao Huang, Shang-Wen Li, Ishan Misra, Michael Rabbat, Vasu Sharma, Gabriel Synnaeve, Hu Xu, Hervé Jégou, Julien Mairal, Patrick Labatut, Armand Joulin, and Piotr Bojanowski. DINOv2: Learning robust visual features without supervision. 
+
+arXiv preprint arXiv:2304.07193 , 2023. 5, 11 [27] Seohong Park, Dibya Ghosh, Benjamin Eysenbach, and Sergey Levine. HIQL: Offline goal-conditioned RL with latent states as actions. In Advances in Neural Information Processing Systems , 2023. 1, 3 [28] Seohong Park, Kevin Frans, Benjamin Eysenbach, and Sergey Levine. OGBench: Benchmarking offline goal-conditioned RL. In International Conference on Learning Representations ,2025. 5, 12 [29] Deepak Pathak, Pulkit Agrawal, Alexei A. Efros, and Trevor Darrell. Curiosity-driven exploration by self-supervised pre-diction. In Proceedings of the 34th International Conference on Machine Learning , pages 2778–2787, 2017. 3, 4 [30] Karl Pertsch, Oleh Rybkin, Frederik Ebert, Chelsea Finn, Dinesh Jayaraman, and Sergey Levine. Long-horizon visual planning with goal-conditioned hierarchical predictors. In 
+
+Advances in Neural Information Processing Systems , 2020. 1, 3[31] Johannes Rauh, Pradeep Kr. Banerjee, Eckehard Olbrich, Jürgen Jost, Nils Bertschinger, and David Wolpert. Coarse-graining and the Blackwell order. Entropy , 19(10):527, 2017. 7[32] Rui Shu, Tung Nguyen, Yinlam Chow, Tuan Pham, Khoat Than, Mohammad Ghavamzadeh, Stefano Ermon, and Hung Bui. Predictive coding for locally-linear control. In Pro-ceedings of the 37th International Conference on Machine Learning , pages 8862–8871, 2020. 2 [33] Uladzislau Sobal, Wancong Zhang, Kyunghyun Cho, Randall Balestriero, Tim G. J. Rudner, and Yann LeCun. Learning from reward-free offline data: A case for planning with la-tent dynamics models. In Advances in Neural Information Processing Systems , 2025. 1, 3 [34] Vlad Sobal, Jyothir S V, Siddhartha Jalagam, Nicolas Car-ion, Kyunghyun Cho, and Yann LeCun. Joint embedding predictive architectures focus on slow features. In NeurIPS Workshop on Self-Supervised Learning: Theory and Practice ,2022. 3 [35] Aravind Srinivas, Allan Jabri, Pieter Abbeel, Sergey Levine, and Chelsea Finn. Universal planning networks: Learning generalizable representations for visuomotor control. In Pro-ceedings of the 35th International Conference on Machine Learning , pages 4732–4741, 2018. 3 [36] Adam Stooke, Kimin Lee, Pieter Abbeel, and Michael Laskin. Decoupling representation learning from reinforcement learn-ing. In Proceedings of the 38th International Conference on Machine Learning , pages 9870–9879, 2021. 3 [37] Manuel Watter, Jost Tobias Springenberg, Joschka Boedecker, and Martin Riedmiller. Embed to control: A locally linear latent dynamics model for control from raw images. In Ad-vances in Neural Information Processing Systems , 2015. 2 [38] Wilson Yan, Ashwin Vangipuram, Pieter Abbeel, and Lerrel Pinto. Learning predictive representations for deformable objects using contrastive estimation. In Proceedings of the 2020 Conference on Robot Learning , pages 564–574, 2021. 2 [39] Amy Zhang, Rowan McAllister, Roberto Calandra, Yarin Gal, and Sergey Levine. Learning invariant representations for re-inforcement learning without reconstruction. In International Conference on Learning Representations , 2021. 3 [40] Wancong Zhang, Basile Terver, Michael Rabbat, Yann LeCun, and Randall Balestriero. H-JEPA: End-to-end learning of hierarchical world models for visual planning. arXiv preprint arXiv:2610.06805 , 2026. 1, 3 [41] Wancong Zhang, Basile Terver, Artem Zholus, Soham Chitnis, Harsh Sutaria, Mido Assran, Randall Balestriero, Amir Bar, Yann LeCun, and Nicolas Ballas. Hierarchical planning with latent world models. In Conference on Robot Learning , 2026. 1, 3 [42] Gaoyue Zhou, Hengkai Pan, Yann LeCun, and Lerrel Pinto. DINO-WM: World models on pre-trained visual features en-able zero-shot planning. In Proceedings of the International Conference on Machine Learning , pages 79115–79135, 2025. 1, 2, 3 
+
+10 Mid-JEPA: Learning Representations and Control through Multiscale Goal Decomposition 
+
+# Supplementary Material 
+
+## A. Implementation Details 
+
+A.1. Model Architecture & Training 
+
+Architecture. The scratch ViT [8] has width 192, 12 blocks, three attention heads, and FFN width 768. Encoder 
+
+f includes the BN projector (hidden width 2,048); its 192D output feeds all prediction heads and common GC. The mid-point residual MLP has two width-512 hidden layers; A/S 
+
+each have three. All use LayerNorm and GELU. 
+
+Training. PointMaze/Ant/Cube sample uniformly among valid length bins [8 , 15] , [16 , 31] , . . . , [512 , 1023] , then a valid length and start; LIBERO uses spans 16/32/64. Al-gorithm S1 specifies recursion and gradients. Each loss averages output coordinates, then nodes within each depth, valid depths, and windows. Real/predicted branch losses are summed before node averaging. Table S1 gives the fixed training budgets. We use seeds 4072–4074, BF16, synchronized BN, and gradient clipping at one. 
+
+Table S1. Internal representation-training settings. P/A/C: Point-Maze, Ant, Cube. Setting P/A/C LIBERO Optimizer AdamW AdamW Updates / global batch 50k / 352 5k / 128 Learning rate 5 × 10 −5 5 × 10 −5
+
+Weight decay 10 −3 10 −3
+
+Warmup updates 1,000 200 Decay Cosine to 10 −6 Cosine to 10 −6
+
+Patch size 4 / 4 / 14 8BN calibration 2,048 windows 8,192 anchors 
+
+Baselines and ablations. Direct learns to predict the first action of each interval from its observed endpoints. Sequen-tial predicts every internal frame in order without teacher forcing or detaching generated history, supervising internal latents and adjacent actions. Internal methods share data, roots, common-module initialization, and update budgets; supervision differs. Direct+ S adds real-endpoint sum super-vision; Mid-JEPA −S removes only the sum loss. Both are trained from scratch under Table S1. DINOv2-S/14 [26] supplies frozen public 384D CLS fea-tures. LeWM [20] supplies 192D visual features. On navi-gation tasks, LeWM uses batch 128, AdamW at 5 × 10 −5,
+
+Algorithm S1 Complete-tree midpoint and action training 
+
+Require: Offline image–action trajectories; f, M, A, S  
+
+> 1:
+
+Sample [i, j ]; encode zi:j ← f (oi:j ) 
+
+> 2:
+
+Standardize actions ¯ai:j−1 using training statistics  
+
+> 3:
+
+Initialize per-level loss accumulators  
+
+> 4:
+
+VISIT (i, j, z i, z j , 0) 
+
+> 5:
+
+Sum branch losses per node; average nodes per level  
+
+> 6:
+
+Average each loss over its valid levels and windows  
+
+> 7:
+
+Add 0.09 LSIGReg on real embeddings  
+
+> 8:
+
+Backpropagate and update f, M, A, S  
+
+> 9:
+
+function VISIT (l, r, u, v, ℓ ) 
+
+> 10:
+
+E ← [( zl, z r )]  
+
+> 11:
+
+if ℓ > 0 then  
+
+> 12:
+
+E ← E ∥ [( u, v )]  
+
+> 13:
+
+end if  
+
+> 14:
+
+for endpoint pair e in E do  
+
+> 15:
+
+Accumulate mse( A(e), ¯al) at level ℓ 
+
+> 16:
+
+if ℓ > 0 then  
+
+> 17:
+
+asum ← Pr−1 
+
+> t=l
+
+¯at; L ← r − l 
+
+> 18:
+
+Accumulate mse( S(e)/L, a sum /L ) at level ℓ 
+
+> 19:
+
+end if  
+
+> 20:
+
+end for  
+
+> 21:
+
+if r − l = 1 then  
+
+> 22:
+
+return  
+
+> 23:
+
+end if  
+
+> 24:
+
+m ← l + ⌊(r − l)/2⌋; w ← M (u, v ) 
+
+> 25:
+
+Accumulate mse( w, sg( zm)) at level ℓ 
+
+> 26:
+
+VISIT (l, m, u, w, ℓ + 1 ) 
+
+> 27:
+
+VISIT (m, r, w, v, ℓ + 1 ) ▷ do not detach w 
+
+> 28:
+
+end function 
+
+weight decay 10 −3, one-epoch warmup, and cosine decay. On LIBERO, LeWM shares the visual initialization and training settings in Table S1. 
+
+Common GC heads. Frozen features receive a fresh three-hidden-layer, width-512 GC head with LayerNorm, GELU, and dropout 0.1. We sample half of the future goals uni-formly within the next 50 available actions, and the other half uniformly over the remaining episode up to a maximum interval of Hmax actions. During training, h is the number of actions between the current and goal frames. A 64D sinu-soidal encoding of h/H max feeds a 64 → 512 → 512 GELU MLP; zero-initialized linear maps produce scale γ and shift 
+
+β, transforming the last hidden feature x to (1 + γ) ⊙ x + β
+
+before the action output. GC heads use raw-action MSE, batch 1,024, AdamW at 
+
+10 −3 with weight decay 10 −4, and 50 epochs of cosine decay 11 to 10 −5. All comparisons use epoch 50; public encoders remain fixed across downstream seeds. 
+
+A.2. Data & Preprocessing 
+
+Sources. For PointMaze and Ant, we use oracle naviga-tion policies with action noise in OGBench [28] to collect successful trajectory segments, each with a fixed goal. Cube retains LeWM’s expert-data split. LIBERO-Goal [18] uses 45/5 train/validation demonstrations per task.                               
+
+> Table S2. Data splits and inputs. Navigation counts are segments; manipulation counts are episodes. dais action dimension. Environment Train Val. RGB size da
+> PointMaze 8,635 860 64 ×64 2Ant 4,677 444 64 ×64 8Cube 9,800 200 224 ×224 5LIBERO-Goal 450 50 128 ×256 7
+
+Processing. Images use ImageNet normalization. LIBERO horizontally concatenates agent and wrist views in OpenGL orientation; one ViT processes the rectangle with interpolated positional embeddings. Windows stay within episodes. For LIBERO, we pair converted image t with original action t + 1 and discard the final placeholder action. 
+
+LIBERO goals. For each task, we render five goal images from successful states in five training demonstrations using both cameras. All methods and seeds use the same goal– initial-state pairs. 
+
+A.3. Evaluation 
+
+Deployment. For each target in the main paper’s plan( k),the controller encodes the latest observation, then predicts and executes one action. The targets remain fixed until the next plan. Repeated PLAN(6) cycles through depths 
+
+6, 5, . . . , 0. All rules share the model within a seed and de-standardize native A outputs. Common GC targets the final goal with ht = min( B − t, 50) , where B is the budget and t the elapsed policy actions; it uses the training horizon normalizer. 
+
+Protocol and statistics. The main paper’s fixed cases, paired goals, and 1,000-action budget are shared across methods. Episodes stop at native success or the budget. Navigation success thresholds are 1.0/0.5 world units for PointMaze/Ant. Success rates use all assigned cases as the denominator. We report mean and sample SD over three training/downstream seeds, weighting tasks equally within each seed. 
+
+## B. Additional Results 
+
+Tables S3–S6 report complete linear and MLP readouts for all 35 targets across four environments. Values are test RMSE ( ↓), reported as mean ± sample SD over three seeds. Bold marks the lowest mean in each column within each panel. Units and effective test counts are given below each table. 12 Table S3. PointMaze complete readouts. Test RMSE ( ↓), mean ± sample SD over three seeds. 
+
+PointMaze Method Pos. ∆Pos. First action Mean action Span 
+
+(a) Linear 
+
+Direct 1.400 ± 0.009 1.439 ± 0.023 0.860 ± 0.001 0.691 ± 0.000 1.091 ± 0.001 
+
+Sequential 0.691 ± 0.020 0.768 ± 0.030 0.843 ± 0.002 0.668 ± 0.001 1.080 ± 0.001 
+
+LeWM 0.524 ± 0.019 0.543 ± 0.012 0.825 ± 0.001 0.643 ± 0.001 1.076 ± 0.001 
+
+DINOv2 0.686 ± 0.000 0.885 ± 0.000 0.861 ± 0.000 0.686 ± 0.000 1.092 ± 0.000 
+
+Mid-JEPA (ours) 0.441 ± 0.022 0.525 ± 0.018 0.841 ± 0.001 0.666 ± 0.001 1.083 ± 0.001 
+
+(b) MLP 
+
+Direct 0.328 ± 0.011 0.638 ± 0.008 0.589 ± 0.003 0.322 ± 0.002 0.364 ± 0.002 
+
+Sequential 0.151 ± 0.004 0.294 ± 0.007 0.536 ± 0.002 0.235 ± 0.001 0.297 ± 0.003 
+
+LeWM 0.056 ± 0.003 0.145 ± 0.003 0.542 ± 0.001 0.242 ± 0.001 0.283 ± 0.001 
+
+DINOv2 0.178 ± 0.002 0.295 ± 0.003 0.611 ± 0.001 0.371 ± 0.001 0.350 ± 0.003 
+
+Mid-JEPA (ours) 0.153 ± 0.004 0.250 ± 0.003 0.529 ± 0.001 0.223 ± 0.002 0.303 ± 0.004 
+
+Pos. and displacement use native navigation units; actions retain native units. Span predicts log(1 + h), where h is the recorded interval in steps. All targets use N = 8 ,192 test samples per seed. 
+
+Table S4. Ant complete readouts. Test RMSE ( ↓), mean ± sample SD over three seeds. 
+
+Ant Method Pos. Height Heading Joints ∆Pos. First action Mean action Span 
+
+(a) Linear 
+
+Direct 2.877 ± 0.113 0.049 ± 0.001 0.261 ± 0.007 0.510 ± 0.014 2.361 ± 0.047 1.453 ± 0.015 0.932 ± 0.008 1.268 ± 0.001 
+
+Sequential 0.874 ± 0.037 0.047 ± 0.001 0.151 ± 0.007 0.445 ± 0.012 0.962 ± 0.032 1.442 ± 0.012 0.906 ± 0.004 1.240 ± 0.003 
+
+LeWM 0.605 ± 0.027 0.075 ± 0.000 0.301 ± 0.123 0.825 ± 0.099 0.671 ± 0.068 1.804 ± 0.066 1.070 ± 0.052 1.204 ± 0.043 
+
+DINOv2 1.781 ± 0.000 0.048 ± 0.000 0.291 ± 0.000 0.624 ± 0.000 1.807 ± 0.000 1.663 ± 0.000 1.009 ± 0.000 1.262 ± 0.000 
+
+Mid-JEPA (ours) 0.794 ± 0.043 0.041 ± 0.003 0.148 ± 0.003 0.388 ± 0.004 0.922 ± 0.049 1.399 ± 0.003 0.884 ± 0.002 1.244 ± 0.004 
+
+(b) MLP 
+
+Direct 1.690 ± 0.093 0.039 ± 0.000 0.125 ± 0.002 0.327 ± 0.013 1.456 ± 0.073 1.264 ± 0.015 0.783 ± 0.008 0.759 ± 0.019 
+
+Sequential 0.594 ± 0.008 0.033 ± 0.001 0.081 ± 0.003 0.292 ± 0.010 0.367 ± 0.004 1.212 ± 0.014 0.674 ± 0.008 0.515 ± 0.005 
+
+LeWM 0.409 ± 0.039 0.072 ± 0.001 0.218 ± 0.147 0.709 ± 0.150 0.288 ± 0.038 1.707 ± 0.105 0.964 ± 0.098 0.582 ± 0.041 
+
+DINOv2 1.185 ± 0.017 0.038 ± 0.000 0.172 ± 0.002 0.391 ± 0.000 0.914 ± 0.001 1.465 ± 0.002 0.841 ± 0.001 0.692 ± 0.008 
+
+Mid-JEPA (ours) 0.647 ± 0.015 0.031 ± 0.001 0.083 ± 0.004 0.261 ± 0.006 0.403 ± 0.018 1.157 ± 0.006 0.650 ± 0.004 0.513 ± 0.004 
+
+Pos., height, joints, displacement, and actions use native units; heading is sine/cosine of yaw. Span predicts log(1 + h), where h is the recorded interval in steps. All targets use N = 8 ,192 per seed. 
+
+13 Table S5. Cube complete readouts. Test RMSE ( ↓), mean ± sample SD over three seeds. 
+
+Cube Method Pos. EEF Rel. Grip. Contact 
+
+(a) Linear 
+
+Direct 2.830 ± 0.082 2.837 ± 0.033 3.451 ± 0.065 0.061 ± 0.002 0.173 ± 0.003 
+
+Sequential 1.798 ± 0.024 1.483 ± 0.058 2.087 ± 0.017 0.046 ± 0.000 0.150 ± 0.003 
+
+LeWM 1.435 ± 0.000 3.718 ± 0.000 3.824 ± 0.000 0.058 ± 0.000 0.177 ± 0.000 
+
+DINOv2 5.625 ± 0.000 3.068 ± 0.000 5.167 ± 0.000 0.134 ± 0.000 0.286 ± 0.000 
+
+Mid-JEPA (ours) 1.466 ± 0.054 0.999 ± 0.037 1.640 ± 0.019 0.035 ± 0.000 0.127 ± 0.002 
+
+(b) MLP 
+
+Direct 1.163 ± 0.026 0.996 ± 0.014 0.930 ± 0.025 0.034 ± 0.001 0.116 ± 0.001 
+
+Sequential 0.779 ± 0.011 0.682 ± 0.017 0.717 ± 0.011 0.030 ± 0.000 0.110 ± 0.002 
+
+LeWM 0.669 ± 0.001 1.065 ± 0.007 0.998 ± 0.001 0.031 ± 0.001 0.127 ± 0.001 
+
+DINOv2 2.942 ± 0.025 1.672 ± 0.012 2.672 ± 0.027 0.079 ± 0.002 0.194 ± 0.003 
+
+Mid-JEPA (ours) 0.723 ± 0.015 0.582 ± 0.019 0.624 ± 0.006 0.029 ± 0.001 0.102 ± 0.001 
+
+Cube Method ∆Pos. ∆EEF First action Mean action Span 
+
+(a) Linear 
+
+Direct 3.170 ± 0.093 2.865 ± 0.026 0.644 ± 0.002 0.490 ± 0.001 1.239 ± 0.002 
+
+Sequential 1.920 ± 0.004 1.605 ± 0.046 0.636 ± 0.001 0.484 ± 0.001 1.232 ± 0.001 
+
+LeWM 1.237 ± 0.000 3.635 ± 0.000 0.871 ± 0.000 0.612 ± 0.000 1.246 ± 0.000 
+
+DINOv2 5.696 ± 0.000 3.684 ± 0.000 0.806 ± 0.000 0.577 ± 0.000 1.243 ± 0.000 
+
+Mid-JEPA (ours) 1.598 ± 0.060 1.104 ± 0.036 0.622 ± 0.002 0.474 ± 0.001 1.226 ± 0.002 
+
+(b) MLP 
+
+Direct 1.574 ± 0.033 1.342 ± 0.020 0.473 ± 0.001 0.304 ± 0.002 0.423 ± 0.004 
+
+Sequential 1.031 ± 0.017 0.957 ± 0.032 0.442 ± 0.002 0.257 ± 0.002 0.283 ± 0.005 
+
+LeWM 0.921 ± 0.008 2.386 ± 0.023 0.707 ± 0.002 0.447 ± 0.001 0.592 ± 0.003 
+
+DINOv2 3.087 ± 0.015 2.119 ± 0.001 0.701 ± 0.001 0.469 ± 0.000 0.649 ± 0.006 
+
+Mid-JEPA (ours) 0.875 ± 0.014 0.736 ± 0.012 0.420 ± 0.004 0.236 ± 0.003 0.254 ± 0.001 
+
+Pos., EEF, and Rel. denote object, end-effector, and relative positions (cm); their changes are in cm. Grip. and the contact proxy are unitless; actions use native units. Span predicts log(1 + h), where h is the recorded interval in steps. All targets use N = 8 ,192 per seed. 
+
+14 Table S6. LIBERO complete readouts. Test RMSE ( ↓), mean ± sample SD over three seeds. 
+
+LIBERO Method Pos. Rel. Drawer EEF Grip. First action 
+
+(a) Linear 
+
+Direct 3.920 ± 0.099 3.596 ± 0.104 1.716 ± 0.109 5.784 ± 0.068 1.475 ± 0.042 0.708 ± 0.017 
+
+Sequential 3.587 ± 0.209 3.177 ± 0.222 1.403 ± 0.063 4.827 ± 0.337 0.959 ± 0.065 0.642 ± 0.011 
+
+LeWM 6.512 ± 0.562 6.357 ± 0.721 3.869 ± 0.608 7.916 ± 1.224 2.401 ± 0.083 0.969 ± 0.033 
+
+DINOv2 3.394 ± 0.000 3.001 ± 0.000 1.373 ± 0.000 4.727 ± 0.000 1.300 ± 0.000 0.730 ± 0.000 
+
+Mid-JEPA (ours) 3.154 ± 0.076 2.836 ± 0.069 1.201 ± 0.092 3.912 ± 0.126 0.734 ± 0.068 0.587 ± 0.002 
+
+(b) MLP 
+
+Direct 2.724 ± 0.095 2.633 ± 0.102 1.014 ± 0.144 3.326 ± 0.092 0.804 ± 0.067 0.555 ± 0.016 
+
+Sequential 2.922 ± 0.112 2.751 ± 0.074 1.005 ± 0.064 3.543 ± 0.142 0.738 ± 0.046 0.516 ± 0.013 
+
+LeWM 6.040 ± 0.573 5.939 ± 0.768 3.819 ± 0.734 7.405 ± 1.447 2.164 ± 0.057 0.910 ± 0.038 
+
+DINOv2 2.226 ± 0.019 1.982 ± 0.014 0.754 ± 0.034 2.433 ± 0.024 0.831 ± 0.008 0.559 ± 0.003 
+
+Mid-JEPA (ours) 2.434 ± 0.087 2.310 ± 0.090 0.807 ± 0.065 2.723 ± 0.065 0.565 ± 0.037 0.472 ± 0.004 
+
+LIBERO Method ∆Pos. ∆Rel. ∆Drawer ∆EEF ∆Grip. Mean action 
+
+(a) Linear 
+
+Direct 3.417 ± 0.062 3.192 ± 0.108 1.490 ± 0.041 4.657 ± 0.084 1.283 ± 0.018 0.620 ± 0.014 
+
+Sequential 3.003 ± 0.027 2.672 ± 0.058 1.153 ± 0.091 3.954 ± 0.175 0.908 ± 0.062 0.560 ± 0.011 
+
+LeWM 4.981 ± 0.286 4.774 ± 0.328 2.720 ± 0.122 5.561 ± 0.487 1.945 ± 0.048 0.864 ± 0.038 
+
+DINOv2 3.347 ± 0.000 2.752 ± 0.000 1.379 ± 0.000 4.504 ± 0.000 1.278 ± 0.000 0.633 ± 0.000 
+
+Mid-JEPA (ours) 2.555 ± 0.014 2.271 ± 0.018 0.952 ± 0.086 2.960 ± 0.036 0.667 ± 0.069 0.505 ± 0.003 
+
+(b) MLP 
+
+Direct 2.357 ± 0.013 2.400 ± 0.022 0.886 ± 0.026 2.933 ± 0.013 0.848 ± 0.028 0.477 ± 0.014 
+
+Sequential 2.310 ± 0.060 2.255 ± 0.022 0.806 ± 0.066 2.804 ± 0.055 0.702 ± 0.057 0.437 ± 0.011 
+
+LeWM 4.476 ± 0.322 4.410 ± 0.318 2.170 ± 0.244 5.119 ± 0.494 1.879 ± 0.077 0.804 ± 0.048 
+
+DINOv2 2.176 ± 0.005 1.998 ± 0.021 0.712 ± 0.015 2.495 ± 0.024 0.961 ± 0.004 0.464 ± 0.001 
+
+Mid-JEPA (ours) 1.909 ± 0.016 1.858 ± 0.027 0.560 ± 0.019 2.133 ± 0.025 0.518 ± 0.038 0.392 ± 0.005 
+
+Physical states and changes use cm; actions use native units. Pos., Rel., Drawer, EEF, and Grip. denote object position, relative position, drawer opening, end-effector position, and finger-joint opening. Per-seed counts for states and changes: Pos./Rel. 6,281; Drawer 1,733; EEF/Grip. 6,384. Both action targets use 6,384. 
+
+15 C. Qualitative Rollouts 
+
+Figure S1 shows selected successful rollouts using Mid-JEPA representations with the common goal-conditioned controller. 
+
+Goal Trajectory 
+
+Figure S1. Qualitative rollouts. Rows show PointMaze, AntMaze, Cube, and LIBERO from top to bottom. Each row contains the goal followed by eight snapshots ending at first success. Snapshot times are selected separately for each episode. 
+
+16

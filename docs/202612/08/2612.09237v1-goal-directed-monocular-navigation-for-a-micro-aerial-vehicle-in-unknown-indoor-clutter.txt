@@ -1,0 +1,359 @@
+Title: Goal-Directed Monocular Navigation for a Micro-Aerial Vehicle in Unknown Indoor Clutter
+
+URL Source: https://arxiv.org/pdf/2612.09237v1
+
+Published Time: Tue, 08 Dec 2026 03:00:24 GMT
+
+Number of Pages: 6
+
+Markdown Content:
+# Goal-Directed Monocular Navigation for a Micro-Aerial Vehicle in Unknown Indoor Clutter 
+
+Yasin Hasanpoor 
+
+Safe Autonomous Systems Laboratory Department of Mechanical Engineering Stevens Institute of Technology, Hoboken, NJ, USA yhasanpo@stevens.edu 
+
+Hamidreza Jafarnejadsani 
+
+Safe Autonomous Systems Laboratory Department of Mechanical Engineering Stevens Institute of Technology, Hoboken, NJ, USA hjafarne@stevens.edu 
+
+Abstract —Micro aerial vehicles (MAVs) are well suited to indoor inspection because they are small and agile. In GPS-denied indoor spaces, size, weight, and power limits make a single forward RGB camera an appealing sensor. This paper presents a layered navigation system that flies a small quadrotor to a commanded position through unknown clutter using only a monocular camera. Obstacle geometry and position are not given. Each image is turned into metric depth with a learned estimator inherited from Depth Anything V2, then reduced to five range readings. A learned policy proposes a velocity; a short memory, a motion-primitive scorer, and a control-barrier filter then keep the vehicle off obstacles. In simulation, the stack reaches the goal in 72 .0% of cluttered flights, versus 28 .3% for a policy trained on raw RGB images and 61 .0% for a keep-out filter that treats camera ranges as exact (collision-free arrivals: 64 .7% 
+
+versus 17 .0% and 52 .7% ). 
+
+Index Terms —Aerial robotics, monocular depth, control bar-rier functions, motion primitives, reinforcement learning, obstacle avoidance. 
+
+I. I NTRODUCTION 
+
+Autonomous navigation in GPS-denied indoor spaces is a core capability for search-and-rescue, inspection, and service robotics [1]. Micro aerial vehicles are attractive for these tasks because of their agility and small footprint, but their size, weight, and power (SWaP) budgets discourage heavy sensors. They can enter rooms that are unsafe or unreachable for people [2], [3], and they must fly to a commanded position without a prior map of the obstacles. Stereo cameras and LiDAR have been used successfully on larger platforms [4], [5]. A single monocular camera is an appealing alternative because it is cheap and light. Recent visual foundation models such as Depth Anything [6], [7] can infer metric geometry from ordinary RGB frames, which makes monocular indoor flight more realistic than it was a few years ago. Approaches for vision-based MAV navigation have followed three lines. Vision-inertial systems localize the vehicle in-doors [2], [3], [8], but localization alone does not say how to dodge unmapped obstacles. Another line of work maps a raw RGB image straight to a flight command using an end-to-end network, without first estimating depth or free space. DroNet [9] is a well-known example of that approach [10]– [12]: these policies can fly well in some settings, yet they hide free space inside a network, so a safety filter is hard to attach and range error is never made explicit. Geometric planners and barrier filters [13]–[17] keep perception and control separate, but on a monocular MAV they are usually tuned independently, so the planner and the keep-out filter can disagree about how much a range reading may be trusted. Table I places this paper among those systems. The gap we address is indoor, goal-directed flight with only a forward RGB camera, when obstacle geometry and position are unknown and depth is imperfect. We close that gap with a layered stack (Fig. 1). Afoundation-model depth estimator turns each RGB frame into distances in metres. Those distances are compressed into five view-directions that a person can read as “left / center / right, how far.” A reinforcement-learning policy [18] proposes a body velocity toward the goal. A short memory, a chance-constrained primitive scorer, and a control-barrier filter then correct that velocity. All three safety layers use the same fitted depth-error curve: far readings are treated as less certain than near ones. The result is vision-based navigation that uses only a monocular camera, with a learned policy and an explicit keep-out—not a black-box map from pixels to commands. The contributions are: 1) A monocular indoor stack that uses only a forward RGB camera—no stereo, depth camera, or LiDAR. A one-time depth calibration and a floor mask clean what the camera sees. A short memory of recently seen obstacles, a motion-primitive planner, and a safety barrier then filter unsafe velocity commands, so free space stays explicit rather than hidden inside a network. 2) We combine a visual foundation model for metric depth with reinforcement learning and those explicit safety layers. Neither ingredient is new on its own; using them together for indoor flight with only a monocular camera is the methodological contribution. 3) In simulation the stack reaches the goal in 72 .0% of cluttered flights (collision-free arrivals 64 .7% ), versus 
+
+28 .3% (17 .0% collision-free) for a policy trained on raw RGB images and 61 .0% (52 .7% collision-free) for a keep-out filter that treats camera ranges as exact. On environments the policy never saw in training, goal reaching remains 71 .3% .Section II reviews related systems. Section III states the arXiv:2612.09237v1 [cs.RO] 5 Dec 2026 RGB camera                                                  
+
+> 61 .4◦×48 ◦
+> DA-V2 metric depth affine calib.
+> +floor mask 5-sector descriptor z
+> hazard memory
+> M
+> PPO policy
+> πθ
+> primitive planner
+> pcoll
+> barrier filter
+> h=z−reff
+> vehicle (velocity PID)
+> Fig. 1. Architecture. Blue: RGB to five ranges. Green: learned policy. Red: memory, planner, and keep-out, which share one depth-error model. The vehicle returns pose and velocity to the policy. Simulator obstacle positions never enter this path. TABLE I CLOSEST PUBLISHED SYSTEMS (SETTING COMPARISON ,NOT A COMMON SCORE ). S ENSING ,METHOD ,AND DOMAIN DIFFER ACROSS ROWS .
+> Work Sensing Method Domain Ross [10] RGB imitation forest DroNet [9] RGB CNN regression urban streets Loquercio [11] RGB learned policy high-speed wild Deep drone racing [12] RGB domain-rand. policy racing Florence [13] depth primitive scoring high speed Foehn [5] vision agile platform racing Chikhaoui [19] privileged state PPO urban sim Bansal [20] RGB learned +OC indoor ground
+> This work RGB (monocular) PPO +CBF +primitives indoor clutter
+
+task. Section IV describes the stack. Section V reports results. II. R ELATED WORK 
+
+Table I places this paper among the closest published systems. It is a setting comparison, not a common score: speeds, sensors, and tasks differ across rows. The RGB-only rows either fly outdoors at high speed or map images straight to commands, with no keep-out that a designer can inspect. The depth and privileged-state rows are not the indoor monocular setting. High-speed forest and racing systems [5], [11], [12] therefore cannot be scored against Table IV. The only architecture we reimplement under our protocol is a convolutional policy that, like DroNet [9], maps a raw RGB image directly to a velocity command, with no depth estimate, memory, or keep-out. In the rest of this paper we call that baseline DroNet-style RGB . Proximal policy optimization (PPO) on privileged simulator state [19] is not a vision baseline. Learned perception with an explicit trajectory cost appears in driving [21], [22] and on a ground vehicle [20]; we use the same idea—a learned command plus an explicit geometric cost—on a monocular MAV. This work sits on the last row of Table I: indoor clutter, a single RGB camera, a learned policy, and an explicit planner plus barrier that all read the same range residual. III. P ROBLEM STATEMENT AND ENVIRONMENT 
+
+The vehicle must fly from a random start to a random goal 
+
+pg in a 6.0 × 4.0 × 2.5 m room. Obstacle count and placement are unknown. Goal reaching means the vehicle arrives at the commanded position. Collision-free means it does so with zero contact. Pose and the goal are known; obstacle geometry  
+
+> Fig. 2. Randomized rooms. Appearance, layout, lighting, and start heading change every episode.
+
+and position are not. All obstacle information comes from the camera. Simulation uses gym-pybullet-drones [23]. The air-frame matches a lightweight indoor quadrotor (mass 0.027 kg, 
+
+vmax = 0 .5 m/s, control at 48 Hz, yaw-rate limit 60 ◦/s, camera 
+
+61 .4◦×48 ◦). Obstacles are boxes and cylinders of random size, color, and texture. Domain randomization also varies lighting, walls, floors, and the start heading, so the camera often faces away from the goal (Fig. 2). Cluttered is the training-like setting. Unseen layouts use a different layout family, including a single navigable gap. The policy outputs u = ( uf b , u lr , u ψ ) ∈ [−1, 1] 3: body forward and lateral velocity, and yaw rate. These map to a world-frame velocity setpoint tracked by a cascaded PID, 
+
+vw = vmax 
+
+cos ψ − sin ψ
+
+sin ψ cos ψ
+
+ uf b 
+
+ulr 
+
+
+
+, ˙ψref = ωmax uψ ,
+
+(1) The policy does not command vertical speed. A separate inner loop holds a commanded height above the ground, so the vehicle stays at a roughly constant altitude during navigation and goes around obstacles in the horizontal plane rather than being flown over them. IV. M ETHOD 
+
+Fig. 1 is the pipeline. Each RGB frame is turned into five ranges; a learned policy proposes a velocity; memory, the planner, and the barrier then modify that command. Those three safety blocks share one range-error model, so they agree on how much a camera reading may be trusted. We use this layout because treating ranges as exact, or using relative depth without calibration, failed on this indoor camera. 
+
+A. From RGB to five ranges 
+
+We compared two frozen monocular depth estimators on the same indoor frames. MiDaS [24] is a relative-depth network: it ranks pixels as nearer or farther but is not trained to output distance, and in this room it often smears walls and corners into one field. On the box in Fig. 3 (top) the predicted depth does not follow the object. Depth Anything V2 Metric-Indoor Base [7] is a larger indoor-metric foundation model (more parameters, and trained to output distances in metres rather than relative rank). On the same scene and camera distance (Fig. 3, bottom) it recovers the box as a distinct surface. After the same affine fit, sector correlation against true range rises from 0.54 (MiDaS) to 0.80 (DA-V2); Table II records the later design choices. We therefore freeze DA-V2 and never Fig. 3. Same RGB frame and camera distance. Top: MiDaS relative depth smears the box into the wall. Bottom: Depth Anything V2 Metric-Indoor segments the box as a distinct surface. Warm colors are nearer. 
+
+retrain it. A one-time scale correction, a floor mask, and a five-sector reduction follow so later blocks never see a dense image. Depth is queried every two control steps and held in between. The affine map 
+
+ˆz(u, v ) = a d raw (u, v ) + b (2) is fitted once, offline, on held-out obstacle pixels ( a, b in Table III). A live per-frame floor fit wandered and collapsed correlation to 0.145 ; the frozen coefficients raise it to 0.90 .Floor pixels dominate near-range statistics if they are left in. A pixel is labeled floor when it is farther than the pinhole floor plane by a small height margin plus one standard deviation of range error, 
+
+ˆz(u, v ) > z floor (u, v ) − hm
+
+cos θ − km σ(ˆ z), (3) with a height margin hm and km = 1 (Table III). Only returns behind the floor are removed, so a crate on the floor survives. Masking keeps most obstacle pixels; without it sector correlation falls from 0.90 to 0.50 (Table II). The masked image is reduced to N =5 sectors across the central 70% of the image [13]. The third percentile in each sector is a robust near-range for the barrier; the 70 th percentile is a more optimistic clearance for the policy. Bearings follow the pinhole map 
+
+ϑi = arctan (xi − 12 ) 2 tan( αh/2) , (4) with unit directions ni = (cos ϑi, − sin ϑi) pointing toward the obstacle. Fig. 4 shows the pipeline in flight. Farther from clutter               
+
+> Onboard RGB Metric depth (DA-V2) Five-sector corridor
+> Closer to an obstacle
+> Fig. 4. Onboard RGB, calibrated metric depth, and the five sectors at two ranges in one flight. TABLE II PERCEPTION CHOICES VERSUS TRUE RANGE IN THE SAME FIVE SECTORS .CORRELATION IS PEARSON ’Sr.Perception variant Sector rvs. GT Relative depth (MiDaS) +best affine 0.54
+> DA-V2, live per-frame floor-fit 0.145
+> DA-V2, fixed affine, no floor mask 0.50
+> DA-V2, fixed affine, one-sided mask (used) 0.90
+
+B. One range-error model for every safety layer 
+
+On held-out frames we fit how wrong the calibrated depth is at each range z:
+
+σ(z) = σ0 + κz 2, (5) 
+
+β(z) = β0 + β1z. (6) 
+
+σ(z) is the spread of the residual; β(z) > 0 means the network reads farther than truth (the dangerous direction). The quadratic form follows RGB-D noise models [25]. The four coefficients are least-squares fits: we bin residual standard deviation and mean versus true range on held-out obstacle pixels, then fit (5)–(6) (numerical values in Table III). The planner, the barrier, and the memory all inflate their keep-out with this pair, so they cannot drift apart in how much they trust a reading. 
+
+C. Memory, primitives, and keep-out 
+
+When the vehicle closes to about half a metre, the obstacle fills the frame or leaves it, and the five ranges then look clear 
+
+exactly when the threat is greatest. We keep a short set of body-frame tokens M, dead-reckoned by the vehicle’s own motion, 
+
+ξj ← R(−ω ∆t) ξj − vb∆t, (7) inserted inside 1.6 m, merged within 0.22 m, and expired after 
+
+τ = 1 .2 s. Tokens still in view and contradicted by live depth are deleted; tokens that have left the image are kept. Following [13] we score M constant-command primitives over T with a first-order velocity lag τv
+
+˙p = v, ˙v = 1
+
+> τv
+
+ vmax u(m) − v. (8) Collision chance against each remembered or unprojected point is 
+
+pk,o = 12
+
+h
+
+1 − erf 
+
+ ∥pk − po∥ − reff 
+
+√2 sk,o 
+
+i 
+
+, (9) with the same inflated radius reff = rsafe +kbσ(z)+ β(z) used by the barrier. The planner blends toward the best primitive only in proportion to the policy command’s collision chance, so a safe command passes through. The barrier is the last gate [15], [16]. For each sector and memory token, 
+
+hi = zi − reff (zi), reff (z) = rsafe + kbσ(z) + β(z), (10) The keep-out radius rsafe is set from the airframe. The coefficient kb scales the fitted spread σ(z) (we use one-and-a-half standard deviations, about 87% of a Gaussian residual); 
+
+km = 1 in (3) is a one-σ floor label and is a different job. Numerical values are in Table III. The sector normal ni points toward the obstacle, so ˙zi = −v⊤ 
+
+> b
+
+ni. Then 
+
+˙hi = − 1 − r′ 
+
+> eff
+
+(zi) v⊤ 
+
+> b
+
+ni, (11) with r′ 
+
+> eff
+
+(z) = 2 κk bz + β1. Over the influence range of the barrier, |r′ 
+
+> eff
+
+| is below 0.02 , so we take ˙hi = −v⊤ 
+
+> b
+
+ni. Deficits 
+
+δi = max {0, −γihi + v⊤ 
+
+> b
+
+ni} are aggregated with a soft-min into one correction on vb. The planner scores lagged velocity (8); the barrier is applied to the velocity command as if the inner loop were instant—a relative-degree mismatch we do not compensate. Near the goal, barrier authority is tapered so the vehicle can still arrive. 
+
+D. Policy, reward, and training 
+
+The navigation policy is a Markov decision process. The state st ∈ R50 stacks the five ranges, a short memory summary, the planner decision, pose, velocity, and the goal vector—not a raw image. The action is ut = ( uf b , u lr , u ψ ) ∈ [−1, 1] 3 as in (1). The objective is to maximise the expected discounted return E[P 
+
+> t
+
+γt
+
+> PPO
+
+rt] with γPPO = 0 .995 .We use proximal policy optimization (PPO) [18]. Actor and critic are separate multilayer perceptrons, each with two hidden layers of 256 units (LayerNorm; tanh on the actor, ReLU on the critic). There is no visual encoder on this policy: Depth Anything V2 is frozen, and only the 50 -dimensional vector is learned. The scalar reward rt combines progress toward the goal, heading alignment, a terminal goal bonus, a collision penalty, a quadratic clearance cost [14], control smoothness, and a kinematic deceleration term that penalizes closing speed that cannot be stopped in the remaining distance, 
+
+rdec = −cd max 0, v x −
+
+q
+
+2amax (d − dgoal ) . (12) An earlier penalty on forward command near the goal taught the vehicle to stop short; terminal-approach failures in clutter fall to 1.3% of episodes (Fig. 7b). Training data are on-policy rollouts in the randomized rooms of Section III (no offline demonstration set). Eight parallel simulators run a density curriculum from empty to cluttered rooms. PPO uses 4.0 × 10 6 environment steps, 
+
+nsteps = 2048 per update, batch size 256 , five epochs, and a cosine learning-rate schedule. Depth Anything V2 runs on a GPU at 24 Hz; PPO updates on the 50 -dimensional vector                                                  
+
+> TABLE III CONSTANTS USED IN THIS SIMULATION . F ITTED ROWS ARE LEAST -SQUARES ON HELD -OUT OBSTACLE PIXELS .
+> Symbol Value Role
+> a, b 0.77 ,0.07 mfitted affine
+> σ0, κ 0.201 m, 0.0121 fitted σ(z)
+> β0, β 10.135 m, −0.015 fitted bias
+> km,kb1.0,1.5floor label; CBF keep-out
+> rsafe ,hm0.20 m, 0.12 mairframe; low-obstacle mask
+> N, M, T 5,24 ,2.5ssectors, primitives
+> τv,τ0.25 s, 1.2svelocity lag; memory life
+> γ, z inf 1.1,0.50 mCBF class-K, influence
+> λmax , d r0.90 ,0.90 mplanner blend, goal taper
+> sd2steps depth hold ( 24 Hz)
+
+are cheap on the same workstation. Mean evaluation return rises over the 4 million steps for all three seeds. A DroNet-style convolutional policy on raw RGB is a separate image-to-command baseline. Simulation constants used in this study are listed with the results (Table III). V. R ESULTS 
+
+A. Protocol 
+
+Evaluation is deterministic. Three independently trained seeds ( 101 , 202 , 303 ) of 100 episodes are pooled to n=300 .Table IV reports the pooled goal-reaching rate and σs, the spread of the three seed rates. We do not report a pooled p-value: episodes within a seed share a policy. A contact step is any 48 Hz tick in contact. The 2.7 in Table IV is the mean of that count. A first-contact event is the start of a bout; Fig. 7a has 94 such events in clutter ( 0.31 
+
+per episode), not 2.7. Most contact steps sit on failed flights (8.0 steps per failure versus 0.67 on flights that reach the goal; 
+
+82% of all contact steps). The DroNet-style RGB policy is the raw-image baseline of Section II, trained in the same cluttered rooms. Nominal CBF is not a textbook barrier that only needs a few hand-set parameters and no learning. It is the same PPO policy with a keep-out on the five camera ranges, but those ranges are treated as exact: no frozen calibration, memory, or chance-constrained primitives, and a different reward. Both stacks are trained, so the drop on unseen layouts is a train/test gap for each of them. 
+
+B. Navigation performance 
+
+In clutter the stack reaches the goal in 72 .0% of episodes (σs = 4 .2; seeds 75 , 75 , 66 ) against 61 .0% for the nominal CBF and 28 .3% for DroNet-style RGB. Collision-free arrivals are 64 .7% , 52 .7% , and 17 .0% . On unseen layouts, goal reaching is 71 .3% (σs = 1 .9) versus 51 .7% ; the drop off the training layouts is 0.7 points here and 9.3 for the nominal CBF. Mean contact steps fall from 4.2 to 2.7 because failed lock-ins are shorter, not because successful episodes are colliding. Fig. 5 and Fig. 6 show rates and example flights. 
+
+C. Where leftover collisions come from 
+
+Of the 28% of cluttered episodes that miss the goal, 90% 
+
+are collision outcomes (Fig. 7b): contact lock-in 20 .0% , impact flip or ejection 5.3% , terminal approach 1.3% . Reaching the DroNet-style RGB Nominal CBF This work 020 40 60 80 100      
+
+> Goal-reaching rate (%)
+> 28.3 61.0 51.7 72.0 71.3
+> Goal reaching, 3 seeds ×100 episodes solid = cluttered, hatched = unseen layouts
+> cluttered rooms unseen layouts Cluttered Unseen layouts 40 50 60 70 80
+> Success rate (%)
+> -9.3 pts -0.7 pts
+> Generalization gap
+> Nominal CBF This work
+
+Fig. 5. Goal-reaching rates (3 seeds × 100 episodes). Solid: cluttered; hatched: unseen. Error bars: across-seed σs. Nominal CBF: learned PPO with an exact-range keep-out. 3.0 1.5 0.0 1.5 3.0 
+
+x (m) 
+
+> 2
+> 1
+> 012
+> y (m)
+
+9 obstacles, success     
+
+> 3.0 1.5 0.0 1.5 3.0
+
+x (m) 
+
+> 2
+> 1
+> 012
+> y (m)
+
+11 obstacles, success     
+
+> 3.0 1.5 0.0 1.5 3.0
+
+x (m) 
+
+> 2
+> 1
+> 012
+> y (m)
+
+9 obstacles, success     
+
+> 3.0 1.5 0.0 1.5 3.0
+
+x (m) 
+
+> 2
+> 1
+> 012
+> y (m)
+
+9 obstacles, success     
+
+> 3.0 1.5 0.0 1.5 3.0
+
+x (m) 
+
+> 2
+> 1
+> 012
+> y (m)
+
+10 obstacles, success     
+
+> 3.0 1.5 0.0 1.5 3.0
+
+x (m) 
+
+> 2
+> 1
+> 012
+> y (m)
+
+9 obstacles, collision      
+
+> success collision / fail start goal ( 0.28 m) obstacle
+
+Fig. 6. Six cluttered flights. Green: goal reached; red: collision. Start heading is often opposite the goal. Brown: obstacle footprints, never given to the vehicle. TABLE IV POOLED n=300 . G OAL : ARRIVES AT THE COMMANDED POSITION . σs :
+
+> SPREAD OF THE THREE SEED RATES
+
+. C OLL .-FREE : GOAL WITH ZERO CONTACT . S TEPS /EP : MEAN TICKS IN CONTACT . F IRST -CONTACT EVENTS 
+
+(F IG . 7 A) ARE 0.31 PER CLUTTERED EPISODE , NOT 2.7.
+
+Method Goal (%) σs Seeds Coll.-free Steps/ep 
+
+Cluttered rooms 
+
+DroNet-style RGB 28 .3 4.6 30 , 22 , 33 17 .0 10 .0
+
+Nominal CBF 61 .0 2.4 58 , 64 , 61 52 .7 4.2
+
+This work 72 .0 4.2 75 , 75 , 66 64 .7 2.7
+
+Unseen layouts 
+
+Nominal CBF 51 .7 4.7 55 , 45 , 55 45 .0 4.4
+
+This work 71 .3 1.9 70 , 74 , 70 65 .7 3.2
+
+goal does not require a hit: 194 of 216 goal-reaching flights have zero contact. Of 94 first-contact events, 87% begin outside the camera’s 
+
+±31 ◦ field of view (Fig. 7a). The error model and the live barrier can only act on what the camera currently sees, so they cannot stop a sideswipe that was never in the image. The drop in contact steps (4.2 → 2.7) is lock-in duration on failed flights. What the shared model can do is inflate keep-out on the 13% of onsets that start in view, and remember an obstacle that was seen and then left the frame. Capping lateral speed halved goal reaching: sideways motion is how the policy avoids boxes and how it hits what it cannot see. VI. C ONCLUSION 
+
+Indoor GPS-denied inspection asks a small quadrotor to reach a commanded position through unknown clutter without stereo, a depth camera, or LiDAR. This paper presented a layered stack that uses only a forward monocular RGB camera: Depth Anything V2 provides metric depth, five range readings summarise the view, a PPO policy proposes a velocity, and a shared depth-error model drives a short memory, a motion-primitive planner, and a control-barrier filter so free space stays explicit. The main results, in simulation, are: the stack reaches the goal in 72 .0% of cluttered flights ( 64 .7% with zero contact), versus 28 .3% (17 .0% ) for a policy trained on raw RGB images and 61 .0% (52 .7% ) for a keep-out that treats camera ranges as exact. On environments never seen in training, goal reaching remains 71 .3% . Most leftover first contacts start outside the camera field of view. This is a simulation study: pose and the goal are assumed known, obstacles are static, and Depth Anything V2 runs on a GPU companion. Useful next steps are a one-factor ablation of memory versus inflation, a wider 180 90 31 31 90 180 
+
+First-hit direction rel. nose (deg)    
+
+> 010 20
+> Collision events (%)
+> camera FOV ±31
+> 87% of first hits start outside the FOV (n= 94 events, 3 seeds)
+
+(a) First-contact events. Cluttered Unseen layouts 010 20 30   
+
+> Share of all episodes (%)
+> 20.0 23.3 5.3 2.3 2.3
+
+Residual failures are collision-caused  
+
+> Contact lock-in (spiral) Impact flip / ejection Terminal approach Timeout
+
+(b) Failure decomposition. Fig. 7. (a) 94 events ( 0.31 per episode), not 2.7 contact-steps/ep. Shaded: camera FOV. 87% start outside that view. (b) Of episodes that do not reach the goal, 90% are collision outcomes. 
+
+field of view, and bringing the same stack onto a companion-equipped aircraft [17]. ACKNOWLEDGMENT 
+
+The authors used Grok, accessed through Cursor, to assist with language editing and rephrasing in the abstract and Sections I–VI. The tool was not used to generate research ideas, methods, data, experimental results, equations, figures, or references. All technical content and AI-assisted revisions were independently reviewed and verified by the authors, who take full responsibility for the manuscript. REFERENCES [1] M. Y. Arafat, M. Alam, and S. Moh, “Vision-based navigation tech-niques for unmanned aerial vehicles: Review and challenges,” Drones ,vol. 7, no. 2, p. 89, 2023. [2] S. Weiss, D. Scaramuzza, and R. Siegwart, “Monocular-SLAM-based navigation for autonomous micro helicopters in GPS-denied environ-ments,” Journal of Field Robotics , vol. 28, no. 6, pp. 854–874, 2011. [3] A. Santamaria-Navarro, G. Loianno, J. Sol` a, V. Kumar, and J. Andrade-Cetto, “Autonomous navigation of micro aerial vehicles using high-rate and low-cost sensors,” Autonomous Robots , vol. 42, pp. 1263–1280, 2018. [4] D. Falanga, E. Mueggler, M. Faessler, and D. Scaramuzza, “Aggres-sive quadrotor flight through narrow gaps with onboard sensing and computing using active vision,” in Proc. IEEE Int. Conf. Robotics and Automation (ICRA) , 2017. [5] P. Foehn, E. Kaufmann, A. Romero, R. Penicka, S. Sun, L. Bauersfeld, T. Laengle, G. Cioffi, Y. Song, A. Loquercio, and D. Scaramuzza, “Agilicious: Open-source and open-hardware agile quadrotor for vision-based flight,” Science Robotics , vol. 7, no. 67, p. eabl6259, 2022. [6] L. Yang, B. Kang, Z. Huang, X. Xu, J. Feng, and H. Zhao, “Depth anything: Unleashing the power of large-scale unlabeled data,” in Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR) ,2024, pp. 10 371–10 381. [7] L. Yang, B. Kang, Z. Huang, Z. Zhao, X. Xu, J. Feng, and H. Zhao, “Depth anything V2,” in Advances in Neural Information Processing Systems (NeurIPS) , vol. 37, 2024, pp. 21 875–21 911. [8] G. Loianno, C. Brunner, G. McGrath, and V. Kumar, “Estimation, control, and planning for aggressive flight with a small quadrotor with a single camera and IMU,” IEEE Robotics and Automation Letters , vol. 2, no. 2, pp. 404–411, 2017. [9] A. Loquercio, A. I. Maqueda, C. R. del Blanco, and D. Scaramuzza, “DroNet: Learning to fly by driving,” IEEE Robotics and Automation Letters , vol. 3, no. 2, pp. 1088–1095, 2018. [10] S. Ross, N. Melik-Barkhudarov, K. S. Shankar, A. Wendel, D. Dey, J. A. Bagnell, and M. Hebert, “Learning monocular reactive UAV control in cluttered natural environments,” in Proc. IEEE Int. Conf. Robotics and Automation (ICRA) , 2013, pp. 1765–1772. [11] A. Loquercio, E. Kaufmann, R. Ranftl, M. M¨ uller, V. Koltun, and D. Scaramuzza, “Learning high-speed flight in the wild,” Science Robotics , vol. 6, no. 59, p. eabg5810, 2021. [12] A. Loquercio, E. Kaufmann, R. Ranftl, A. Dosovitskiy, V. Koltun, and D. Scaramuzza, “Deep drone racing: From simulation to reality with domain randomization,” IEEE Trans. Robotics , vol. 36, no. 1, pp. 1–14, 2020. [13] P. R. Florence, J. Carter, and R. Tedrake, “Integrated perception and control at high speed: Evaluating collision avoidance maneuvers with-out maps,” in Workshop on the Algorithmic Foundations of Robotics (WAFR) , 2016. [14] B. Zhou, F. Gao, L. Wang, C. Liu, and S. Shen, “Robust and effi-cient quadrotor trajectory generation for fast autonomous flight,” IEEE Robotics and Automation Letters , vol. 4, no. 4, pp. 3529–3536, 2019. [15] H. Oleynikova, Z. Taylor, M. Fehr, R. Siegwart, and J. Nieto, “Voxblox: Incremental 3D Euclidean signed distance fields for on-board MAV planning,” in Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS) , 2017, pp. 1366–1373. [16] A. D. Ames, S. Coogan, M. Egerstedt, G. Notomista, K. Sreenath, and P. Tabuada, “Control barrier functions: Theory and applications,” in Proc. European Control Conference (ECC) , 2019, pp. 3420–3431. [17] M. Tayal, R. Singh, J. Keshavan, and S. Kolathaya, “Control barrier functions in dynamic UAVs for kinematic obstacle avoidance: A col-lision cone approach,” in Proc. American Control Conference (ACC) ,2024. [18] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, “Prox-imal policy optimization algorithms,” arXiv preprint arXiv:1707.06347 ,2017. [19] K. Chikhaoui, H. Ghazzai, and Y. Massoud, “PPO-based reinforcement learning for UAV navigation in urban environments,” in Proc. IEEE Int. Midwest Symp. on Circuits and Systems (MWSCAS) , 2022, pp. 1–4. [20] S. Bansal, V. Tolani, S. Gupta, J. Malik, and C. J. Tomlin, “Combining optimal control and learning for visual navigation in novel environ-ments,” in Proc. Conf. on Robot Learning (CoRL) , 2019. [21] W. Zeng, W. Luo, S. Suo, A. Sadat, B. Yang, S. Savarese, and R. Urtasun, “End-to-end interpretable neural motion planner,” in Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR) ,2019, pp. 8652–8661. [22] W. Zeng, S. Wang, R. Liao, Y. Chen, B. Yang, and R. Urtasun, “DSDNet: Deep structured self-driving network,” in Proc. European Conf. Computer Vision (ECCV) , 2020. [23] J. Panerati, H. Zheng, S. Zhou, J. Xu, A. Prorok, and A. P. Schoel-lig, “Learning to fly—a gym environment with PyBullet physics for reinforcement learning of multi-agent quadcopter control,” in Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS) , 2021, pp. 7512–7519. [24] R. Ranftl, K. Lasinger, D. Hafner, K. Schindler, and V. Koltun, “Towards robust monocular depth estimation: Mixing datasets for zero-shot cross-dataset transfer,” IEEE Trans. Pattern Analysis and Machine Intelligence ,vol. 44, no. 3, pp. 1623–1637, 2022. [25] C. V. Nguyen, S. Izadi, and D. Lovell, “Modeling Kinect sensor noise for improved 3D reconstruction and tracking,” in Proc. Int. Conf. on 3D Imaging, Modeling, Processing, Visualization and Transmission (3DIMPVT) , 2012.

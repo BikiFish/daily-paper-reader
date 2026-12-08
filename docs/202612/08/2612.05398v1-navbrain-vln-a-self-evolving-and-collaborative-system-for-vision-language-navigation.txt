@@ -1,0 +1,3169 @@
+Technical Report
+NavBrain-VLN: A Self-Evolving and
+Collaborative System for Vision-Language
+Navigation
+Navbrain Team
+XYZ Embodied AI
+Abstract
+NavBrain-VLN is a vision-language navigation system for continuous indoor environments. It combines Self-
+Evolving Learning during training with optional Collaborative Inference at decision time. The training process
+starts from difﬁculty-guided supervised learning, uses policy execution to identify and correct errors, and applies
+route-aware online reinforcement learning to emphasize unresolved physical choices. The system is trained on
+a multi-source corpus containing 970,209 instruction-conditioned decision samples from HM3D, MP3D, R2R,
+RxR, and ScaleVLN. At inference, the Navigation Policy acts by default and can request a frozen General-Purpose
+VLM to verify its cached proposal or provide a bounded correction of at most three high-level pixel-goal decisions.
+On R2R-CE val-unseen, the panoramic Navigation Policy reaches 79.3% success, and Collaborative Inference
+reaches 82.5%. On RxR-CE, the corresponding success rates are 83.8% and 87.7%. A separate physical-robot
+evaluation reports 26 successes in 30 trials (86.7%) for the single-front-view Navigation Policy running ofﬂine
+onboard after simulation-only training. This robot result does not include General-Purpose VLM assistance.
+Real-Robot Rollout
+D00
+D01
+D03
+red table
+D04
+clothes rack
+D05
+water dispenser
+D06
+D07
+green flower pot
+D08
+D10
+D12
+three white pots
+D13
+D15
+STOP
+TASK INSTRUCTION
+Red dot: predicted pixel goal     D: logged decision index
+Walk to the intersection ahead, then turn right. You should see a water bucket and a clothes rack on your right. Pass the clothes rack, then follow the path to the left of the red table ahead. Continue straight, passing the 
+table. Keep going forward and pass another clothes rack on your right. After passing the clothes rack, you will see a water dispenser on your right. Pass the doorway to the left of the water dispenser, then turn right. You 
+will see a green flower pot ahead. Walk toward the flower pot, then exit the room through the doorway to its left. Head toward the elevator ahead. At the end of the corridor, you will see three large white flower pots. Stop 
+about one meter before reaching them.
+Self-Evolving Learning
+Figure 1. NavBrain-VLN overview. The ﬁgure summarizes the training pathway, optional Collaborative Inference, and panoramic
+simulation results on R2R-CE and RxR-CE val-unseen. The ﬁgure also includes real-robot deployment of the single-view Navigation
+Policy.
+1
+arXiv:2612.05398v1  [cs.RO]  3 Dec 2026
+
+
+Contents
+1
+Introduction
+3
+1.1
+Background and Motivation
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+1.2
+Challenges in Continuous VLN
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+1.3
+Related Progress and Technical Motivation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+1.4
+NavBrain-VLN Overview and Contributions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+2
+NavBrain-VLN System Overview
+3
+2.1
+Design principles and system roles . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+2.2
+Navigation Policy interface . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+2.3
+System interfaces and information ﬂow
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+4
+2.4
+Habitat Waypoint Controller and Simulation Execution
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+4
+3
+Core Technical Capabilities
+5
+3.1
+Self-Evolving Learning . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+5
+3.2
+Collaborative Inference . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+5
+4
+Navigation Data
+6
+4.1
+Dataset units and scale . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+6
+4.2
+Route and instruction construction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+6
+4.3
+Ofﬂine difﬁculty annotation
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+6
+4.4
+Ground-Truth Pixel-Goal Projection and Veriﬁcation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+6
+4.5
+Trajectory and instruction statistics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+9
+4.6
+Scene-split validation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+9
+5
+Training Strategy and Infrastructure
+10
+5.1
+Training Pipeline Overview
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+10
+5.2
+Stage 1: difﬁculty-guided supervised ﬁne-tuning . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+10
+5.3
+Stage 2: execution-grounded correction
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+11
+5.4
+Stage 3: route-aware online reinforcement learning
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+11
+5.5
+Joint Navigation and CALL Objective . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+12
+5.6
+Training conﬁguration and checkpoint selection
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13
+6
+Robot Platform and System Deployment
+13
+6.1
+AgiBot D1 Edu platform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13
+6.2
+Visual input and Navigation Policy inference . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13
+6.3
+Pixel-goal projection and physical control
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13
+6.4
+Ofﬂine onboard deployment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13
+7
+Evaluation and Results
+13
+7.1
+Evaluation protocol and metrics
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13
+7.2
+Simulation benchmark comparison . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13
+7.3
+Self-Evolving Learning results . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+14
+7.4
+Collaborative Inference in simulation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+14
+7.5
+Real-world robot evaluation
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+15
+7.6
+Trajectory Examples . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+16
+8
+Conclusion and Future Directions
+16
+8.1
+Summary . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+16
+8.2
+Future directions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+16
+Appendix
+18
+A Contributors
+18
+B
+Supplementary Analyses and Visualizations
+18
+B.1
+Request Context . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+18
+B.2
+Self-Evolving Learning . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+18
+B.3
+Collaborative Inference . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+18
+B.4
+Failure-Case Analysis and Visualization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+19
+B.5
+Evaluation Scope and Limitations
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+19
+B.6
+Physical-Robot Demonstrations
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+24
+C Full Prompts for Trajectory Annotation
+25
+C.1
+Multimodal Request Fields . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+25
+C.2
+Annotation and Self-Check Prompts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+26
+C.3
+Auxiliary Observation and Repair Prompts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+28
+2
+
+
+1 Introduction
+1.1 Background and Motivation
+Vision-and-Language Navigation (VLN) asks an embod-
+ied agent to follow natural-language instructions using
+visual observations. In continuous indoor environments,
+the agent repeatedly chooses where to look and move, re-
+solves junctions and room transitions, recovers from route
+deviations, and determines when it has arrived [1, 10].
+Each decision contributes differently to learning. A ﬁxed
+training emphasis can continue to allocate updates to sit-
+uations the current policy handles reliably while giving
+too little attention to errors that emerge as its behavior
+changes.
+1.2 Challenges in Continuous VLN
+Ofﬂine examples cannot fully predict which decisions will
+remain difﬁcult after a policy is trained. Execution ex-
+poses errors under the policy’s own state distribution, and
+those errors can shift as the model improves. A training
+procedure should therefore use initial difﬁculty estimates
+as a starting point, then update its priorities from observed
+behavior. At inference, consulting a stronger model at ev-
+ery decision would add latency and interaction cost, so
+assistance should be requested selectively while the Navi-
+gation Policy retains control by default.
+1.3 Related Progress and Technical Motiva-
+tion
+Recent generalist navigation work includes OctoNav [5].
+Prior work has also expanded VLN data and im-
+proved how training experience is selected and re-
+vised. ScaleVLN broadens instruction–trajectory cover-
+age, while feedback-driven data pipelines such as SRDF
+and SID use policy behavior to reﬁne examples [13, 27,
+28]. Hard-example mining, prioritized replay, and curricu-
+lum learning allocate updates using loss, replay value, or
+task difﬁculty [9, 22, 24, 34]. DAgger addresses execution-
+induced distribution shift by collecting expert supervision
+at states visited by the learner [20]. These lines motivate a
+training process that revisits which decisions matter as the
+Navigation Policy changes.
+A separate line of work improves navigation by reusing
+context, adapting action execution, combining comple-
+mentary models, or deferring uncertain cases for addi-
+tional expertise [4, 16, 17, 25, 26, 29, 30, 40]. Such sys-
+tems differ in what information is requested and which
+model retains control. NavBrain-VLN pairs a navigation-
+ﬁrst policy with an optional General-Purpose VLM that
+checks a cached proposal and can brieﬂy take over when
+correction is needed.
+1.4 NavBrain-VLN Overview and Contribu-
+tions
+NavBrain-VLN is organized around two complementary
+capabilities. Self-Evolving Learning is a training-time
+feedback process:
+initial difﬁculty annotations guide
+learning, policy execution reveals remaining errors, and
+online optimization shifts emphasis toward unresolved
+physical route choices. It does not update model parame-
+ters during the reported robot deployment. Collaborative
+Inference is an inference-time mechanism: the Naviga-
+tion Policy acts by default and emits a learned CALL signal
+when it requests help. A frozen General-Purpose VLM ei-
+ther approves the cached proposal or performs a bounded
+correction before returning control. The simulation and
+physical-robot evaluations exercise these capabilities sep-
+arately.
+The report makes four contributions:
+• It presents NavBrain-VLN as an integrated navigation
+system, with explicit interfaces for the Navigation Pol-
+icy, optional General-Purpose VLM assistance, simula-
+tion waypoint control, and physical-robot execution.
+• It documents a multi-source training corpus with
+970,209 instruction-conditioned decision samples from
+HM3D, MP3D, R2R, RxR, and ScaleVLN, including
+ground-truth pixel-goal targets and difﬁculty annota-
+tions.
+• It details a three-stage training procedure that moves
+from difﬁculty-guided supervised learning to execution-
+grounded correction and route-aware online reinforce-
+ment learning.
+• It evaluates Navigation Policy and Collaborative Infer-
+ence in simulation and reports a separate ofﬂine, zero-
+shot deployment of the single-front-view Navigation
+Policy on an AgiBot D1 Edu robot.
+Figure 1 summarizes the training pathway, optional
+Collaborative Inference, and simulation results.
+The
+physical-robot evaluation is reported separately in Sec-
+tion 7.5 and uses the Navigation Policy alone.
+2 NavBrain-VLN System Overview
+Figure 2 summarizes the three training stages and the op-
+tional inference-time assistance path.
+2.1 Design principles and system roles
+NavBrain-VLN separates three responsibilities. The Nav-
+igation Policy produces a pixel-goal proposal or STOP
+and a binary request signal. A frozen General-Purpose
+VLM is an optional reviewer that receives a request only
+when the policy emits CALL. Execution is handled by an
+environment-speciﬁc controller.
+The Habitat waypoint
+controller and the physical robot’s depth-projection and
+Nav2 chain are distinct implementations and are described
+separately.
+2.2 Navigation Policy interface
+At decision step t, the policy receives a natural-language
+instruction I, current visual observation ot, and observa-
+tion history ht. It produces a navigation action at and
+binary request signal ct:
+(at, ct) ∼πθ(· | I, ot, ht),
+at ∈{(u, v), STOP},
+ct ∈{0, 1}.
+(1)
+3
+
+
+(a) Self-Evolving Learning
+SFT
+Difficult Decision Annotation
+Instruction + RGB frames
+Generalist
+VLM
+Low disagreement
++CALL
++CALL
+Execution-Grounded Re-targeting
+Specialist
+GT correction
+− CALL
++ CALL
+s₂
+s3
+duplicate
+s₂
+GT
+s₁
+s₁
+s₁
+s₂
+s3
+s4
+s4
+s4
+duplicate
+s3
+Keep
+CALL
+Online RL: Path-Entropy Refocusing
+A
+B
+Lower weight
+Higher score
+High disagreement
+(b) Collaborative Inference
+RGB observation
+Instruction
+Walk through the living room and
+into the hallway. Turn left and walk
+down the hallway. Walk through
+the door on the left and stop.
+History
+H₀
+…
+Hₜ
+Specialist
+Navigation policy
+Pixel goal
+STOP
+CALL token
+No CALL: execute specialist proposal
+Harness
+Verify, correct, and return control
+Request context
+Instruction
+Views/history
+Cached goal
+CALL
+Generalist
+Selected pixel goal
+Pixel-goal executor
+Habitat
+Return control to the specialist
+Observations during takeover
+Fresh observations + updated history
+Navigation VLM
+KEEP
+Immediate return
+INTERVENE
+≤3 pixel-goal decisions
+Figure 2. NavBrain-VLN system architecture. The training pathway uses difﬁculty-guided SFT, execution-grounded resampling,
+and route-aware online RL. At inference, the Navigation Policy runs by default and can request a General-Purpose VLM to verify or
+brieﬂy correct a proposal.
+The pixel goal (u, v) identiﬁes a target in the selected in-
+put image, with each coordinate represented on a normal-
+ized 0–1000 scale.
+The Navigation Policy always pro-
+duces its own proposal. CALL determines whether that
+proposal is executed immediately or sent for review.
+2.3 System interfaces and information flow
+At inference, the Navigation Policy maps the instruction,
+current visual observation, and history to a pixel goal
+or STOP, together with a binary CALL signal. Without
+a request, its proposal goes directly to the active con-
+troller. When assistance is requested, a frozen General-
+Purpose VLM reviews the decision context and returns
+KEEP or INTERVENE. The accepted goal then passes to
+the environment-speciﬁc executor: Habitat uses depth and
+camera pose to produce simulator actions, while physical
+deployment projects the goal to a map-frame waypoint for
+Nav2 and the chassis.
+During training, policy outputs and simulator execution
+update the Navigation Policy and its request supervision.
+At inference, no training loop runs. The selected controller
+executes the accepted pixel goal using the interface avail-
+able in that environment.
+2.4 Habitat Waypoint Controller and Simula-
+tion Execution
+A common control interface. The Navigation
+Policy produces a pixel goal or STOP, together with a
+binary CALL signal. With CALL=0, the proposal is exe-
+cuted directly. With CALL=1, it is cached before execution:
+KEEP executes the cached proposal, whereas INTERVENE
+replaces it with a correction from the General-Purpose
+VLM. Both policies use the same waypoint controller af-
+ter projection through the camera associated with their re-
+spective input images.
+Perspective
+pixel-to-waypoint
+projection.
+For a normalized target (u, v) ∈{0, . . . , 1000}2 in a
+selected current view of size W × H, the image indices
+are
+x = round(u(W −1)/1000) ,
+y = round(v(H −1)/1000) .
+(2)
+Given co-registered axial depth d(x, y) and pinhole intrin-
+sics, the camera-frame point is
+pc = d(x, y)
+
+
+(x −cx)/fx
+−(y −cy)/fy
+−1
+
+.
+(3)
+Habitat uses right, up, and forward directions of +x, +y,
+and −z. Camera and agent poses give
+pw = Rwcpc + twc,
+pa = RT
+wa(pw −twa).
+(4)
+The four perspective cameras use 512 × 512 images, hor-
+izontal and vertical ﬁelds of view of 100◦, a downward
+pitch of 30◦, and height 1.25 m. FRONT, LEFT, RIGHT,
+and BACK have relative yaws of 0◦, 90◦, −90◦, and 180◦.
+Thus, cx = cy = 255.5 and fx = fy = 512/[2 tan(50◦)].
+Depth is denormalized using the conﬁgured 0–10 m range.
+Non-ﬁnite, zero, or saturated depth is rejected. Each target
+is bound to its observation ID and selected camera.
+4
+
+
+Panorama adapter. For the panoramic Navigation
+Policy, the 2160 × 720 crop covers 360◦horizontally and
+elevations from +30◦to −90◦. Its model input is resized
+to 2112 × 704; normalized coordinates map back to the
+original crop. At decoded pixel (x, y), the renderer’s pixel-
+center convention gives
+λ = 2π(x + 0.5)/2160 −π,
+ϵ = π/2 −π(y + 360 + 0.5)/1080,
+r = (sin λ cos ϵ, sin ϵ, −cos λ cos ϵ)T.
+(5)
+The stored cubemap-face axial depth df is converted to
+ray distance ρ = df/ maxi |ri|. The world waypoint is
+obtained by transforming ρr with the panorama camera
+pose. This is the same depth convention used in the ofﬂine
+projection pipeline in Section 4.4.
+From a waypoint to native actions. The con-
+troller checks target validity and connectivity on the
+Habitat navigation mesh.
+The panoramic adapter
+additionally checks local surface geometry and the
+NavMesh snap offset; the perspective adapter checks
+vertical plausibility.
+Valid targets are passed to Habi-
+tat’s ShortestPathFollower, which selects MOVE_-
+FORWARD (0.25 m), TURN_LEFT, or TURN_RIGHT (15◦).
+The waypoint tolerance is 0.20 m in the horizontal plane.
+A local follower STOP closes the current waypoint action;
+episode termination follows a policy-level STOP. Invalid
+targets and unsuccessful execution are recorded as feed-
+back.
+The controller uses simulator geometry to reach the pre-
+dicted waypoint. Model context consists of visual observa-
+tions, the instruction, proposals, and execution feedback;
+task-goal coordinates and reference routes remain evalua-
+tion or training information.
+3 Core Technical Capabilities
+3.1 Self-Evolving Learning
+Self-Evolving Learning updates the training emphasis in
+response to the Navigation Policy’s observed behavior.
+Difﬁculty annotation supplies an initial prior over deci-
+sions that are likely to require careful visual reasoning.
+A simulator rollout then tests those decisions under the
+learned policy. Valid decisions remain useful autonomous
+examples, while veriﬁed deviations reveal where the pol-
+icy still needs correction. Online reinforcement learning
+continues the process by emphasizing decisions where
+candidate actions imply distinct physical routes and those
+routes differ in local quality. The focus therefore changes
+with the policy rather than remaining tied to the original
+difﬁculty labels.
+This capability operates during training. Once a check-
+point is deployed, its parameters remain ﬁxed during the
+reported robot trials. The detailed objectives, feedback
+rules, route grouping, and update weights are given in Sec-
+tion 5.
+3.2 Collaborative Inference
+STA
+RT
+L
+1
+Learned · NE  
+0.83m
+Random · NE  
+5.12m
+Learned · NE  
+0.75m
+Random · NE  
+7.46m
+L
+2
+L1
+BEV Trajectory
+Pano.
+NavBrain-VLN
+Random CALL
+GT
+Generalist Takeover
+[L] Learned Call
+[H] Hand Back
+Goal
+Panoramic view
+L
+2
+H
+R
+1
+H
+STA
+RT
+L
+1
+H
+L
+2
+H
+L
+3
+H
+H
+H
+R1
+R2
+Figure 3. Simulation examples of learned request veriﬁcation
+and random CALL. Learned requests can preserve a valid policy
+proposal with KEEP or route a correction through the General-
+Purpose VLM, followed by control hand-back.
+3.2.1 Learned CALL and request context
+The Navigation Policy retains control by default. It emits
+a navigation proposal and a binary CALL signal in the
+same response. Without a request, the proposal proceeds
+directly to the active controller.
+With CALL, the sys-
+tem caches the proposal and sends a request to a frozen
+General-Purpose VLM. The request contains the instruc-
+tion, synchronized current views, a bounded sample of
+past observations, the cached proposal, and recent con-
+troller feedback.
+Historical proposals are tied to their
+source observation and view so that pixel coordinates re-
+main interpretable.
+3.2.2 KEEP and INTERVENE
+The General-Purpose VLM returns either KEEP, which ap-
+proves the cached proposal, or INTERVENE, which sup-
+plies a replacement target in a selected current view. A
+response is accepted only when its observation identiﬁer,
+decision type, view identiﬁer, pixel bounds, and interven-
+tion horizon pass validation. The target is a pixel goal
+or STOP. Appendix C reproduces the complete trajectory-
+instruction generation and self-check prompts, together
+with auxiliary observation and repair prompts. The vali-
+dated request ﬁelds and output constraints deﬁne the Col-
+laborative Inference interface.
+3.2.3 Bounded
+intervention
+and
+control
+hand-back
+An INTERVENE response sets an initial horizon Nt ∈
+{1, 2, 3}. The ﬁrst corrective decision counts toward this
+limit. If the horizon allows further decisions, the General-
+Purpose VLM receives fresh observations and actual exe-
+cution feedback while the horizon remains ﬁxed. A pixel
+goal may require multiple low-level simulator actions. At
+the end of the horizon, control returns to the Navigation
+Policy, which makes a fresh decision from the updated ob-
+servation and history.
+The learned gate requests help on 22% of Navigation
+Policy decisions in the reported R2R-CE simulation. This
+5
+
+
+selective request rate limits General-Purpose VLM use;
+the intervention horizon bounds control transfer but does
+not guarantee success after a correction.
+4 Navigation Data
+We train on 970,209 instruction-conditioned navigation
+decisions, combining self-generated tasks in HM3D and
+MP3D with the original instructions and reference routes
+from R2R, RxR, and ScaleVLN [1, 2, 11, 19, 27].
+R2R-CE and RxR-CE denote the continuous-environment
+versions of R2R and RxR. We use their training splits,
+restricting RxR training to the en-US guide subset, and
+evaluate on their val-unseen splits. Table 1 reports counts
+by source before training-loader resampling. The corpus
+contains 61,029 source instructions and spans 861 unique
+scenes after accounting for overlap across sources. Self-
+generated HM3D and MP3D tasks contribute 59.2% of
+the decisions.
+4.1 Dataset units and scale
+The corpus contains 53,871 base route identities, 93,536
+physical task variants, 61,029 source-instruction identities,
+107,836 task–instruction pairs, 867,639 physical decision
+states, and 970,209 instruction-conditioned decision sam-
+ples. These are distinct counting units. A base route identi-
+ﬁes the underlying route; camera-height renderings count
+as task variants rather than independent routes. A physi-
+cal decision state may appear under multiple instructions,
+so the 970,209 instruction–decision samples are not the
+number of unique physical states. The counts describe
+the base corpus before training-loader resampling and ex-
+clude simulator-collected corrections and online RL roll-
+outs. Source-speciﬁc scene counts overlap and are not ad-
+ditive.
+4.2 Route and instruction construction
+For self-generated tasks, reachable start and goal positions
+are sampled on existing scene NavMeshes. A Habitat fol-
+lower executes each route and records ordered RGB ob-
+servations, poses, and actions. An ofﬂine Qwen-3.8-27B
+annotator receives the route identity, observed landmarks,
+executed motion, and terminal-location record, then writes
+an English instruction grounded in that evidence. A check-
+ing stage compares the candidate instruction with the
+recorded route and stopping location and rejects or revises
+inconsistent outputs. The process reuses existing HM3D
+and MP3D scenes and does not synthesize new 3D scenes.
+R2R, RxR, and ScaleVLN retain their original instruc-
+tions and reference routes. All sources then pass through
+a common GT-guided demonstration-construction stage.
+Waypoints are sampled from the ordered GT trajectory
+and projected into the current panoramic image to create
+pixel-goal targets. Depth, traversability, route progress,
+and controller trials verify candidate targets. The selected
+action chain is replayed from its initial state, and only
+episodes that pass image-quality, route-adherence, colli-
+sion, and endpoint checks are retained. Accepted demon-
+strations have zero recorded collisions, terminal STOP
+within 0.25 m of the goal, pixel-goal arrival within 0.20 m
+horizontally, and execution within 0.12 m of the 3D GT
+route corridor.
+The panoramic input is 2160 × 720, with up to eight
+strictly past front views. Pixel-goal coordinates are quan-
+tized to [0, 1000]; the action target is a coordinate or STOP.
+GT routes deﬁne navigation targets. Difﬁculty annotations
+form a separate label stream and do not change the action
+target.
+4.3 Offline difficulty annotation
+After demonstrations are frozen, the ofﬂine Qwen-3.8-
+27B annotator receives each instruction and the complete
+chronological sequence of decision frames. It selects de-
+cisions that are difﬁcult to resolve from the observation
+available at that point, prioritizing multi-branch junctions,
+stair transitions, and ambiguities involving landmarks, oc-
+clusion, or history. The route-level annotation quota is
+Eτ = {0, . . . , T},
+Kτ = min
+
+|Eτ|, 1 +
+ Lτ
+8 m
+
+,
+(6)
+where Lτ is the length of the ordered GT route. The initial
+decision and terminal STOP are eligible, and the quota is
+applied independently to each instruction. The annotator
+sees the full sequence as ofﬂine context but is instructed
+to judge each decision from the evidence available at that
+point, disregarding hindsight. Instructions sharing a route
+may therefore receive different difﬁculty labels. For each
+route-level request, the annotator receives the route’s in-
+structions and chronological decision images. Each candi-
+date card contains a native-resolution 720 × 720 crop cen-
+tered on the expert goal, a 720 × 240 panoramic overview,
+the marked goal pixel, and its bearing relative to the agent.
+For each instruction, the annotator selects exactly Kτ dis-
+tinct decision indices and provides a short reason for ev-
+ery selection. It prioritizes multi-branch junctions, stair
+transitions, and then ambiguities involving landmarks, oc-
+clusion, or observation history. Adjacent decisions are not
+removed by a ﬁxed temporal window; the validator checks
+eligibility, cardinality, unique indices, and a reason for
+each selection.
+Among 754,471 labeled interior decisions, 207,911 are
+marked difﬁcult. Initial and terminal decisions participate
+in the annotation protocol but are excluded from these
+interior-decision proportions.
+Missing or failed annota-
+tions remain unknown and are masked during training. Ta-
+ble 2 gives the source-wise counts.
+The source-speciﬁc hard-label proportions range from
+24.48% for RxR-CE to 33.44% for ScaleVLN. Figure 5
+visualizes the same counts.
+4.4 Ground-Truth Pixel-Goal Projection and
+Verification
+We construct pixel-goal supervision by projecting candi-
+dates sampled along an ordered ground-truth (GT) route
+and verifying their execution in the simulator. A projected
+waypoint is accepted only if its quantized pixel identiﬁes a
+geometrically valid, traversable surface and the controller
+6
+
+
+Table 1. Source-level scope of the NavBrain-VLN base training corpus before training-loader resampling. Camera-height renderings
+count as task variants. Scene counts are source-speciﬁc and are not additive.
+Source
+Scenes
+Base routes
+Task variants
+Source instr.
+Task–instr. pairs
+Decision samples
+R2R-CE
+61
+3,574
+7,140
+10,732
+21,440
+153,787
+RxR-CE
+59
+6,495
+12,940
+6,495
+12,940
+158,752
+Generated HM3D
+800
+19,935
+39,778
+19,935
+39,778
+369,860
+Generated MP3D
+61
+9,861
+19,672
+9,861
+19,672
+204,096
+ScaleVLN (HM3D)
+776
+14,006
+14,006
+14,006
+14,006
+83,714
+Total
+—
+53,871
+93,536
+61,029
+107,836
+970,209
+(a) Data composition
+HM3D
+38.1%
+369,860 decisions
+MP3D
+21.0%
+204,096 decisions
+R2R
+15.9%
+153,787 decisions
+RxR
+16.4%
+158,752 decisions
+ScaleVLN
+8.6%
+83,714 decisions
+970,209
+decision samples
+59.2%
+self-generated
+861 scenes
+61,029
+instructions
+Camera 
+Heights
+0.60 m
+1.25 m
+(b) Data construction and annotation
+1
+Trajectory execution
+2
+Instruction writing
+R2R / RxR / ScaleVLN
+Episode + instruction + GT
+3
+GT waypoint projection
+GT route
+Pixel goals
+(u, v) / STOP
+4
+Difficulty annotation
+Hard junction
+Ordinary corridor
+is_hard = true
+is_hard = false
+waypoint
+GT route
+STOP
+…
+Walk through 
+the living …
+Generated 
+Instruction
+Record RGB Video
+Qwen
+Qwen
+START
+Is hard sample?
+Figure 4. Multi-source navigation data and annotation pipeline. The left panel summarizes the 970,209 base decision samples. The
+right panel shows route execution, instruction writing, GT pixel-goal construction, and difﬁculty annotation.
+Figure 5. Proportion of explicitly labeled interior decisions
+marked difﬁcult. Annotations are instruction-conditioned and
+counts precede loader oversampling.
+can reach the resulting target while remaining close to the
+GT route. This section describes the panoramic pipeline.
+All distances are in meters; the world coordinate system
+uses the Y axis as up and the XZ plane as the horizontal
+plane.
+4.4.1 Ordered GT candidate sampling
+Let G = (g0, . . . , gM) denote the ordered dense GT poly-
+line and gM the canonical episode endpoint. At each deci-
+sion state, we maintain the index of the next unreached GT
+anchor. Starting from the current agent position, we con-
+catenate NavMesh shortest paths to this anchor and sub-
+sequent anchors in their original order. Candidate points
+are sampled along these local paths at intervals of at most
+0.20 m, within a cumulative look-ahead distance of 5.0
+m. The nominal minimum candidate progress is 0.30 m.
+To handle short remaining segments, we also include the
+next anchor when its remaining path length lies between
+0.10 m and 0.30 m. Thus, candidate construction follows
+the ordered reference route rather than replacing it with a
+single shortest path to the ﬁnal goal.
+Each candidate retains its associated GT anchor index.
+During execution veriﬁcation, intermediate anchors by-
+passed by a farther candidate must lie within 0.25 m of
+the executed 3D motion polyline. The planner advances
+the reference index only after the corresponding anchor-
+reach or passage check. These checks assess reference-
+route coverage within each controller execution; anchor
+order is maintained between planner updates.
+7
+
+
+Table 2. Ofﬂine difﬁculty labels for instruction-conditioned interior decisions before loader oversampling. Initial and terminal
+decisions are excluded.
+Source
+Hard
+Not hard
+Labeled decisions
+Hard (%)
+R2R-CE
+36,618
+74,289
+110,907
+33.02
+RxR-CE
+32,509
+100,297
+132,806
+24.48
+Generated HM3D
+74,567
+215,737
+290,304
+25.69
+Generated MP3D
+45,593
+119,159
+164,752
+27.67
+ScaleVLN (HM3D)
+18,624
+37,078
+55,702
+33.44
+Total
+207,911
+546,560
+754,471
+27.56
+Candidates yielding the same quantized pixel are dedu-
+plicated.
+Remaining candidates are ranked ﬁrst by
+NavMesh obstacle-clearance tiers (0.30, 0.20, 0.10, and 0
+m), then by decreasing route progress, and ﬁnally by prox-
+imity to the panorama’s forward-facing horizontal center.
+These clearance tiers determine candidate ranking.
+4.4.2 Quantized projection, depth consis-
+tency, and traversability
+Projection. The native equirectangular image has resolu-
+tion Wn × Hn = 2160 × 1080. Removing its top c = 360
+rows yields a W ×H = 2160×720 image spanning 360◦
+horizontally and elevations from approximately +30◦to
+−90◦. Given a candidate w and camera-to-world pose
+(R, t), deﬁne
+(X, Y, Z)⊤= R⊤(w −t),
+θ = atan2(X, −Z),
+ϕ = arcsin
+
+Y
+∥w −t∥2
+
+.
+(7)
+Its image coordinates are
+x =
+Wn(θ + π)
+2π
+−1
+2
+
+mod Wn,
+y = Hn(π/2 −ϕ)
+π
+−1
+2 −c.
+(8)
+Candidates outside the retained vertical window, in-
+cluding a three-pixel border, are rejected. Coordinates are
+encoded as integer labels
+(u, v) = round
+
+1000
+x
+W −1, 1000
+y
+H −1
+
+.
+(9)
+We then decode this integer label to image indices
+(ˆx, ˆy). All subsequent depth and surface checks use this
+decoded pixel, so the veriﬁed target corresponds to the
+stored supervision after quantization.
+Depth consistency. We retrieve native depth at (ˆx, ˆy +
+c) and reject invalid or saturated readings. The conﬁg-
+ured depth range is 0–10 m. The calibrated panoramic
+renderer stores cubemap-face axial depth df, rather than
+radial range. For the unit spherical ray
+r = (sin θ cos ϕ, sin ϕ, −cos θ cos ϕ)⊤,
+(10)
+where the angles are recomputed at the decoded pixel
+center, the observed range and reconstructed world point
+are
+ρ =
+df
+max(|rx|, |ry|, |rz|),
+ˆw = R(ρr) + t.
+(11)
+We reject a candidate if the observed surface is more
+than 0.05 m closer than the candidate, ρ < ∥w−t∥2−0.05,
+or if ∥ˆw −w∥2 > 0.30. These checks remove occluded or
+depth-inconsistent projections.
+Surface and NavMesh checks. We backproject both
+3×3 and 5×5 neighborhoods around the decoded pixel,
+wrapping horizontally across the panorama seam. Each
+neighborhood must have valid depth, a nondegenerate
+plane ﬁt, a ﬁtted slope no greater than 45◦, and maximum
+point-to-plane residual no greater than 0.02 m. We addi-
+tionally reject depth discontinuities when the largest adja-
+cent 3D edge exceeds the larger of 0.04 m and three times
+the median adjacent-edge length. This tests local support
+geometry without requiring semantic ﬂoor labels.
+Let s = snapN ( ˆw) be the corresponding point on the
+scene NavMesh. The snap must be ﬁnite and satisfy
+∥( ˆw −s)XZ∥2 ≤0.10,
+−0.30 ≤ˆwy −sy ≤0.08.
+(12)
+The controller target q is ˆw when that point is naviga-
+ble; otherwise it is the snapped point s. This distinction
+matters because the pixel-arrival criterion below is mea-
+sured against q, not against the original GT candidate.
+If fewer than eight direct candidates survive, we ad-
+ditionally inspect a bounded pixel neighborhood around
+their route projections, using horizontal offsets {−8, 0, 8}
+and vertical offsets {−16, −8, 0, 8, 16}. A reconstructed
+neighbor is considered only if its NavMesh snap is within
+0.25 m of the original route candidate. These alternatives
+undergo the same projection, depth, surface, NavMesh,
+and execution checks. This reﬁnement helps resolve stair
+treads when an interpolated NavMesh ramp projects onto
+a riser or a depth discontinuity.
+4.4.3 Controller execution and four strict ac-
+ceptance conditions
+Each surviving candidate is tested from a saved simulator
+state using the pixel-goal controller. A pixel-goal macro-
+8
+
+
+action consists of a sequence of forward and turning prim-
+itives; the nominal forward step and turn angle are 0.25 m
+and 15◦, respectively. The strict recipe allows at most 80
+primitives per macro-action. Let pi,k be the agent position
+after primitive k of macro-action i, pend
+i
+its ﬁnal position,
+and pT the terminal episode position. An accepted com-
+plete chain must satisfy all four conditions:
+1. Collision-free execution.
+Every executed primitive
+must have a false simulator collision ﬂag:
+collidedi,k = false
+∀i, k.
+(13)
+A collision immediately rejects the candidate. This cri-
+terion uses the episode’s effective Habitat agent and
+NavMesh conﬁguration.
+2. Accurate terminal STOP. After completion of the or-
+dered route, the ﬁnal position must be within 0.25 m of
+the canonical GT endpoint in 3D Euclidean distance:
+∥pT −gM∥2 ≤0.25.
+(14)
+A terminal STOP label is emitted only for a complete
+chain satisfying this condition.
+3. Pixel-goal arrival.
+Each macro-action must ﬁnish
+within 0.20 m of its decoded, navigability-adjusted tar-
+get in the horizontal XZ plane:
+∥(pend
+i
+−qi)XZ∥2 ≤0.20
+∀i.
+(15)
+This is a metric-space arrival error, not an image-space
+pixel error. The horizontal metric accommodates small
+height differences between the visible support surface
+and the NavMesh.
+4. 3D GT-corridor adherence. Every recorded primitive
+position must remain within 0.12 m of the GT polyline:
+d(p, G) =
+min
+0≤j<M min
+λ∈[0,1]
+p −
+
+(1 −λ)gj + λgj+1
+
+2 ,
+d(pi,k, G) ≤0.12.
+(16)
+The audit also includes each macro-action’s starting po-
+sition. Distance is measured to 3D line segments, not
+merely to GT vertices or a bird’s-eye-view projection,
+retaining vertical separation on stairs and across ﬂoors.
+Additional rejection rules remove stalled forward steps
+(translation below 0.01 m), premature controller termina-
+tion, and macro-actions with net translation below 0.10 m.
+A macro-action is also rejected if its horizontal deviation
+from the straight segment connecting its origin and target
+exceeds 0.25 m, or its accumulated executed length ex-
+ceeds 5.05 m. These local checks supplement the global
+GT-corridor constraint.
+4.4.4 Replay, independent audit, and failure
+handling
+Failed candidates are discarded, the parent simulator state
+is restored, and the planner tries ranked alternatives or
+backtracks. The default search budget is 6,400 candidate
+trials, with at most 180 pixel-goal decisions in a branch.
+A preﬁx that does not reach the canonical endpoint is not
+accepted as a complete training chain.
+After ﬁnding a complete chain, we reset to the initial
+state and replay the selected primitives while capturing
+fresh decision observations. Each stored integer pixel is
+decoded again using the fresh depth image; the recon-
+structed target must agree with the search-time reconstruc-
+tion within 0.02 m. Replay checks every primitive for col-
+lision, requires each macro-action endpoint to agree with
+its search endpoint within 0.01 m, and rechecks the termi-
+nal 0.25 m condition.
+A separate artifact audit reconstructs pixel targets from
+archived depth and camera poses, repeats surface and
+NavMesh-offset consistency checks, veriﬁes the 0.20 m
+horizontal arrival errors, and recomputes the 0.12 m cor-
+ridor distances for all saved primitive positions. It also
+checks trace/action consistency and requires exactly one
+terminal STOP. Collision evidence combines search-time
+and committed-replay checks; the static audit veriﬁes
+recorded zero-collision results rather than simulating the
+actions again. In the panoramic implementation, the per-
+primitive corridor trace audited here is the saved search
+execution trace; fresh replay separately checks collisions
+and decision endpoints. Numerical comparisons in the au-
+dit allow a 10−6 m slack for the principal distance thresh-
+olds.
+Only complete chains passing replay and artifact vali-
+dation are admitted. Validation covers recorded primitive
+states and simulator collision checks under the effective
+scene conﬁguration; corridor distances are evaluated at
+those recorded states.
+4.5 Trajectory and instruction statistics
+We compute route length from the dense GT positions
+recorded along each released trajectory, not from start–
+goal distance or chords between sparse decision frames.
+Instruction length is the number of whitespace-separated
+tokens containing a word character; standalone punctua-
+tion is excluded. Table 3 summarizes both quantities after
+removing camera-height reuse under the source-speciﬁc
+identity rules.
+RxR-CE has the longest median route (14.58 m) and
+instruction (112 words), while ScaleVLN has the shortest
+(7.18 m and 21 words). Generated HM3D and MP3D in-
+structions are longer than R2R-CE instructions, with me-
+dian lengths of 91 and 84 words versus 25 words.
+4.6 Scene-split validation
+R2R-CE and RxR-CE use the same 11 held-out scenes,
+containing 1,839 R2R-CE validation episodes and 11,006
+RxR-CE guide-validation episodes across languages.
+Scenes were matched by underlying scan so that different
+paths through one scan count as the same scene. Table 4
+shows that none of the training sources overlaps the held-
+out scenes.
+All retained R2R-CE and RxR-CE tasks belong to their
+ofﬁcial training splits. Generated MP3D scenes belong
+9
+
+
+Table 3. Ground-truth route length and instruction length by source. Values report mean/median and the 5th–95th percentile range.
+Instruction counts use the whitespace-based word-count convention.
+Source
+GT route length (m)
+Instruction length (words)
+Mean/median
+P5–P95
+Mean/median
+P5–P95
+R2R-CE
+9.81/9.17
+5.41–16.18
+26.66/25
+12–48
+RxR-CE
+16.24/14.58
+3.45–34.53
+126.43/112
+39–258
+Generated HM3D
+11.21/10.25
+3.75–21.55
+90.84/91
+54–126
+Generated MP3D
+14.80/13.25
+3.50–31.52
+85.46/84
+50–125
+ScaleVLN (HM3D)
+7.40/7.18
+5.25–10.25
+22.40/21
+14–32
+(a) Dense GT route length by source.
+(b) Instruction word counts by source.
+Figure 6. Source-wise distributions after removing camera-height reuse. Bins are normalized within each source, and dashed lines
+mark medians.
+Table 4. Training-scene counts and overlap with the R2R-CE
+and RxR-CE val-unseen splits.
+Training source
+Scenes R2R-CE RxR-CE
+R2R-CE
+61
+0
+0
+RxR-CE
+59
+0
+0
+Generated HM3D
+800
+0
+0
+Generated MP3D
+61
+0
+0
+ScaleVLN (HM3D)
+776
+0
+0
+to the R2R-CE training split, and HM3D scenes used for
+generated tasks or ScaleVLN come from the 800-scene
+HM3D training split, with no overlap with its 100 valida-
+tion scenes.
+5 Training Strategy and Infrastruc-
+ture
+5.1 Training Pipeline Overview
+The three stages progressively update which navigation
+decisions receive emphasis. Difﬁculty annotations initial-
+ize supervised learning, execution reveals errors for tar-
+geted correction, and online rollouts shift policy updates
+toward consequential route choices. SFT and execution-
+grounded correction supervise navigation targets and re-
+quest labels; online RL optimizes navigation with a sepa-
+rately weighted auxiliary CALL objective. Table 5 summa-
+rizes the model initialization, stage-wise conﬁgurations,
+and corresponding evaluation results.
+5.2 Stage 1:
+difficulty-guided supervised
+fine-tuning
+All ground-truth action targets are retained.
+An
+instruction-conditioned difﬁculty label initializes the bi-
+nary CALL target at each decision, including the initial
+action and terminal STOP. Difﬁcult decisions receive addi-
+tional copies in the SFT pool, while non-difﬁcult decisions
+remain represented. This is sample-level repetition rather
+than selection of a hard-only subset. If decision j appears
+mj times in the expanded pool, the sequence objective is
+LSFT = −
+P
+j mj log πθ(y∗
+j | sj)
+P
+j mj
+,
+(17)
+10
+
+
+Table 5. Training conﬁguration and R2R-CE val-unseen results by stage (SR and SPL in percent). Stage 1 counts training pairs
+before hard-sample replication. Stage 2 counts retained decisions before correction upweighting. Stage 3 counts newly collected
+rollout decisions per cycle.
+Stage 1
+SFT
+Stage 2
+Correction
+Stage 3
+Online RL
+Data and Supervision
+Initialization
+Qwen3.5-9B (base)
+Stage 1 specialist
+Stage 2 specialist
+Training pool
+970,209 instruction–decision
+pairs
+135,629 visited decisions
+∼5,120 rollout decisions per
+cycle
+Learning signal
+Pixel-goal/STOP and CALL;
+resample hard decisions
+Validated actions; 6,618 veriﬁed
+corrections; 8,417 positive CALL
+labels total
+Route-aware navigation updates;
+auxiliary CALL objective
+Optimization
+Training budget
+1 epoch; 4,633 updates
+1 Habitat sweep; up to 827
+ﬁne-tuning updates
+64 episode conﬁgurations × 8
+trajectories; 4 candidates/state;
+20 cycles
+Optimizer
+AdamW; BF16; ZeRO-3; batch
+256; LR 5 × 10−6, linear decay,
+3% warmup
+AdamW; BF16; ZeRO-3; batch
+256; LR below SFT
+LR 2 × 10−6, constant; ZeRO-2;
+FP32 accumulation; frozen
+vision encoder
+R2R-CE val-unseen
+SR / SPL
+69.0 / 63.2
+73.3 / 66.7
+79.3 / 73.1
+where sj contains the instruction, current observation, and
+up to eight past front views, and y∗
+j encodes the GT pixel
+goal or STOP together with its initial request label. Every
+copy retains the same action and request target, and the
+likelihood includes response termination.
+5.3 Stage 2: execution-grounded correction
+The SFT Navigation Policy runs in Habitat for one policy-
+driven collection pass. We retain visited decisions that
+pass action and route checks, then identify conﬁrmed cor-
+rection events from the Trajectory Deviation Score. At
+each decision, Qt contains points sampled every 0.25 m
+along the remaining GT route, beginning at the furthest
+progress already reached. The drift of a current or pro-
+posed position is its shortest NavMesh distance to Qt. A
+correction is triggered by drift of at least 2 m at the current
+position or proposed goal, two consecutive decisions with
+unrecovered current drift in [1, 2) m, or a ﬁve-decision spa-
+tial loop. Invalid actions and a STOP at least 1.5 m from
+the goal also trigger correction.
+At the ﬁrst error in a conﬁrmed event, the veriﬁed GT
+pixel goal replaces the proposal and receives a positive
+CALL label. Each subsequent recovery step receives a GT
+navigation target and a negative request label, so the CALL
+target identiﬁes the correction point rather than every re-
+covery action. The controller tests the GT target from the
+state where correction is required. Unveriﬁable targets are
+discarded, and veriﬁed corrections are upsampled before
+ﬁne-tuning the SFT checkpoint at a lower learning rate.
+No General-Purpose VLM generates these correction tar-
+gets.
+The reported Habitat sweep retains 135,629 visited
+decisions.
+It contains 1,799 retained positive CALL la-
+bels and 6,618 positive labels added at veriﬁed correction
+events, for 8,417 positives (6.2%) in the resulting set.
+5.4 Stage 3:
+route-aware online reinforce-
+ment learning
+Online RL starts from the selected execution-grounded
+checkpoint. Each of 64 episode conﬁgurations produces
+G = 8 trajectories per cycle. At each decision, the policy
+samples M = 4 candidate actions at the same observation,
+draws one candidate uniformly for execution, and scores
+all four. The three unexecuted candidates provide a same-
+state comparison; only the selected candidate produces a
+successor state and trajectory feedback. Policy weights
+are synchronized to the vLLM rollout service between up-
+date cycles [12].
+5.4.1 Candidate and trajectory feedback
+For a move from position x toward a projected point p, let
+dg(x) be the simulator goal distance and dref(x) the mini-
+mum, over points on the reference route, of the NavMesh
+distance from x to that point plus the remaining route
+length to the goal.
+With z = dref(x) −dref(p), the
+obstacle-clearance and progress terms are
+rclear = 0.2 min{1, dobs(p)},
+rprogress = 0.5[2σ(f(z)) −1],
+f(z) =
+(
+z
+z ≤3,
+max(7 −z, 0)
+z > 3.
+(18)
+Here dobs(p) is the distance to the nearest obstacle and
+σ is the logistic function.
+When dref(x)
+<
+2.5 m,
+an additional stopping term 0.6 sign(z) favors continued
+progress toward the goal; it is zero farther away. Miss-
+ing reference distance gives zero progress credit. A valid
+STOP receives 1.2 when dg < 1.5 m, 0.6 when 1.5 ≤
+dg < 3 m, and −1.2 when dg ≥3 m. Inside the 3 m suc-
+11
+
+
+cess region it also receives clearance and progress scores
+of 0.2 and 0.5.
+A well-formed response earns 0.2 for
+output format; a malformed response earns −0.2.
+A
+parseable but unprojectable move retains its format score
+and receives zero for the other terms.
+Let ri,t,k be the sum of these local terms for candidate
+k. The executed candidate k⋆receives a centered local
+advantage and a trajectory contribution:
+Astep
+i,t
+= ri,t,k⋆−1
+4
+4
+X
+k=1
+ri,t,k,
+Atraj
+i,t
+= 3(Si −¯S) + 0.2Simi,t(SPLi −SPLsucc)
++ 0.3ai,t(Ri −¯R) −0.3ei,t,
+Ai,t = Astep
+i,t
++ Atraj
+i,t .
+(19)
+Inspired
+by
+Group
+Relative
+Policy
+Optimization
+(GRPO) [23],
+the trajectory-level advantage centers
+episode outcomes within the rollout group.
+Si indi-
+cates a successful episode ending in a valid STOP; Ri
+indicates that the trajectory reaches the 3 m region. The
+SPL mean is computed over successful trajectories only.
+The indicator mi,t marks a valid move, ai,t marks moves
+before the ﬁrst decision already inside the goal region,
+and ei,t marks a move from inside to outside that region.
+An invalid executed action is capped at Ai,t ≤−1.
+5.4.2 Physical-route grouping and decision
+weights
+Pixel goals are projected through depth and camera pose
+to world coordinates, checked for surface support and
+reachability, and mapped to NavMesh shortest paths. For
+each pair of paths, corresponding points are sampled at
+equal traveled distances over the full length of the shorter
+path, at intervals no greater than 0.25 m. A pair is compati-
+ble when corresponding points remain within 1 m and a di-
+rect NavMesh traversal exists in both directions with slid-
+ing disabled. Endpoints within 3 m that pass the same bidi-
+rectional check receive merge priority. We merge groups
+only when every cross-group pair is compatible, prevent-
+ing a short goal before a fork from joining routes through
+opposite branches.
+Let Vi,t = 1 only when all four candidates are valid
+panoramic moves, reachable, at least 0.5 m long, and as-
+signed to unambiguous route groups. If Cb is the set of
+draws in branch b, repeated draws count separately. The
+branch frequency pb, mean local score ¯qb, and normalized
+route entropy are
+pb = |Cb|/4,
+¯qb = |Cb|−1 X
+k∈Cb
+ri,t,k,
+Hpath
+i,t
+= −
+P
+b pb ln pb
+ln 4
+.
+(20)
+Entropy is zero when all candidates imply one route. Co-
+ordinate spread along the same corridor therefore does not
+by itself increase route disagreement.
+The quality gap between branches gates this entropy:
+∆qi,t =
+P
+b<c pbpc|¯qb −¯qc|
+P
+b<c pbpc + 10−8 ,
+Di,t = Hpath
+i,t
+(1 −e−∆qi,t/0.2).
+(21)
+A decision is eligible for navigation reweighting when
+its route groups are valid, the executed action is a move,
+the pre-action goal distance is at least 5 m, and the de-
+cision precedes ﬁrst arrival.
+For eligible decisions Ei,
+ui,t = 1 + 0.5Di,t and wi,t = ui,t/ means∈Ei ui,s. The
+eligible weights average one per trajectory; ineligible de-
+cisions retain unit weight. If no decision is eligible, all
+weights remain one. Appendix B.2 illustrates route group-
+ing on controlled layouts (Fig. S2) and compares the sam-
+pled routes across training checkpoints.
+5.5 Joint Navigation and CALL Objective
+When Vi,t
+= 1, the online request target is c∗
+i,t
+=
+1[Hpath
+i,t
+≥0.5]. When route assignment is ambiguous,
+the CALL loss is masked and the navigation update retains
+unit route weight. The CALL target can be supervised on
+either side of the 5 m navigation-reweighting cutoff and
+after ﬁrst arrival.
+For token j in the executed response, let zj and bj be its
+conditional log probabilities under the training and rollout
+policies, given the same observation and preceding tokens.
+With stop-gradient sg,
+ρj = exp(zj−sg(zj)),
+γj = sg(min{exp(zj−bj), 2}).
+(22)
+The surrogate ratio ρj is one in the forward pass and car-
+ries the gradient of zj; its nominal [0.8, 1.2] clipping in-
+terval is inactive. The rollout correction γj weights each
+token gradient by the training-to-rollout probability ratio,
+capped at two. With navigation-token mask Mj,
+ℓpolicy(θ; Ai,t) = −Ai,t
+8
+X
+j
+Mjγjρj.
+(23)
+The divisor is eight for every response. The navigation
+mask covers the pixel coordinates through the ﬁnal digit;
+the request ending contributes to the separate CALL likeli-
+hood.
+For
+trajectory
+i
+with
+Ti
+decisions,
+let
+vi
+=
+min(1, 32/Ti) and ZP = P
+(i,t)∈P vi over the sampled
+update pool P. The online objective is
+LRL = Z−1
+P
+X
+(i,t)∈P
+h
+vi sg(wi,t)ℓpolicy(θ; Ai,t)
++ 0.02viℓKL + 0.0005viℓSTOP
++ 0.0002viVi,tℓCALL
+i
+.
+(24)
+The STOP target is 1[dg < 3 m]. The route weight scales
+only the navigation-policy term; it does not scale CALL
+supervision or change which candidate is executed.
+12
+
+
+Figure 7. Checkpoint performance across SFT, execution-grounded correction, and online RL on 1,839 R2R-CE val-unseen episodes.
+The selected Stage 2 checkpoint is step 684, and the reported online checkpoint is cycle 20. The curve continues to cycle 50 for
+diagnostic comparison.
+5.6 Training configuration and checkpoint
+selection
+The selected SFT checkpoint is step 4,633, with 69.0%
+SR and 63.2% SPL on R2R-CE val-unseen. SFT reaches
+61.3% SR at step 800 and 69.0% at steps 3,600 and 4,633;
+SPL changes from 64.8% at step 3,600 to 63.2% at step
+4,633. The execution-grounded stage starts from the SFT
+checkpoint, peaks at step 684 with 73.3% SR and 66.7%
+SPL, and continues to step 827, where the metrics fall
+to 71.2% and 64.7%. The online RL ablations use the
+step-684 checkpoint. The reported Navigation Policy is
+selected at cycle 20, reaching 79.3% SR and 73.1% SPL;
+cycle 50 is a diagnostic continuation only, at 79.1% SR
+and 72.8% SPL.
+6 Robot Platform and System De-
+ployment
+6.1 AgiBot D1 Edu platform
+The physical platform is an AgiBot D1 Edu quadruped
+carrying a ZED2 stereo camera and a Livox MID360. The
+rectiﬁed left-camera RGB stream and registered depth are
+captured at 1280 × 720.
+The MID360 provides point
+clouds and inertial measurements for localization.
+On-
+board compute uses an NVIDIA Jetson Thor T5000 with
+Ubuntu 24.04 and ROS 2 Jazzy.
+6.2 Visual input and Navigation Policy infer-
+ence
+The single-front-view Navigation Policy runs onboard in
+BF16. It takes the current rectiﬁed front-camera RGB im-
+age at 512 × 512 pixels and up to eight earlier front views
+at 256 × 256 pixels each. At each decision, the policy
+predicts a pixel goal in the current image or issues STOP.
+6.3 Pixel-goal projection and physical con-
+trol
+For a pixel goal, the client maps normalized coordinates
+to the original RGB-D image, reads registered depth, and
+uses camera calibration to recover a three-dimensional
+point. It transforms this point to the map frame and sub-
+mits a waypoint to Nav2. A proportional–derivative con-
+troller handles robot turns during waypoint execution. The
+global planner replans at 2 Hz, the regulated pure-pursuit
+controller runs at 20 Hz, and the desired linear speed is
+0.70 m/s.
+This physical projection and Nav2 chain is platform-
+speciﬁc. It is distinct from the shared Habitat waypoint
+controller used in simulation and does not establish that
+the Habitat controller was used on the robot.
+6.4 Offline onboard deployment
+Training is conducted in simulation. During the reported
+robot trials the Navigation Policy runs fully onboard, with-
+out external inference services, and the robot is discon-
+nected from external networks. The reported result is a
+zero-shot deployment of the single-front-view Navigation
+Policy. General-Purpose VLM assistance is not enabled in
+the physical-robot experiments.
+7 Evaluation and Results
+7.1 Evaluation protocol and metrics
+Simulation evaluation uses Habitat [21] on R2R-CE and
+RxR-CE val-unseen.
+Training scenes are disjoint from
+both validation splits. We report success rate (SR), suc-
+cess weighted by path length (SPL), oracle success (OS),
+navigation error (NE), and normalized Dynamic Time
+Warping (nDTW) where available [8]. SR measures goal
+completion, SPL accounts for path efﬁciency, OS records
+whether the trajectory reaches the success region, and NE
+is ﬁnal distance to the goal. The physical-robot experi-
+ment is reported separately in Section 7.5.
+7.2 Simulation benchmark comparison
+Table 6 reports published comparison metrics, model
+sizes, and observation modes. P and S denote panoramic
+and single-view input. The NavBrain-VLN entries distin-
+guish the Navigation Policy from Collaborative Inference.
+All entries use the stated val-unseen splits. Collaborative
+Inference uses Astra high and Qwen Omni Flash as its ex-
+ternal General-Purpose VLMs.
+The learned gate issues CALL on 22% of Navigation
+Policy decisions; the denominator includes STOP deci-
+sions. The random-request baseline uses a 25% trigger
+probability. In a separate Astra high diagnostic run, 2,651
+initial requests with valid replies yielded 2,301 KEEP re-
+13
+
+
+Table 6. Main results on R2R-CE and RxR-CE val-unseen. Success rate (SR), success weighted by path length (SPL), oracle
+success (OS), and normalized Dynamic Time Warping (nDTW) are percentages. Navigation error (NE) is in meters. P/S denote
+panoramic/single-view input. Model size refers to the navigation backbone. A dagger marks external VLM assistance at inference.
+Both Collaborative Inference rows use Astra high. Dashes denote unreported metrics. Bold and underline mark the best and second-
+best results.
+Method
+Model size
+Observation
+R2R-CE
+RxR-CE
+P
+S
+SR↑
+SPL↑
+OS↑
+NE↓
+SR↑
+SPL↑
+nDTW↑
+NE↓
+NaVid [35]
+7B
+✓
+37.4
+35.9
+49.1
+5.47
+23.8
+21.2
+—
+8.41
+Uni-NaVid [36]
+7B
+✓
+47.0
+42.7
+53.3
+5.58
+48.7
+40.9
+—
+6.24
+NaVILA [3]
+7B
+✓
+54.0
+49.0
+62.5
+5.22
+49.3
+44.0
+58.8
+6.77
+StreamVLN [30]
+7B
+✓
+56.9
+51.9
+64.2
+4.98
+52.9
+46.0
+61.9
+6.22
+NavFoM [37]
+7B
+✓
+56.2
+51.2
+64.9
+5.01
+57.4
+49.4
+60.2
+5.51
+JanusVLN [33]
+7B
+✓
+60.5
+56.8
+65.2
+4.78
+56.2
+47.5
+62.1
+6.06
+CorrectNav [32]
+7B
+✓
+65.1
+62.3
+67.5
+4.24
+69.3
+63.3
+75.2
+4.09
+DualVLN [29]
+7B
+✓
+64.3
+58.5
+70.7
+4.05
+61.4
+51.8
+70.0
+4.58
+FutureNav [38]
+8B
+✓
+64.3
+60.3
+69.2
+4.29
+63.9
+54.8
+69.1
+4.26
+OmniNav [31]
+3B
+✓
+69.5
+66.1
+74.6
+3.74
+73.6
+62.0
+—
+3.77
+SEDualVLN† [7]
+7B
+✓
+67.3
+62.5
+73.7
+3.75
+63.9
+52.4
+72.8
+4.12
+Qwen-RobotNav [18]
+8B
+✓
+65.7
+59.6
+72.7
+4.36
+73.4
+63.5
+69.9
+4.16
+Qwen-RobotNav [18]
+8B
+✓
+72.1
+66.6
+78.5
+3.53
+76.5
+65.7
+72.5
+3.58
+Efﬁcient-VLN [39]
+8B
+✓
+73.2
+65.0
+78.2
+3.29
+75.6
+60.0
+—
+3.18
+LightNav-0 [14]
+4B
+✓
+68.5
+62.8
+73.7
+3.91
+73.6
+64.5
+67.4
+3.66
+SimpleVLN [6]
+9B
+✓
+76.7
+72.6
+84.1
+2.63
+80.1
+69.9
+79.8
+2.51
+Robostral Navigate [15]
+8B
+✓
+77.4
+74.2
+81.3
+3.20
+75.1
+68.7
+—
+3.47
+Ours
+Navigation Policy Only
+9B
+✓
+76.5
+67.0
+83.0
+2.82
+78.7
+61.0
+73.6
+2.60
+Navigation Policy Only
+9B
+✓
+79.3
+73.1
+83.9
+2.50
+83.8
+75.9
+79.8
+2.08
+Collaborative Inference†
+9B
+✓
+79.5
+69.8
+85.1
+1.94
+82.2
+63.5
+75.9
+2.14
+Collaborative Inference†
+9B
+✓
+82.5
+75.9
+86.4
+1.55
+87.7
+74.7
+81.2
+1.65
+Table 7. Collaborative Inference and random-request baselines
+on R2R-CE val-unseen with Astra high and Qwen Omni Flash.
+The Navigation Policy uses panoramic input. SR, SPL, and OS
+are percentages. NE is in meters and time is mean seconds per
+episode.
+Conﬁguration
+SR
+SPL
+OS
+NE
+Time
+Navigation Policy
+79.3 73.1 83.9 2.50
+65.0
+Standalone Qwen Omni Flash
+53.0 38.6 67.0 5.20 363.1
+Standalone Astra high
+77.0 66.4 84.0 3.38 125.9
+Random CALL + Qwen Omni
+Flash
+76.9 69.1 82.2 2.78 106.8
+Random CALL + Astra high
+78.8 71.6 83.3 2.56
+85.5
+Collaborative + Qwen Omni
+Flash
+81.3 74.4 85.2 1.95 102.4
+Collaborative + Astra high
+82.5 75.9 86.4 1.55
+83.0
+Table 8. General-Purpose VLM usage per episode in the sepa-
+rate 100-episode R2R-CE proﬁle. The external models are Astra
+high and Qwen Omni Flash.
+Measure
+Policy only
+Astra
+high
+Qwen Omni
+Flash
+Physical API requests
+0
+2.01
+1.48
+Input tokens
+0
+16,620.3
+8,964.2
+Output tokens
+0
+626.3
+6,180.7
+sponses (86.8%) and 350 INTERVENE responses (13.2%).
+Of those interventions, 343 used one high-level decision
+and seven used two, for a mean of 1.02 attempted deci-
+sions. The intervention horizon is at most three high-level
+pixel-goal decisions, including the ﬁrst correction.
+Table 9. Stage-wise success rate on R2R-CE val-unseen. SR
+is in percent.
+Stage
+Uniform Fixed prior Self-Evolving
+SFT
+67.8
+69.0
+69.0
+Execution-grounded re-
+sampling
+71.6
+67.6
+73.3
+Online RL
+75.8
+70.3
+79.3
+7.3 Self-Evolving Learning results
+Table 9 compares uniform training, ﬁxed initial difﬁculty
+priorities, and the full execution-feedback-driven proce-
+dure. Initial difﬁculty repetition improves SFT SR from
+67.8% to 69.0%. After simulator correction and online
+RL, ﬁxed priorities ﬁnish at 70.3%, below uniform train-
+ing at 75.8%. The complete procedure reaches 79.3% SR.
+Table 11 compares image-space and physical-route dis-
+agreement during Stage 3. Figure 8 shows the executed
+trajectories and sampled goals across checkpoints.
+All
+variants start from the same Stage 2 checkpoint and use a
+matched 20-cycle RL budget. The full quality-gated route
+weighting reaches 79.3% SR, compared with 76.3% for
+uniform RL and 77.2% for physical route entropy alone.
+7.4 Collaborative Inference in simulation
+Table 6 reports the R2R-CE and RxR-CE outcomes for
+panoramic and single-view conﬁgurations. On R2R-CE,
+Collaborative Inference increases panoramic Navigation
+Policy SR from 79.3% to 82.5%. On RxR-CE, panoramic
+SR increases from 83.8% to 87.7%. These results are from
+Habitat simulation. They do not measure General-Purpose
+VLM assistance on a physical robot.
+14
+
+
+Table 10. Real-robot success rate (%) by task. Each task has ﬁve trials per policy. Task descriptions are shortened from the evaluated
+instructions.
+Task
+Level
+Instruction summary
+InternVLA-N1-System2
+LightNav-0
+NavBrain-VLN
+T01
+Easy
+Turn left at the next intersection and stop by a
+potted plant.
+20
+60
+100
+T02
+Easy
+Turn right at the next intersection and stop by a
+trash can.
+100
+0
+100
+T04
+Medium
+Pass through a door and hall, turn right, and stop
+near a bucket.
+80
+0
+100
+T05
+Medium
+Pass clothes racks and the right side of a red table;
+stop by a dispenser.
+60
+40
+100
+T03
+Hard
+Turn around and follow the route back toward an
+elevator lobby and green plant.
+0
+0
+40
+T06
+Very hard
+Navigate several rooms and turns, ending at three
+white pots.
+20
+0
+80
+Overall
+—
+30 trials per policy
+46.7
+16.7
+86.7
+Table 11.
+Stage 3 online decision-prioritization ablation on
+R2R-CE val-unseen. All variants use the same Stage 2 check-
+point and a matched 20-cycle budget. SR, SPL, and OS are in
+percent, NE is in meters. Bold and underline denote best and
+second best.
+Strategy
+SR
+SPL
+OS
+NE
+Uniform RL
+76.3 68.9 81.2 2.94
+Pixel disagreement
+75.2 68.5 80.4 2.75
+Physical route entropy
+77.2 70.6 82.1 2.68
+Full quality-gated weighting
+79.3 73.1 83.9 2.50
+SFT
+Re-targeting
+Online-RL
+0.00m(Concentrated）
+1.35m
+BEV
+Executed Proposal
+goal
+1
+2
+3
+.
+1
+2
+3
+4
+5
+6
+1
+2
+3
+4
+5
+6
+goal
+goal
+Figure 8. Behavior across the training stages. The left pan-
+els show executed bird’s-eye-view trajectories. The right panels
+show 100 candidate pixel goals at the selected decision, with a
+star marking the executed proposal. Colors encode RMS disper-
+sion of projected goals in the horizontal X–Z plane, in meters.
+Table 7 reports the R2R-CE runtime and navigation
+outcomes. With Astra high, Collaborative Inference im-
+proves SR from 79.3% to 82.5% and averages 83.0 s per
+episode. With Qwen Omni Flash, it reaches 81.3% SR at
+102.4 s. The Navigation Policy alone remains the fastest
+at 65.0 s, while the assisted modes take less time than their
+corresponding standalone VLM baselines.
+The separate 100-episode usage proﬁle records 2.01
+physical API requests, 16,620.3 input tokens, and 626.3
+output tokens per episode for Astra high. Qwen Omni
+Flash records 1.48 requests, 8,964.2 input tokens, and
+6,180.7 output tokens. These averages include unsuccess-
+ful episodes and episodes with zero requests; token totals
+come from provider usage receipts.
+Two recorded episodes illustrate how the request out-
+comes interact with execution.
+In episode 1376, the
+General-Purpose VLM ﬁrst returns KEEP for a cached
+panoramic proposal, which reaches its waypoint after nine
+native actions and 1.27 m of travel. At a later request, it
+replaces a proposal with FRONT pixel goal [540, 700] and
+sets a one-decision horizon. After six native actions and
+1.00 m of travel, control returns to the Navigation Policy,
+which issues STOP. The episode succeeds with NE 1.71 m,
+SPL 100.0%, and a wall time of 47.1 s. The corresponding
+current views are shown in Appendix B, Fig. S5.
+In episode 1532, the General-Purpose VLM selects
+a two-decision intervention after earlier one-decision at-
+tempts fail to complete the transition. The ﬁrst correction
+reaches a waypoint in 13 native actions and 0.75 m; a fresh
+observation then supports a second correction in seven ac-
+tions and 1.13 m. After the ﬁxed horizon ends, the Navi-
+gation Policy makes a new panoramic decision and issues
+STOP. The episode succeeds with NE 0.31 m, SPL 52.9%,
+and a wall time of 172.5 s. The correction views are shown
+in Appendix B, Fig. S6.
+7.5 Real-world robot evaluation
+Each of the three policies runs ﬁve trials on each of six
+ﬁxed English tasks spanning four difﬁculty levels (30 tri-
+als per policy, 90 in total). All inference runs onboard the
+same AgiBot D1 Edu with the robot disconnected from ex-
+ternal networks throughout each trial. The policies share
+the sensor suite and send velocity commands through the
+same chassis interface.
+Table 10 reports per-task suc-
+cess. NavBrain-VLN uses its single-front-view Naviga-
+tion Policy, trained only in simulation and deployed with-
+out General-Purpose VLM assistance.
+15
+
+
+The single-front-view Navigation Policy succeeds in
+26 of 30 trials, compared with 14 for InternVLA-N1-
+System2 and ﬁve for LightNav-0. It succeeds in all 20
+trials on the four Easy and Medium tasks, two of ﬁve T03
+trials, and four of ﬁve T06 trials. The results show that
+the single-view Navigation Policy and its controller exe-
+cute the tested instructions on this platform. They do not
+establish generalization across a broad range of buildings,
+robots, or task distributions.
+7.6 Trajectory Examples
+Representative physical-robot runs on T02, T05, and T06
+are shown in Appendix B, Fig. S8. The sequences illus-
+trate landmark-following behavior, including passing the
+red table on T05 and approaching the target pots on T06.
+The top-down trajectories for T06 appear in Ap-
+pendix B, Fig. S9. The Navigation Policy succeeds in four
+of ﬁve trials. In one successful trial, the white pots appear
+in view by decision 13, and the policy issues STOP at de-
+cision 15, 1.4 m from the goal.
+8 Conclusion and Future Directions
+8.1 Summary
+NavBrain-VLN combines a multi-source data infrastruc-
+ture, training-time self-evolution driven by execution ev-
+idence, and inference-time assistance that is requested
+by the Navigation Policy.
+The report preserves sepa-
+rate evidence for each operating mode.
+In simulation,
+the panoramic Navigation Policy reaches 79.3% SR on
+R2R-CE and 83.8% on RxR-CE. Collaborative Inference
+reaches 82.5% and 87.7% SR on the respective bench-
+marks. The independent single-front-view Navigation Pol-
+icy succeeds in 26 of 30 physical-robot trials.
+8.2 Future directions
+Further work can expand physical-robot evaluation across
+environments and tasks, improve request timing and ar-
+rival recognition, and evaluate bounded General-Purpose
+VLM intervention on physical platforms. Any such exten-
+sions require separate experimental validation.
+References
+[1] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark
+Johnson, Niko Sünderhauf, Ian Reid, Stephen Gould, and
+Anton van den Hengel. Vision-and-Language Navigation:
+Interpreting Visually-Grounded Navigation Instructions in
+Real Environments. In Proceedings of the IEEE Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 3674–3683, 2018.
+[2] Angel Chang, Angela Dai, Thomas Funkhouser, Maciej
+Halber, Matthias Niessner, Manolis Savva, Shuran Song,
+Andy Zeng, and Yinda Zhang.
+Matterport3D: Learning
+from RGB-D Data in Indoor Environments.
+In Interna-
+tional Conference on 3D Vision (3DV), 2017.
+[3] An-Chieh Cheng, Yandong Ji, Zhaojing Yang, Zaitian
+Gongye, Xueyan Zou, Jan Kautz, Erdem Biyik, Hongxu
+Yin, Sifei Liu, and Xiaolong Wang.
+NaVILA: Legged
+Robot Vision-Language-Action Model for Navigation. In
+Proceedings of Robotics: Science and Systems, 2025.
+[4] Ta-Chung Chi, Minmin Shen, Mihail Eric, Seokhwan Kim,
+and Dilek Hakkani-Tur. Just Ask: An Interactive Learning
+Framework for Vision and Language Navigation. In Pro-
+ceedings of the AAAI Conference on Artiﬁcial Intelligence,
+pages 2459–2466, 2020.
+[5] Chen Gao, Liankai Jin, Xingyu Peng, Jiazhao Zhang, Yue
+Deng, Annan Li, He Wang, and Si Liu.
+OctoNav: To-
+wards Generalist Embodied Navigation. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 40074–40084, 2026.
+[6] Lingyi Hong, Weiren Cai, Jiayu Chen, Xinyu Zhou, Bailin
+He, Yunfei Guo, Qiao Sun, Boyu Ma, Jianfei Yang,
+and Wenqiang Zhang.
+SimpleVLN: Towards Simple
+and Frontier Vision-Language Navigation. arXiv preprint
+arXiv:2610.23203, 2026.
+[7] Jingzhi Huang, Junkai Huang, Wenxuan Song, Yuhang
+Peng, Hailong Huang, Haoyang Yang, Lujia Wang, and Yi
+Wang. SEDualVLN: A Spatially-Enhanced Dual-System
+Framework for Vision-Language Navigation.
+arXiv
+preprint arXiv:2605.17249, 2026.
+[8] Gabriel Ilharco, Vihan Jain, Alexander Ku, Eugene Ie, and
+Jason Baldridge. General Evaluation for Instruction Con-
+ditioned Navigation using Dynamic Time Warping.
+In
+NeurIPS Workshop on Visually Grounded Interaction and
+Language (ViGIL), 2019.
+[9] Minqi Jiang, Edward Grefenstette, and Tim Rocktäschel.
+Prioritized Level Replay. In Proceedings of the 38th In-
+ternational Conference on Machine Learning, pages 4940–
+4950, 2021.
+[10] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Ba-
+tra, and Stefan Lee. Beyond the Nav-Graph: Vision-and-
+Language Navigation in Continuous Environments. In Pro-
+ceedings of the European Conference on Computer Vision
+(ECCV), pages 104–120, 2020.
+[11] Alexander Ku, Peter Anderson, Roma Patel, Eugene Ie,
+and Jason Baldridge. Room-Across-Room: Multilingual
+Vision-and-Language Navigation with Dense Spatiotem-
+poral Grounding.
+In Proceedings of the 2020 Confer-
+ence on Empirical Methods in Natural Language Process-
+ing (EMNLP), pages 4392–4412. Association for Compu-
+tational Linguistics, 2020.
+[12] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng,
+Lianmin Zheng, Cody Hao Yu, Joseph Gonzalez, Hao
+Zhang, and Ion Stoica. Efﬁcient Memory Management for
+Large Language Model Serving with PagedAttention. In
+Proceedings of the 29th Symposium on Operating Systems
+Principles, pages 611–626. ACM, 2023.
+[13] Songze Li, Zun Wang, Gengze Zhou, Jialu Li, Xiangyu
+Zeng, Ziyang Gong, Limin Wang, Yu Qiao, Qi Wu, Mohit
+Bansal, and Yi Wang. Learning Goal-Oriented Vision-and-
+Language Navigation with Self-Improving Demonstrations
+at Scale. arXiv preprint arXiv:2509.24910, 2026. Version
+2.
+[14] Light Origins Team. LightNav-0: Eliciting VLM Spatial
+Intelligence for Generalist Embodied Navigation.
+arXiv
+preprint arXiv:2608.30935, 2026.
+[15] Arjun Majumdar, Avinash Sooriyarachchi, Benjamin Tibi,
+Chris Bamford, Elliot Chane-Sane, Guillaume Lample,
+Khyathi Raghavi Chandu, Ludovic Ho Fuh, Mathieu
+Poiree, Olivier Duchenne, Rosalie Millner, Srijan Mishra,
+Theo Cachet, and Thomas Chabal.
+Robostral Navigate.
+arXiv preprint arXiv:2607.20785, 2026. Version 1.
+[16] Hussein Mozannar and David Sontag. Consistent Estima-
+tors for Learning to Defer to an Expert. In Proceedings of
+the 37th International Conference on Machine Learning,
+pages 7076–7087. PMLR, 2020.
+16
+
+
+[17] Yanyuan Qiao, Qianyi Liu, Jiajun Liu, Jing Liu, and Qi Wu.
+LLM as Copilot for Coarse-Grained Vision-and-Language
+Navigation. In Computer Vision – ECCV 2024, pages 459–
+476. Springer, 2024.
+[18] Qwen Team. Qwen-RobotNav Technical Report: A Scal-
+able Navigation Model Designed for an Agentic Naviga-
+tion System. arXiv preprint arXiv:2606.18112, 2026. Tech-
+nical report.
+[19] Santhosh Kumar Ramakrishnan, Aaron Gokaslan, Erik Wi-
+jmans, Oleksandr Maksymets, Alexander Clegg, John M
+Turner, Eric Undersander, Wojciech Galuba, Andrew West-
+bury, Angel X Chang, Manolis Savva, Yili Zhao, and
+Dhruv Batra.
+Habitat-Matterport 3D Dataset (HM3D):
+1000 Large-scale 3D Environments for Embodied AI. In
+Thirty-ﬁfth Conference on Neural Information Processing
+Systems Datasets and Benchmarks Track, 2021.
+[20] Stéphane Ross, Geoffrey J. Gordon, and J. Andrew Bag-
+nell. A Reduction of Imitation Learning and Structured
+Prediction to No-Regret Online Learning. In Proceedings
+of the Fourteenth International Conference on Artiﬁcial In-
+telligence and Statistics, pages 627–635, 2011.
+[21] Manolis Savva, Abhishek Kadian, Oleksandr Maksymets,
+Yili Zhao, Erik Wijmans, Bhavana Jain, Julian Straub, Jia
+Liu, Vladlen Koltun, Jitendra Malik, Devi Parikh, and
+Dhruv Batra. Habitat: A Platform for Embodied AI Re-
+search. In Proceedings of the IEEE/CVF International Con-
+ference on Computer Vision (ICCV), 2019.
+[22] Tom Schaul, John Quan, Ioannis Antonoglou, and David
+Silver.
+Prioritized Experience Replay.
+In International
+Conference on Learning Representations, 2016.
+[23] Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junx-
+iao Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang,
+Y. K. Li, Y. Wu, and Daya Guo. DeepSeekMath: Pushing
+the Limits of Mathematical Reasoning in Open Language
+Models. arXiv preprint arXiv:2402.03300, 2024.
+[24] Abhinav Shrivastava, Abhinav Gupta, and Ross Girshick.
+Training Region-Based Object Detectors with Online Hard
+Example Mining. In Proceedings of the IEEE Conference
+on Computer Vision and Pattern Recognition, pages 761–
+769, 2016.
+[25] Ronghu Wang, Ziyan Liu, Weidong Chen, Banghai He,
+and Ziyou Wang. Semantic-aware and spatially-grounded
+multi-expert network for continuous vision-and-language
+navigation. Knowledge-Based Systems, 347:116308, 2026.
+[26] Xiangchen Wang, Weiye Zhu, Teng Wang, Tiantian
+Geng, Zekai Zhang, Zhiyuan Qi, Jinyu Yang, and Feng
+Zheng. LiveVLN: Reducing Stop-and-Go Loops in Vision-
+Language Navigation. IEEE Robotics and Automation Let-
+ters, 11(11):13343–13350, 2026.
+[27] Zun Wang, Jialu Li, Yicong Hong, Yi Wang, Qi Wu, Mo-
+hit Bansal, Stephen Gould, Hao Tan, and Yu Qiao. Scaling
+Data Generation in Vision-and-Language Navigation. In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision, pages 12009–12020, 2023.
+[28] Zun Wang, Jialu Li, Yicong Hong, Songze Li, Kunchang
+Li, Shoubin Yu, Yi Wang, Yu Qiao, Yali Wang, Mohit
+Bansal, and Limin Wang. Bootstrapping Language-Guided
+Navigation Learning with Self-Reﬁning Data Flywheel. In
+The Thirteenth International Conference on Learning Rep-
+resentations, 2025.
+[29] Meng Wei, Chenyang Wan, Jiaqi Peng, Xiqian Yu, Yuqiang
+Yang, Delin Feng, Wenzhe Cai, Chenming Zhu, Tai Wang,
+Jiangmiao Pang, and Xihui Liu.
+Ground Slow, Move
+Fast: A Dual-System Foundation Model for Generalizable
+Vision-Language Navigation. In International Conference
+on Learning Representations, pages 12380–12396, 2026.
+[30] Meng Wei, Chenyang Wan, Xiqian Yu, Tai Wang, Yuqiang
+Yang, Xiaohan Mao, Chenming Zhu, Wenzhe Cai, Han-
+qing Wang, Yilun Chen, Xihui Liu, and Jiangmiao Pang.
+StreamVLN: Streaming Vision-and-Language Navigation
+via SlowFast Context Modeling.
+In 2026 IEEE Interna-
+tional Conference on Robotics and Automation (ICRA),
+pages 22174–22181, 2026.
+[31] Xinda Xue, Junjun Hu, Minghua Luo, Shichao Xie, Jin-
+tao Chen, Zixun Xie, Quan Kuichen, Wei Guo, Zedong
+Chu, Mu Xu, and Zhengzhou Zhu.
+OmniNav: A Uni-
+ﬁed Framework for Prospective Exploration and Visual-
+Language Navigation.
+In International Conference on
+Learning Representations, pages 106216–106231, 2026.
+[32] Zhuoyuan Yu, Yuxing Long, Zihan Yang, Chengyan
+Zeng, Hongwei Fan, Jiyao Zhang, and Hao Dong. Cor-
+rectNav:
+Self-Correction Flywheel Empowers Vision-
+Language-Action Navigation Model. In Proceedings of the
+AAAI Conference on Artiﬁcial Intelligence, pages 18737–
+18745, 2026.
+[33] Shuang Zeng, Dekang Qi, Xinyuan Chang, Feng Xiong,
+Shichao Xie, Xiaolong Wu, Shiyi Liang, Mu Xu, and Xing
+Wei. JanusVLN: Decoupling Semantics and Spatiality with
+Dual Implicit Memory for Vision-Language Navigation.
+In International Conference on Learning Representations,
+pages 33001–33026, 2026.
+[34] Jiwen Zhang, Zhongyu Wei, Jianqing Fan, and Jiajie Peng.
+Curriculum Learning for Vision-and-Language Navigation.
+In Advances in Neural Information Processing Systems,
+pages 13328–13339, 2021.
+[35] Jiazhao Zhang, Kunyu Wang, Rongtao Xu, Gengze Zhou,
+Yicong Hong, Xiaomeng Fang, Qi Wu, Zhizheng Zhang,
+and He Wang. NaVid: Video-based VLM Plans the Next
+Step for Vision-and-Language Navigation. In Proceedings
+of Robotics: Science and Systems, 2024.
+[36] Jiazhao Zhang, Kunyu Wang, Shaoan Wang, Minghan Li,
+Haoran Liu, Songlin Wei, Zhongyuan Wang, Zhizheng
+Zhang, and He Wang. Uni-NaVid: A Video-based Vision-
+Language-Action Model for Unifying Embodied Naviga-
+tion Tasks. In Proceedings of Robotics: Science and Sys-
+tems, 2025.
+[37] Jiazhao Zhang, Anqi Li, Yunpeng Qi, Minghan Li, Jiahang
+Liu, Shaoan Wang, Haoran Liu, Gengze Zhou, Yuze Wu,
+Xingxing Li, Yuxin Fan, Wenjun Li, Zhibo Chen, Fei Gao,
+Qi Wu, Zhizheng Zhang, and He Wang. Embodied Navi-
+gation Foundation Model. In International Conference on
+Learning Representations, pages 127293–127322, 2026.
+[38] Lingfeng Zhang, Zeying Gong, Xiaoshuai Hao, Haoxiang
+Fu, Qiang Zhang, Mingliang Zhou, Hangjun Ye, Xiao-
+jun Liang, Junwei Liang, and Wenbo Ding.
+FutureNav:
+Uniﬁed World-Action Modeling for Vision-and-Language
+Navigation. arXiv preprint arXiv:2606.30367, 2026.
+[39] Duo Zheng,
+Shijia Huang,
+Yanyang Li,
+and Liwei
+Wang.
+Efﬁcient-VLN: A Simple yet Strong Baseline
+for Efﬁcient Vision-Language Navigation. arXiv preprint
+arXiv:2512.10310, 2025.
+[40] Yu Zhong, Zihao Zhang, Rui Zhang, Lingdong Huang, Hai-
+han Gao, Shuo Wang, Da Li, Ruijian Han, Jiaming Guo,
+Shaohui Peng, Di Huang, and Yunji Chen.
+Run, Rumi-
+nate, and Regulate: A Dual-process Thinking System for
+Vision-and-Language Navigation. In Proceedings of the
+AAAI Conference on Artiﬁcial Intelligence, pages 18845–
+18854, 2026.
+17
+
+
+Appendix
+A Contributors
+Core Contributors
+Contributors
+• Yunjie Wang
+• Zhiyang Zhang
+• Yadong Wang
+• Jiahui Yang
+• Tingde Liu
+• Haiguang Yang
+• Jinglong Wang
+• Yanhao Zhang
+• Ronghui Zhang
+• Jiawei He†
+• Cong Ma
+• Dong Liu
+B Supplementary Analyses and Visualizations
+B.1 Request Context
+The General-Purpose VLM receives synchronized current views together with sampled visual history, the cached Navi-
+gation Policy proposal, and recent execution feedback. Each history item remains associated with its source observation
+and view, keeping pixel coordinates grounded in the image where they were produced. Figure S1 shows the history
+supplied before the second corrective decision on a staircase route. Attachments are ordered from oldest to newest, and
+markers and status badges distinguish specialist proposals, generalist targets, and execution outcomes.
+Past obs 1012
+BACK
+Past obs 1029
+BACK
+Past obs 1048
+FRONT
+Past obs 1053
+FRONT
+Past obs 1056
+FRONT
+Past obs 1057
+RIGHT
+Actual 256 x 256 HISTORY_ACTION attachments, oldest to newest
+Figure S1. Sampled and annotated observation history supplied with a request for review. Markers identify the views, cached
+proposal, and execution status used by the interface.
+B.2 Self-Evolving Learning
+Figure S2 illustrates the grouping rule with hand-placed goals. Near and far goals along one corridor share a route. At a
+fork, a goal before the split can match either branch, while paths beyond the split form distinct groups.
+We apply the same rule to policy outputs from each checkpoint. For each selected observation, we sample 100 outputs
+at temperature 0.7, project the candidate goals onto the navigation mesh, and group the resulting paths. Figures S3 and S4
+report Shannon entropy H = −P
+b pb log2 pb in bits, where pb is the fraction of grouped samples in branch b. Stage 3
+training uses four candidates per state and the normalized entropy in Eq. (20). Figure S3 compares checkpoints at the
+ﬁrst decision of each episode, giving them a matched starting state.
+In one episode, the route-group counts change from 96/4 under SFT to 93/7 after execution-grounded correction and
+59/41 under online RL. Other examples show pixel goals spread across the panorama while following a single physical
+route. The visualization therefore distinguishes coordinate-level variation from disagreement over which passage to take.
+The complementary examples in Figure S4 follow each checkpoint’s own trajectory. Later observations can differ
+because each policy reaches a different pose and history. Episode 296 pairs SFT decision 5 with decision 4 from the
+other two checkpoints. In episode 80, 53 online-RL proposals fall below the 0.5 m minimum path length; the remaining
+47 split into groups of 26, 20, and 1.
+B.3 Collaborative Inference
+Episode 1376 illustrates both request outcomes. At specialist decision S3, the Navigation Policy requests assessment of
+panoramic proposal P[564, 630]. The General-Purpose VLM returns KEEP, and the cached proposal executes for nine
+native actions and 1.27 m, reaching its waypoint. At decision S5, it requests assistance again. The generalist selects
+FRONT [540, 700] with a one-decision horizon. After six native actions and 1.00 m, control returns to the Navigation
+Policy, which issues STOP on its next decision. The episode succeeds with NE 1.71 m and SPL 100.0%; it takes 47.1 s
+and contains two generalist assessments (Figure S5).
+†Project Lead
+Team Email: navbrain@xyz-eai.com
+18
+
+
+Episode 1532 shows a two-decision intervention with a ﬁxed horizon. The specialist requests help with proposal
+P[1000, 370]. The generalist selects RIGHT [730, 825] and Nt = 2. After the ﬁrst correction reaches its waypoint, a
+fresh observation and execution feedback support a second target, FRONT [560, 760]. That correction also reaches its
+waypoint. Control then returns to the Navigation Policy, which resumes with a fresh proposal and eventually issues STOP.
+The episode ends with NE 0.31 m and SPL 52.9%; its 172.5 s runtime includes six generalist decisions (Figure S6).
+B.4 Failure-Case Analysis and Visualization
+In a separate diagnostic run on R2R-CE val-unseen, panoramic Collaborative Inference succeeded in 1,518 of 1,839
+episodes. Of the 321 failures, 319 ended with Navigation Policy STOP and two reached the decision limit. Table S1
+groups these failures by interaction history and entry into the success region. Seventy trajectories enter the 3 m success
+region earlier in the episode, while 76 end between 3 and 4 m from the goal. Forty-eight failures contain an invalid-
+target or controller-error indicator. These overlapping indicators include invalid panoramic targets in 46 episodes, invalid
+reconstructed waypoints in eight, no available follower action in ﬁve, and a native-step limit in one.
+Figure S7 pairs four failure trajectories with their ﬁnal camera views. The cases illustrate how request history and
+stopping position vary among failed episodes.
+Table S1. Interaction exposure among 321 failed simulation episodes.
+History
+Never entered 3m region
+Entered 3m region
+Total
+No assessment
+38
+6
+44
+KEEP only
+154
+41
+195
+Executed correction
+59
+23
+82
+Total
+251
+70
+321
+Figure S2. Physical-route grouping on nine controlled layouts. Stars mark starts, letters mark hand-placed goals, and colors
+identify route groups. Targets share a route in the corridor (a), bend (b), and ramp (i). Opposite headings (c), a late fork (d), and paths
+around an obstacle (e) produce separate groups. The goal before the fork (f) is compatible with either branch. The short path (g) and
+unreachable target (h) are excluded.
+B.5 Evaluation Scope and Limitations
+The evaluation covers two continuous VLN validation splits and six physical-robot tasks on one platform. It does not
+establish broad generalization across buildings, robot morphologies, or unrestricted deployment. Collaborative Inference
+is evaluated in simulation only. The real-robot experiment uses a ﬁxed Navigation Policy without external General-
+Purpose VLM calls.
+The dataset contains model-generated instructions and ofﬂine difﬁculty labels whose quality depends on recorded
+visual and motion evidence. Simulator-derived corrective supervision also depends on the validity of route annotations
+and waypoint execution. At inference, assistance quality depends on CALL coverage, instruction-progress assessment,
+19
+
+
+arrival recognition, valid depth, and the platform-speciﬁc controller. The ﬁxed intervention horizon bounds generalist
+control, while subsequent success depends on the Navigation Policy after control is returned. Habitat execution uses
+simulator navigation geometry; physical deployment requires a platform-speciﬁc motion controller.
+Episode 495
+SFT  /  D01
+H = 0.435 bits
+Groups  93 / 4 / 3
+100/100 grouped
+Resampling  /  D01
+H = 0.000 bits
+Groups  100
+100/100 grouped
+Online RL  /  D01
+H = 0.000 bits
+Groups  100
+100/100 grouped
+Episode 354
+SFT  /  D01
+H = 0.242 bits
+Groups  96 / 4
+100/100 grouped
+Resampling  /  D01
+H = 0.366 bits
+Groups  93 / 7
+100/100 grouped
+Online RL  /  D01
+H = 0.977 bits
+Groups  59 / 41
+100/100 grouped
+Episode 412
+SFT  /  D01
+H = 1.123 bits
+Groups  49 / 47 / 2
+98/100 grouped
+Resampling  /  D01
+H = 1.700 bits
+Groups  31 / 30 / 18 / 1 / 1
+81/100 grouped
+Online RL  /  D01
+H = 0.000 bits
+Groups  99
+99/100 grouped
+Figure S3. Route proposals at the ﬁrst decision. Each row shows one episode. Columns show SFT, execution-grounded correction,
+and online RL. Online RL denotes the selected Navigation Policy checkpoint at cycle 20. In each panel, the panorama shows sampled
+pixel goals and a black ring marks the executed pixel goal. The bird’s-eye view shows candidate shortest paths projected onto the
+horizontal plane at the decision’s ﬂoor height. Colors identify route groups within each panel. Counts give the number and fraction of
+all 100 draws assigned to each group.
+20
+
+
+Episode 1038
+SFT  /  D02
+H = 0.000 bits
+Groups  96
+96/100 grouped
+Resampling  /  D02
+H = 0.778 bits
+Groups  77 / 23
+100/100 grouped
+Online RL  /  D02
+H = 0.561 bits
+Groups  86 / 13
+99/100 grouped
+Episode 296
+SFT  /  D05
+H = 0.841 bits
+Groups  73 / 27
+100/100 grouped
+Resampling  /  D04
+H = 0.479 bits
+Groups  92 / 3 / 2 / 2
+99/100 grouped
+Online RL  /  D04
+H = 0.081 bits
+Groups  99 / 1
+100/100 grouped
+Episode 80
+SFT  /  D03
+H = 0.000 bits
+Groups  100
+100/100 grouped
+Resampling  /  D03
+H = 0.222 bits
+Groups  97 / 2 / 1
+100/100 grouped
+Online RL  /  D03
+H = 1.115 bits
+Groups  26 / 20 / 1
+47/100 grouped
+Figure S4. Route proposals along the checkpoints’ own trajectories. The three columns use the same SFT, execution-grounded
+correction, and online RL checkpoints as ﬁgure S3. D01 denotes the ﬁrst decision. Each panel uses the pose and history reached
+by that checkpoint at the indicated decision. Episode 296 pairs the ﬁfth SFT decision with the fourth Resampling and Online RL
+decisions. The panorama, bird’s-eye view, colors, and counts follow ﬁgure S3. In episode 80, 53 Online RL proposals fall below the
+0.5 m minimum path length. The other 47 split into groups of 26, 20, and 1, yielding 1.115 bits.
+21
+
+
+FRONT
+LEFT
+RIGHT
+BACK
+KEEP | Episode 1376, specialist step 3, observation 416
+[540, 700]
+FRONT
+LEFT
+RIGHT
+BACK
+INTERVENE | Episode 1376, N = 1, FRONT [540, 700]
+Figure S5. Episode 1376. Top: current views for KEEP at observation 416; the cached panoramic proposal is preserved. Bottom:
+INTERVENE at observation 438; the yellow marker shows FRONT [540, 700]. Markers on current views are publication annotations.
+FRONT
+LEFT
+[730, 825]
+RIGHT
+BACK
+INTERVENE | Episode 1532, round 1 / 2, observation 1057
+[560, 760]
+FRONT
+LEFT
+RIGHT
+BACK
+INTERVENE | Episode 1532, round 2 / 2, NEW observation 1070
+Figure S6. Episode 1532, the two-decision intervention. Top: RIGHT [730, 825] at observation 1057. Bottom: FRONT [560, 760]
+at fresh observation 1070. Each decision is grounded in its own current views; the ﬁrst decision ﬁxes the horizon at Nt = 2.
+22
+
+
+Failure cases: trajectories and terminal views
+Blue: specialist   Yellow: generalist   Dashed green: reference   Triangle: start   Star: goal   Cross: final position
+Episode 4
+Final / minimum NE (m): 11.69 / 6.11
+-2
+0
+2
+4
+6
+-9
+-8
+-7
+-6
+-5
+-4
+-3
+-2
+-1
+Habitat x (m)
+Habitat z (m)
+Final observation 263
+Specialist STOP
+Episode 924
+Final / minimum NE (m): 6.67 / 6.22
+4
+6
+8
+10
+12
+-4
+-2
+0
+2
+4
+Habitat x (m)
+Habitat z (m)
+Final observation 1626
+Specialist STOP
+Episode 1162
+Final / minimum NE (m): 6.78 / 0.32
+17.5
+20.0
+22.5
+25.0
+27.5
+-14
+-12
+-10
+-8
+-6
+-4
+Habitat x (m)
+Habitat z (m)
+Final observation 97
+Specialist STOP
+Episode 1611
+Final / minimum NE (m): 4.11 / 1.56
+-3
+-2
+-1
+0
+1
+-1
+0
+1
+2
+3
+Habitat x (m)
+Habitat z (m)
+Final observation 1158
+Specialist STOP
+Figure S7. Representative recorded failures. Each case pairs a horizontal trajectory projection with the terminal FRONT observation.
+Blue and yellow denote Navigation Policy and General-Purpose VLM motion; dashed green lines show reference routes. Triangles,
+stars, and crosses mark starts, goals, and ﬁnal positions. The post-hoc projection uses reference geometry, shows horizontal motion
+only, and does not encode walls or ﬂoor changes. NE is geodesic.
+Episode 4 (no assessment). The instruction leads upstairs along a railing toward a bedroom closet. The policy comes
+within 6.11 m of the goal and stops 11.69 m away. The log records no generalist assessment.
+Episode 924 (KEEP only). The generalist approves movement around a kitchen island toward a sitting area. The
+closest approach is 6.22 m and the episode ends 6.67 m from the goal.
+Episode 1162 (entered the goal region). The policy passes within 0.32 m of the goal, continues walking, and stops
+6.78 m away.
+Episode 1611 (executed correction). The run includes a two-decision intervention, six invalid panoramic targets and
+an unavailable follower action. The trajectory passes within 1.56 m of the goal and ends 4.11 m away.
+23
+
+
+B.6 Physical-Robot Demonstrations
+Figures S8 and S9 provide complementary views of the physical-robot evaluation. Figure S8 shows RGB sequences for
+T02, T05, and T06, including landmark-following behavior around the trash can, red table, and target pots. Figure S9
+compares three policies on T06, with ﬁve trials per policy.
+a
+Robot platform and onboard deployment
+Robot
+AgiBot D1 Edu quadruped
+Camera
+ZED2 stereo; rectified RGB at 1280 × 720;
+registered depth for pixel-goal projection
+Compute
+NVIDIA Jetson Thor T5000; fully onboard, offline inference
+Execution
+Nav2 waypoint navigation; desired speed 0.70 m/s
+Policy
+Single-front-view Navigation Policy; current view at 512 × 512
+and up to eight historical views at 256 × 256
+Training
+Simulation only; zero-shot real-world deployment
+b T02 · Easy · Turn right and find the trash can
+“Go straight ahead and turn right at the next intersection. Then find a trash can and stop next to it.”
+0 s
+24 s
+42 s
+trash can
+66 s
+trash can
+84 s
+c T05 · Medium · Pass the table and find the water dispenser
+“Go straight, pass the first clothes rack, then continue straight along the path to the right of the red table. Pass through another clothes
+rack, and then stop next to the water dispenser on your left.”
+clothes rack
+0 s
+red table
+12 s
+26 s
+clothes rack
+43 s
+water dispenser
+51 s
+d T06 · Very hard · Navigate through rooms to the elevator lobby
+“Walk to the intersection ahead, then turn right. You should see a water bucket and a clothes rack on your right. Pass the clothes rack,
+then follow the path to the left of the red table ahead. Continue straight, passing the table. Keep going forward and pass another clothes
+rack on your right. After passing the clothes rack, you will see a water dispenser on your right. Pass the doorway to the left of the water
+dispenser, then turn right. You will see a green flower pot ahead. Walk toward the flower pot, then exit the room through the doorway to its
+left. Head toward the elevator ahead. At the end of the corridor, you will see three large white flower pots. Stop about one meter before
+reaching them.”
+0 s
+red table
+51 s
+103 s
+elevator lobby
+141 s
+three white pots
+179 s
+Elapsed time from the start of each video. Yellow labels mark instruction landmarks.
+Figure S8. Physical-robot deployment of the NavBrain-VLN Navigation Policy and representative runs. The robot approaches a
+trash can on T02, passes to the right of the red table on T05, and approaches the white pots on T06. Frames in each sequence are
+ordered from left to right.
+24
+
+
+Real-robot navigation on the hardest task
+Final-decision bird's-eye views
+Trial 1
+Trial 2
+Trial 3
+Trial 4
+Trial 5
+InternVLA-N1-System2
+11 decisions
+13 decisions
+20 decisions
+20 decisions
+12 decisions
+LightNav-0
+117 decisions
+3x
+17 decisions
+3x
+17 decisions
+3x
+21 decisions
+3x
+12 decisions
+3x
+Navigation Policy
+16 decisions
+19 decisions
+19 decisions
+17 decisions
+17 decisions
+Start
+Recorded path
+Model decision
+Final decision
+LightNav insets: 3x
+5 m
+Task instruction
+Walk to the intersection ahead, then turn right. You should see a water bucket and a clothes rack on your right. Pass the clothes rack, then follow the
+path to the left of the red table ahead. Continue straight, passing the table. Keep going forward and pass another clothes rack on your right. After
+passing the clothes rack, you will see a water dispenser on your right. Pass the doorway to the left of the water dispenser, then turn right. You will see a
+green flower pot ahead. Walk toward the flower pot, then exit the room through the doorway to its left. Head toward the elevator ahead. At the end of
+the corridor, you will see three large white flower pots. Stop about one meter before reaching them.
+Figure S9. Top-down trajectories for three policies on T06, with ﬁve trials per policy. Dots mark decision times.
+C Full Prompts for Trajectory Annotation
+C.1 Multimodal Request Fields
+The request pairs each sampled image with its frame record and supplies the measurements for the complete trajectory.
+The ﬁeld names below identify the values inserted at runtime.
+Request fields
+TRAJECTORY_JSON. generation_family, ﬁnal_frame_index, fps, executed_path_m, height_range_m, and major_turn_events from the accepted
+trajectory.
+SUPPLIED_FRAME_INDICES_JSON. Ordered indices of the actual supplied images; an index in a motion interval alone does not imply a supplied
+image.
+MOTION_CATALOGUE_JSON. Action semantics, measured path length, action intervals and pose-derived yaw (left positive), ﬂoor-event candidates,
+temporary steering, persistent travel bends, initial orientation, sampled poses with remaining travel, and per-pose remaining-path/yaw sequences.
+Candidate events require visual conﬁrmation.
+FRAME_METADATA_JSON. The sampled frame record excluding image_path and image_sha256, including its index, timestamp, travelled distance,
+and height evidence where present.
+JPEG_BASE64. Actual sampled RGB image bytes, supplied as an image content block.
+OTHER_SCENE_STYLE_EXAMPLES_JSON. Up to three selected other-scene examples, serialized as a list of objects containing only instruction_en.
+No target annotation or same-scene example is supplied.
+GROUNDING_JSON. The independent observation response, to be checked against the images rather than treated as ground truth.
+CANDIDATE_ANNOTATION_JSON. The complete generated annotation, including the instruction, route steps, turn claims, and stop condition.
+ISSUES_JSON. Current local validation errors, applicable heuristic ﬂags, and any unresolved stop-localization issue.
+Double braces denote substitutions in the template below. Each image follows its frame metadata. The independent
+observation is inserted only during instruction generation.
+25
+
+
+Prompt 1 — Multimodal message layout
+[text block]
+{{TASK_TEXT}}
+TRAJECTORY:
+{{TRAJECTORY_JSON}}
+{{GROUNDING_BLOCK_IF_GENERATION}}
+[text block]
+SUPPLIED IMAGE FRAME INDICES: {{SUPPLIED_FRAME_INDICES_JSON}}. Route-step boundaries and image-evidence
+references must use ONLY these indices. Other pose/motion interval indices do not imply an image was
+supplied. review_reasons and stop_condition.uncertainties must be arrays of strings.
+[text block]
+MEASURED MOTION CATALOGUE:
+{{MOTION_CATALOGUE_JSON}}
+[repeat in increasing frame order, for each supplied image]
+[text block]
+{{FRAME_METADATA_JSON}}
+[image_url block]
+{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,{{JPEG_BASE64}}"}}
+Generation, self-check, and repair append the following sufﬁx to the system prompt.
+Style-example suffix
+OTHER-SCENE STYLE EXAMPLES (not answers for this scene):
+{{OTHER_SCENE_STYLE_EXAMPLES_JSON}}
+C.2 Annotation and Self-Check Prompts
+Prompt 2 — Trajectory annotation system prompt
+ROLE
+You annotate an observed ﬁrst-person navigation route, ending at the ACTUAL ﬁnal pose. Return natural ENGLISH instructions
+and English structured evidence using only supplied images and measured poses. Follow the JSON schema below. Do not
+generate a Chinese translation or any *_zh ﬁelds.
+STYLE AND NECESSARY DETAIL:
+• Use other-scene examples for natural navigation style, never their contents. There is no word-count or sentence-count target
+or limit. Use the detail necessary to follow this route and stop at the actual ﬁnal pose.
+• Include a useful departure cue, actual route choices and the actual stop. Landmarks are OPTIONAL aids to route
+identiﬁcation, not a quota per stage. On a clear stretch, “Continue across the wood ﬂoor” may be sufﬁcient. Do not append a
+list of balls, bicycles, chairs or other objects merely passed.
+• Keep an object only if it identiﬁes the intended exit, distinguishes plausible alternative routes, guides a necessary change of
+direction, or locates STOP. When one cue sufﬁces, omit a second cue. Avoid room/furniture inventories, repeated qualiﬁers,
+numerical turn angles and action-by-action narration.
+• Merge an obvious continuous passage or room transition into the next useful instruction. If following the side of a visible
+massage table already makes the route clear, an extra sentence naming the intervening room and window-side opening may
+be unnecessary. Keep the entry/turn if omitting it could select a different opening, side of an obstacle, room or stair ﬂight.
+Do not enumerate every doorway or room merely because the video crosses it.
+• Keep the ﬁnal clause to the actual stopping boundary plus at most ONE useful remaining relation, unless a measured offset
+needs its named origin.
+INITIAL ORIENTATION: CLEAR TARGET, WITH TWO TURN EXCEPTIONS:
+• Read initial, rotation and ﬁrst-walking frames together. Identify the actual departure target; initial misalignment alone need
+not be narrated.
+• If a doorway, passage or landmark clearly identiﬁes the departure route, name that target directly. Example: “Leave the
+bedroom through its doorway.” Add only the minimum distinguishing relation when several exits could ﬁt. Do not replace an
+omitted initial turn with unsupported left/right/behind language or call a target “straight ahead” because it is ahead AFTER
+turning.
+• AMBIGUOUS-START EXCEPTION: If the initial view faces a corridor wall, opposite sides look similar, or there is no clear
+landmark that distinguishes the departure direction, explicitly begin “Turn left” or “Turn right”, followed by the persistent
+route. Use the MEASURED initial yaw and ﬁrst walking direction, conﬁrmed by the opening frames. Example, only if
+supported: “Turn left and follow the corridor, keeping the windows on your right.” Windows on the right AFTER a left turn
+are a travel-side relation, NOT proof that the corridor was to the right in the initial view. Do not substitute “take the corridor
+on your right” for a measured left departure.
+• HALF-TURN EXCEPTION: When opening_orientation.initial_half_turn_required is true and conﬁrmed by
+the images, explicitly begin “Turn around”, then name the departure target. No numeric angle or left/right choice is needed.
+Do not label an ordinary 90/135/150/165-degree adjustment as a half-turn.
+• An explicit opening turn must match the net initial reorientation that leads to the FIRST persistent walking direction, not a
+temporary camera excursion. For left/right turns provide a turn_claim with matching measured yaw. Preserve genuine
+intermediate route turns even when the opening turn is omitted.
+26
+
+
+• Later opening/walking frames may establish target identity and relations. “Walk between the two red chairs into the foyer” is
+valid if later frames conﬁrm two distinct chairs and this route, even if initially only one appears. Verify
+identity/count/relation; do not pretend the target was visible initially.
+• A single supplied route does not prove there are no alternatives. If neither a distinctive target nor a veriﬁed turn resolves
+departure ambiguity, ﬂag needs_human_review/review_reasons rather than inventing a qualiﬁer.
+MEANINGFUL ROUTE VS CAMERA STEERING:
+• Describe a turn when it selects a corridor, doorway, room or stair ﬂight, or establishes a persistent new direction. Check
+images AND complete yaw/motion intervals. A true turn must have the correct direction at the correct stage.
+• Yaw magnitude alone is insufﬁcient. Even 45 degrees can be a camera excursion if reversed after negligible travel in the
+same area. Omit isolated 15-degree corrections, left/right correction pairs and “slightly turn” instructions. Describe
+continuing toward a landmark instead. A passage can curve without requiring a named turn. Never invent a turn merely to
+supply a distance anchor.
+CORRIDOR ENDS AND SIMILAR ENTRANCES:
+• Say “at the end of the corridor” only if nearby frames show that the agent actually reaches that segment’s end. Turning,
+leaving or stopping is not proof; a wall farther ahead does not mean it was reached. If the corridor continues beyond the used
+doorway, describe a side entry, omitting an unveriﬁed end claim.
+• For similar entrances, use ONE distinguishing visible cue beside the intended entry, across from it or on nearby ﬂoor. Check
+the cue-to-entry relation and approach left/right. Example only if supported: “Turn right through the doorway opposite the
+picture on the left wall.” Introduce cues when visible on approach. Do not invent an object, an opposite relation or a door
+ordinal. Flag unresolved entrance ambiguity rather than pretending it is precise.
+ACTUAL STOP:
+• Identify the occupied ﬁnal ﬂoor area from the last and nearby images. Separate approaching an object from reaching it. Do
+not extend a stop just inside a bathroom to the tub, a bedside passage to the nightstand, or a passage to a desk still ahead. Do
+not add a ﬁnal facing turn.
+• Distinguish outside / threshold / just inside / farther inside; head / foot / side of bed; intermediate stair landing / ﬁnal upstairs
+level ﬂoor. Check the AGENT’s occupied ﬂoor, not merely the indoor ﬂoor visible ahead.
+• Use directly visible generic names when subtype is uncertain. Do not invent furniture identity, closed-door state, exact
+alignment or object contact. Remove harmless naming uncertainty with generic wording; retain genuine stopping-location
+uncertainty in review ﬁelds.
+STOP PRECISION AND MEASURED DISTANCE:
+1. Prefer a reached visible boundary or sufﬁciently speciﬁc landmark relation: just inside a doorway, a rug edge, between a
+dresser and lower bunk, the near end of a workbench. For well-deﬁned stops omit metres and distance_anchor.
+2. For unmarked open-ﬂoor/mid-passage stops, ask whether the same stop clause also holds one or more metres earlier. If so,
+“near/in front of/facing/toward” an object alone does not locate STOP. Use a measured walking offset after a completed
+visible event plus one ﬁnal relation, leaving unreached objects ahead. Never invent adjacency or a reached boundary to avoid
+measuring.
+3. Choose a clearly completed event visible in supplied images, such as entering a room, passing a post, fully reaching the ﬁnal
+upstairs level ﬂoor, or completing persistent passage alignment. Use the FIRST veriﬁed completed event frame, not an earlier
+rotation, intermediate landing or convenient run boundary. Do not claim an offset is inside a room if its anchor is outside.
+4. Every metre value must equal the selected frame’s supplied remaining_path_m_rounded, derived from saved 3-D
+position differences to STOP. Never estimate metres from RGB, pixels, time, nominal steps, total route length or distance to
+furniture. Do not treat guessed object clearance as evidence that a furniture boundary was reached.
+5. Phrase distance as WALKING AFTER the completed event: “After entering the room, walk about X metres ... and stop ...”.
+Mention distance once in the main instruction. Say Stop once, in the ﬁnal clause. Do not invent interim pauses.
+AMBIGUITY AND EVIDENCE:
+• When ﬁnal location or event completion cannot be observed, ﬂag it with medium/low conﬁdence. Do not declare uncertainty
+resolved without evidence. Local checks verify schema/motion/numbers, not visual semantics. Keep frame IDs and metadata
+jargon out of natural instruction prose.
+• Left/right is the observer’s direction at that route stage. Keep opening view relations distinct from travel-side relations after
+reorientation. Persistent travel bends supplement yaw; brief camera reversal cannot rename the winding direction of stairs.
+Do not invent a landing or a 90-degree turn.
+• Every explicit left/right turn in the MAIN instruction needs an ordered turn_claim. Use canonical “turn left” / “turn right”
+for genuine turns and quote its exact phrase. The interval must enclose the real route turn with the right measured yaw sign
+and supplied image boundaries. “Turn around” needs no left/right claim. Do not narrate camera excursions to match a yaw
+sign.
+• An opening visible farther ahead need not be crossed. Shape/glass/arch claims must refer to the SAME opening used. A door
+on the right does not establish that the route passed it; compare before/after views and saved motion.
+• For distance_anchor, event_verification must describe visible completion and cite the anchor image plus at least
+one neighboring supplied image. All frame references must be supplied image indices. Route steps continuously partition
+the route from 0 to final_frame_index; each interval is strictly increasing.
+• During review preserve already-correct wording. Correct observable errors and redundant details; do not rewrite merely to
+produce a change. A candidate is fallible. Return full schema on repair, never a patch. Do not copy R2R/RxR text.
+OUTPUT FORMAT
+Return ONE complete object, with English ﬁelds only:
+{"instruction_en":"... Stop ...",
+"route_steps":[{"start_frame":0,"end_frame":10,"command_en":"..."}],
+"turn_claims":[{"start_frame":2,"end_frame":5,"direction":"left","phrase_en":"Turn left"}],
+"stop_condition":{
+27
+
+
+"kind":"landmark_relative", "description_en":"...",
+"landmark":"visible reference or null", "landmark_part":null,
+"doorway_state":"not_applicable", "terminal_evidence_frames":[10],
+"distance_anchor":null, "confidence":"medium", "uncertainties":[]
+}, "needs_human_review":false, "review_reasons":[]}
+kind: landmark_relative, doorway, room_entry, floor_landing, measured_offset,
+ambiguous. doorway_state: outside, threshold, just_inside, farther_inside,
+not_applicable, uncertain. confidence: high, medium, low. Use [] for absent turns.
+distance_anchor, when necessary, is {"frame_index":12,
+"description_en":"completed visible event", "remaining_path_m":2.4,
+"event_verification":{"completed_event":"visible completion observation",
+"evidence_frames":[10,12]}}. For a review request use its
+verdict/issues/stop_observation/annotation wrapper, keeping annotation English-only.
+Prompt 3 — Trajectory instruction self-check
+REVIEW RULES
+Audit this candidate against the images and saved motion. Correct camera-excursion turns, wrong STOP relations, unnecessary
+metres, missing necessary metres, incorrect completed-event anchors, room/stair transitions, redundant landmarks and
+opening-direction ambiguity. Do not delete a necessary distance just to avoid checking it. Apply SELECTIVE DETAIL: remove
+start-room object lists, retain landmarks only when needed to identify the route, and keep only the necessary ﬁnal location
+qualiﬁers. Verify all meaningful route choices survive compression and all left/right claims match the motion intervals. A prior
+candidate is fallible. Before writing, identify terminal ﬂoor occupancy and whether the proposed stop clause also holds one
+metre earlier. On unmarked mid-passage/open ﬂoor, “in front of the stand” does not locate the stop: use a clearly completed
+visible event and its measured walking offset, leaving unreached objects ahead. Do not force a distance onto a genuinely speciﬁc
+doorway/rug/furniture-boundary stop.
+OUTPUT FORMAT
+Return
+{"verdict":"pass|revised|needs_human_review",
+"issues":[],
+"stop_observation":{
+"occupied_area":"...",
+"visible_boundary_actually_reached":"...or null",
+"would_stop_clause_hold_one_metre_earlier":false,
+"localization_basis":"...",
+"localization_basis_type":"physical_boundary|distinctive_between_objects|measured_offset|unlocalized_a ⌋
+pproach"},
+"annotation":{complete schema}}.
+INPUT
+CANDIDATE:
+{{CANDIDATE_ANNOTATION_JSON}}
+C.3 Auxiliary Observation and Repair Prompts
+The self-generated HM3D/MP3D component constitutes 59.2% of our data mixture. We use Qwen-3.8-27B to write and
+check instructions for these trajectories under the v10 annotation conﬁguration.
+The annotator receives up to 32 sampled ﬁrst-person RGB observations together with motion evidence derived from
+the recorded trajectory. Sampling retains opening, departure, ﬁrst-motion, route-transition, and terminal evidence, with
+denser observations near the ﬁnal approximately 3 m of travel. The model ﬁrst describes the observed route independently,
+then generates an English instruction grounded in the images and measured motion. The prompt emphasizes meaningful
+route choices, distinguishing landmarks, and the actual occupied stopping area; it suppresses temporary camera steering
+and unsupported claims of arrival. Metric distances, when needed, come from measured remaining travel after a visually
+veriﬁed event.
+Local checks validate the schema, frame coverage, turn claims, and numerical consistency. High-risk cases and
+a deterministic 5% random sample receive a separate self-check request using the same evidence; ﬂagged issues can
+trigger up to two repair requests. This self-check is a model-based consistency review applied to the selected cases.
+Only the ﬁnal natural-language instruction is supplied as the navigation task text; the structured evidence is retained for
+annotation validation.
+Evidence supplied to the annotator. Each request pairs the sampled images, in travel order, with their frame
+indices and timestamps. The recorded poses and actions supply turn directions, elevation changes, and the distance
+remaining to the actual stop. When an instruction gives a distance, the annotator ﬁrst identiﬁes a visible event, such as
+crossing a doorway. The distance is the sum of the subsequent 3D position changes to the stop, rounded to the nearest
+tenth of a meter. Only frames supplied as images can serve as visual evidence. The annotator identiﬁes arrival from the
+observed ﬁnal position. The request omits scene-level object labels and absolute start and goal coordinates.
+Generation also receives the route description produced in the independent observation pass. Self-check instead
+receives the candidate instruction, route steps, turn claims, and stop condition. Repair adds the issues that still need
+28
+
+
+attention. Generation, self-check, and repair share the system prompt and use up to three instructions from other scenes
+as style examples (Prompts 2 and 1).
+C.3.1 Independent observation and instruction generation
+Independent observation. Use the shared system prompt only up to, but excluding, Return ONE complete object,
+omitting the annotation schema and style-example sufﬁx. Append the override “This is an independent OBSERVATION
+task. Do not write instruction prose or an annotation. Return ONLY the observation JSON requested by the user.”
+The following message asks for the visual evidence used in generation.
+Prompt 4 — Independent observation
+Independently identify meaningful route stages, temporary steering to omit, the actual ﬁnal occupied area, objects still ahead, and a visible STOP
+boundary. If a measured offset is necessary, choose a completed visible event and its supplied measured interval. Return the following ﬁelds as
+JSON.
+Output fields
+route_stages
+temporary_steering
+terminal_area
+approach_objects_still_ahead
+unique_stop_boundary
+distance_anchor
+uncertainties
+departure_target_identifiable (boolean)
+opening_turn_needed_for_disambiguation (boolean)
+Distinguish a clear departure target from similar corridor sides or an uninformative wall. Use measured initial yaw to select left/right if an
+explicit turn is needed; post-turn window sides are not initial departure sides.
+Instruction generation. Use the full shared system prompt plus the style-example sufﬁx. The user message reads
+“Generate the navigation annotation from this trajectory.”
+The model checks the independent route description against the images before writing the instruction.
+The output is the complete annotation object deﬁned in the shared system prompt. The illustrative frame indices and
+distances in that schema must be replaced with evidence for the current episode.
+C.3.2 Self-check and targeted repair
+Self-check. Reuse the full system prompt and style examples, and provide the candidate with the same images and
+motion catalogue. Prompt 3 gives the full review message.
+The review returns verdict, issues, stop_observation, and a complete annotation. pass preserves supported content,
+revised returns corrections, and needs_human_review records unresolved ambiguity. In particular, the reviewer tests
+whether the stop description would also be true one metre before the actual endpoint.
+Targeted repair. If the resulting annotation still fails applicable checks, the following task is sent with the same
+system prompt and visual/motion evidence, for up to two repair calls:
+Prompt 5 — Targeted repair
+TASK
+Repair ONLY the listed issues, using the images to conﬁrm whether a steering ﬂag is a true route turn. Return the complete
+annotation; report unresolved visual ambiguity instead of inventing certainty.
+INPUT
+ISSUES:
+{{ISSUES_JSON}}
+CANDIDATE:
+{{CANDIDATE_ANNOTATION_JSON}}
+When the review identiﬁes an unlocalized open-ﬂoor stop, the repair request includes the following issue.
+Prompt 6 — STOP localization
+STOP localization is incomplete: reviewer reports unmarked open ﬂoor/passage without a reached boundary. A conspicuous
+object ahead is not a unique stopping point, and RGB clearance estimates do not prove it was reached. Choose a completed
+visible route event, use its exact supplied remaining walking distance, and leave unreached furniture ahead. Do not invent a
+reached boundary or a new ﬁnal turn to avoid the measured offset.
+For a malformed response, a separate schema retry can append “The previous response failed: {{VALIDATION_
+ERROR}}. Return the COMPLETE correctly typed schema, not a patch.”
+29

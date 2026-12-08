@@ -1,0 +1,1226 @@
+Title: AeroPilot: Unifying Aerial Vision-Language Navigation through Skill Composition
+
+URL Source: https://arxiv.org/pdf/2612.09613v1
+
+Published Time: Tue, 08 Dec 2026 03:39:34 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+# AeroPilot: Unifying Aerial Vision-Language Navigation through Skill Composition 
+
+Shizhou Zhang 1 Zequan Wang 1 Yinghui Xing 1 Yang Jin 1
+
+Le Liu 1 Di Xu 2 Peng Wang 11Northwestern Polytechnical University 
+
+2Huawei Technologies Ltd. 
+
+Abstract 
+
+Aerial Vision-Language Navigation (AVLN) requires un-manned aerial vehicles (UAVs) to understand natural-language instructions and interact with their environments to complete navigation tasks. Existing methods often rely on navigation models or execution workflows tailored to specific benchmarks, which can require additional train-ing or redesign to support different AVLN tasks. To bridge this gap, we propose AeroPilot, a unified agent framework that supports diverse AVLN tasks through reusable skills and a shared execution mechanism. AeroPilot organizes knowledge, perception, physical operations, and progress control into a shared skill library. A multimodal large language model (MLLM) selects and combines tools ac-cording to the instruction and interaction context, while a common runtime executes tool calls and returns feedback. To support long-horizon navigation, AeroPilot links obser-vations, measured motion, tool calls, and their results in chronological order, and constructs the decision context through history compression, recent-interaction retention, and visual evidence selection. Experiments on UAV-Flow, AerialVLN-S, and TravelUAV show that, using only front-facing observations, AeroPilot improves success rates by 12.09–13.19 and 3.41–5.72 percentage points on the first two benchmarks, respectively. On TravelUAV, AeroPilot achieves an overall success rate only 0.29 percentage points below the reported result of the trained baseline model. Ab-lation studies further demonstrate the contributions of in-teraction history organization and reusable skills. The code will be released at https://lz6years.github.io/ AeroPilot-Docs/ .
+
+1. Introduction 
+
+Aerial Vision-Language Navigation (AVLN) enables UAVs to execute natural-language instructions grounded in visual observations [40, 45], such as “turn right by 90 degrees,” (a) Diverse AVLN Tasks          
+
+> Motion instruction Goal description Route instruction Dialogue-based Top-down view
+> (b) Existing AVLN Designs (c) AeroPilot
+> Task-oriented policies and workflows
+> Shared Skills
+> Knowledge Perception Physical Progress Control
+> AeroPilot Core
+> Context
+> Interaction History
+> …
+
+StState 
+
+AtCall 
+
+RtResult 
+
+St+1 New state 
+
+> …
+
+Ct           
+
+> Shared capabilities and interaction history
+> Task-trained Policies
+> Instruction RGB Optional inputs
+> Depth State
+> …
+> Foundation-model-driven Navigation
+> Core Tasks Navigation Settings On-demand Use
+> Spatial Representations Visual Waypoints
+> Actions
+> Waypoints
+> Trajectories
+> Geometric projection
+> Predefined Workflows
+> Map / Memory LLM / MLLM Action
+> …Input LLM / MLLM
+> Stages (e.g.,) Modules (e.g.,) Action
+> 2D Waypoint 3D Goal
+> Navigate Search Locate Perceive Reason Decide
+> Next Operation
+> Instruction Skill Execution
+> Results + New Observations Trained Policy
+
+Figure 1. Motivation for AeroPilot. (a) Diverse AVLN tasks and settings. (b) Existing task-trained policies and specialized work-flows. (c) AeroPilot supports diverse tasks through shared skills and interaction history. 
+
+“approach the red vehicle ahead,” or “follow the road and stop after passing the bridge.” As shown in Fig. 1(a), these instructions specify a motion [36, 56], a target [8, 37, 48], or a route [4, 15, 27], while these tasks may also adopt different navigation settings, such as dialog-based interac-tion [7, 12] or top-down observations [4, 22, 41]. Across these AVLN tasks, UAVs need to interpret instructions, as-sess the current situation, execute actions, and use execu-tion feedback to guide subsequent decisions. These shared requirements motivate us to consider: can a unified mech-anism support diverse AVLN tasks while reducing the need for task-specific training and workflow redesign? 
+
+As shown in Fig. 1(b), existing AVLN approaches can be broadly categorized into two design principles. 1) Learning-based navigation and control methods learn policies from task-relevant data to map visual observations and language instructions to actions or trajectories [15, 19, 27, 36, 50, arXiv:2612.09613v1 [cs.RO] 6 Dec 2026 52, 55]. These policies are shaped by their training objec-tives, data coverage, and output representations, which can limit generalization to unseen environments and make adap-tation across different tasks challenging. 2) Foundation-model-driven navigation methods use a pretrained language or multimodal model for navigation reasoning and decision-making, including planning with explicit spatial represen-tations [11, 14], visual waypoint prediction [16, 54], and navigation through predefined stages or functional mod-ules [31, 41, 51]. These methods reduce reliance on task-specific training, but their workflows are often tailored to particular tasks and require further adaptation when applied to other AVLN tasks. Tool-based agents offer a complementary perspective on cross-task reuse. AgenticNav [24] and HarnessVLN [9] explore tool use, memory, and execution feedback for in-door navigation, while AerialClaw [23] provides modular infrastructure for LLM-driven UAV missions. These devel-opments motivate us to investigate how a common agent mechanism can support diverse AVLN tasks by composing shared skills. To this end, we propose AeroPilot, a unified agent frame-work for diverse AVLN tasks. Rather than defining a sepa-rate execution workflow for each task, AeroPilot exposes reusable capabilities through a shared skill interface and lets a multimodal large language model (MLLM) select and compose them according to the instruction and interac-tion context. An interaction history links observations, tool calls, execution results, and measured motion, supporting subsequent decisions throughout navigation. The Shared Skill Library organizes reusable capabilities into four categories: Knowledge, Perception, Physical, and Progress Control. In our current configuration, the pixel-level depth skill measures distances for scene inspection, the place memory skill stores visited locations and observa-tions for later reference, and the task plans skill tracks ob-jectives and progress. These skills can be selected and com-bined through a shared tool interface according to the re-quirement of each task. The Interaction History and Context Construction mechanism records observations, the model’s expressed intents, tool calls, execution results, and mea-sured motion in chronological order. To manage context size while supporting long-horizon navigation, the system compresses older records as needed, retains recent interac-tions, and selects observation images. As navigation pro-ceeds, the updated history allows the model to compare action outcomes with subsequent observations, assess task progress, and decide how to continue. Our main contributions are as follows: • We propose AeroPilot, a unified agent framework for di-verse AVLN tasks that supports instruction-conditioned composition of reusable skills through a shared execution mechanism, without additional task-specific training for navigation. • We design an interaction history and context construction mechanism that organizes observations, actions, and exe-cution results to inform subsequent decisions. • Experiments on UAV-Flow, AerialVLN-S, and Trav-elUAV demonstrate AeroPilot’s effectiveness across di-verse task settings without task-specific training, with higher success rates on the first two benchmarks and com-petitive results on TravelUAV. 
+
+2. Related Work 
+
+2.1. Aerial Vision-Language Navigation Tasks 
+
+As illustrated in Fig. 1(a), we distinguish core tasks from navigation settings based on what UAVs are instructed to accomplish and how they interact and observe during navi-gation [40, 45]. Core tasks include motion-instructed control [36, 39, 52, 56], which requires individual or composed flight ma-neuvers such as turning, translating, and orbiting; goal-described navigation [13, 22, 37, 38, 43], which requires searching for, localizing, and reaching a target described by its appearance or spatial relations; and route-instructed navigation [14, 15, 27, 29, 58], which requires following a route specified through landmarks, directional changes, and intermediate actions. These tasks can adopt different navi-gation settings: dialog-based interaction [7, 12, 30] allows instructions to be clarified or supplemented during execu-tion, while top-down observation [4, 12, 33, 41] provides overhead visual information for localization and navigation. 
+
+2.2. Aerial Vision-Language Navigation Methods 
+
+Existing AVLN methods broadly follow two directions. Learning-based methods learn policies from task-relevant data to map visual observations and language instructions to actions or trajectories [10, 20, 26, 34, 42]. Trav-elUAV [37] and OpenVLN [25] adapt vision-language models (VLMs) for navigation decisions, while Open-Fly [15], UAV-Flow [36], and FLIGHT [56] use vision-language-action (VLA) [3, 21] models to generate flight actions. World-action models (WAMs) [28, 47] have re-cently emerged as another direction, with WorldVLN cou-pling future world-state prediction with action generation for aerial navigation [52]. Foundation-model-driven meth-ods guide navigation through structured spatial representa-tions [11, 14, 29], visual waypoint prediction [16, 54], or predefined planning stages and functional modules [31, 41, 44, 51]. However, learned policies are shaped by their train-ing data and action representations, which can make adap-tation across task types challenging. Foundation-model-driven methods reduce reliance on task-specific training, but their execution workflows are often tailored to partic-ular tasks. Supporting different AVLN tasks may therefore Instruction 
+
+Example episode 
+
+take off and fly up until above the buildings, turn left towards the stairs and fly forward… State 
+
+## AeroPilot Core 
+
+Context 
+
+> History + Current state
+
+Shared MLLM 
+
+> Select the next operation
+
+Runtime 
+
+> Validate | Execute | Record
+
+Skill Library 
+
+Knowledge 
+
+> Operational guidance
+
+Perception 
+
+> Scene information
+
+Physical 
+
+> Flight actions
+
+Progress Control 
+
+> Plan and report progress
+
+Execution in UAV Environment       
+
+> Initialize I
+> Compress &Project Append Records Tool Call
+> Tool Result
+> Action Append state
+> x5
+> y-3
+> z21
+> yaw 20
+> Pose RGB Depth
+> Execution Window
+> Observe
+> Post-action Sensor Records
+
+Memory 
+
+Interaction history 
+
+Instruction 
+
+> Task request
+
+State Records 
+
+> Observations & Motion
+
+Tool Calls 
+
+> Intent & Arguments
+
+Tool Results       
+
+> Outcomes & evidence
+> x20
+> y-3
+> z21
+> yaw 45
+> Move Load Measure At-1 At
+
+Pluggable Skills Figure 2. AeroPilot overview. Memory provides context for MLLM decisions, and the runtime executes selected skills and records feedback. The bottom shows separate execution windows for physical actions and independent queries. Dashed boxes denote runtime-stored depth and pose records accessed through skills. 
+
+require additional training or workflow redesign. Tool-based agents explore how callable tools, memory, and execution feedback can support navigation. Agen-ticNav [24] and HarnessVLN [9] integrate these compo-nents for indoor navigation, with HarnessVLN coordinat-ing them through a shared runtime. CityEQA [53] co-ordinates navigation and information collection through a Planner–Manager–Actor architecture with spatial memory and progress tracking for urban embodied question answer-ing. AerialClaw [23] emphasizes modular software infras-tructure and deployment for UAV missions through callable skills and runtime feedback. However, AeroPilot focuses on composing shared skills and organizing interaction his-tory within a common decision and execution mechanism across diverse AVLN tasks. 
+
+3. Method 
+
+3.1. Overview 
+
+We design AeroPilot as a unified agent framework for di-verse AVLN tasks. As shown in Fig. 2, it decouples memory storage, capability implementation, and model invocation into three components: Memory , Skill Library , and AeroPi-lot Core . Memory maintains instructions, observations and states, model outputs, tool calls, and tool results, provid-ing interaction records for decision context construction. The Skill Library provides modular, pluggable skills orga-nized into Knowledge, Perception, Physical, and Progress Control, with each skill implementing its own operation. AeroPilot Core manages MLLM invocation and skill-call processing without depending on operation-specific imple-mentations. During execution, the AeroPilot Core invokes the MLLM with the context constructed from Memory and the available skill schemas. The model selects skills and specifies their arguments, and the Core then uses them to validate and execute the calls through the corresponding skill implementations. The calls, results, and associated ev-idence are recorded in Memory, together with post-action observations and measured motion for physical operations. The updated records then inform the next decision context, allowing subsequent operations to reflect actual execution outcomes. This separation allows diverse AVLN tasks to share the same decision and execution mechanism while the model selects and composes skills according to the instruc-tion and interaction context. The following subsections elaborate the shared skill li-brary (Sec. 3.2), Memory Construction (Sec. 3.3), and the execution loop that connects model decisions with environ-mental feedback (Sec. 3.4). 3.2. Shared Skill Library 
+
+AeroPilot organizes reusable skills into four categories: Knowledge, Perception, Physical, and Progress Control. These skills are exposed through a shared interface, with the available skill schemas denoted by U. Each schema specifies the skill’s description, parameters, and invocation constraints, allowing the model to select and combine skills according to the instruction and interaction context rather than following a predefined workflow for each task. Within this library, Knowledge provides on-demand op-erational guidance for flight control and navigation, includ-ing route traversal, target approach, and recovery from un-expected situations. Perception is designed to help the model understand the surrounding environment. We pro-vide a pixel-depth skill to measure distances at selected image locations and an inspect-place skill to retrieve place records, which store landmark cues, historical observations, and UAV poses for visited locations. Physical translates the model’s movement decisions into UAV motion through two control skills. The translation skill accepts body-frame ve-locities and an execution duration, and the turning skill ac-cepts a signed relative yaw angle. Progress Control helps the model track and manage task progress toward comple-tion. Its skills support creating and updating place records, maintaining task plans with explicit steps and completion states, and reporting task status. Skill invocation constraints distinguish batchable calls from exclusive calls. Batchable calls, such as pixel-depth queries and inspect-place queries, can be submitted together and run concurrently. Exclusive calls, such as flight actions and place-record updates, must be submitted alone. Sec. 6 in the supplementary material provides complete skill spec-ifications, operational knowledge entries, and examples of skill inputs and outputs. 
+
+3.3. Memory Construction 
+
+As navigation proceeds, images, UAV poses, model out-puts, and execution feedback accumulate, making it diffi-cult to retain all information within a limited model context. As illustrated in Fig. 3, AeroPilot organizes this informa-tion into a chronological interaction history and constructs the decision context through history compression, recent-history retention, and visual selection, managing context size while preserving relevant information for subsequent decisions. 
+
+Interaction History. The original instruction I is recorded once at task initialization. The completed inter-action at round t is represented as 
+
+Tt = ( St, A t, R t), (1) where St contains observations, task state, and available Interaction History 
+
+I …
+
+St
+
+At
+
+Rt
+
+𝐀 t
+
+St+1  
+
+> History Compression Recent-History Retention
+> If needed
+
+Mt 
+
+> Progress | Outcomes | Evidence refs Latest K complete interactions
+
+Visual Selection    
+
+> Budget B Log-spaced Latest L
+> Initial Current Deduplicate
+
+Context Projection 
+
+I
+
+St+1 
+
+𝐀 t+1 
+
+> Decision context
+
+ct+1  
+
+> Temporal order & Call–result links
+> +𝐀
+
+Model request 
+
+> 𝐀 t+1
+> 𝐀 𝐀
+
+Figure 3. Memory construction. History compression retains the latest K complete interactions, while visual selection limits images to budget B. Context projection preserves temporal order and call–result links to construct the next decision context. 
+
+motion information; At is the execution window contain-ing the selected tool calls and their arguments, with the model’s public action intent stored alongside it; and Rt con-tains the corresponding results. Tool calls and their results are paired by call identifiers, and completed interactions are stored chronologically as the History, 
+
+Ht = ( T1, T2, . . . , Tt). (2) 
+
+History Compression and Recent-History Retention. 
+
+The system invokes an MLLM to summarize earlier records when the context exceeds the model’s context window, while retaining the latest K complete interactions. Com-pression boundaries lie between complete interactions. The summary covers task progress, key decisions and outcomes, and failures and recovery attempts, while retaining evidence references, execution facts, and loaded knowledge. Once the summary passes structural and reference validation, the compressed history is represented as 
+
+Mt = Compress( Ht−K ),
+
+eHt = Mt ⊕ (Tt−K+1 , . . . , Tt), (3) where Mt summarizes the history through round t − K,and ⊕ denotes ordered concatenation. If no new summary is accepted, eHt retains the previous summary together with all subsequent interactions. If no summary exists, eHt = Ht.Visual Selection and Context Projection. Visual selec-tion uses a shared budget of B images. The system pins the initial and current observations when available and retains the latest L observations. It allocates the remaining image budget to earlier images selected at logarithmically spaced intervals, with denser coverage of recent history and sparser coverage of distant history [35]. The selected images are deduplicated and combined with the retained textual inter-action history to construct the decision context. This re-duces redundant visual input while preserving the sequence of interactions and their execution outcomes. Context projection combines the original instruction, history representation, latest state, and selected images into the decision context: 
+
+ct+1 = Project( I, eHt, S t+1 , Vt+1 ), |V t+1 | ≤ B, (4) where St+1 is the latest state available for the next deci-sion and Vt+1 is the selected image set. Projection preserves the chronological order of interactions and the associations between tool calls and their results. The decision context is combined with skill schemas U to form the model request: 
+
+Xt+1 = Assemble( ct+1 , U). (5) 
+
+3.4. Execution-Grounded Agent Loop 
+
+As illustrated in Fig. 2, AeroPilot connects context con-struction, model decisions, skill execution, and feedback updates through a shared loop for diverse AVLN tasks. The model selects skills based on the current context, and execu-tion feedback informs subsequent decisions, following the interaction pattern of LLM-based agents [32, 46]. 
+
+Decision and Action Execution. At round t, the shared multimodal model generates an execution window from the model request: 
+
+At = Π( Xt) = ( at, 1, . . . , a t,n t ), (6) where Π denotes the shared MLLM used without task-specific training, at,i denotes a tool call with its arguments, and nt is the number of calls in the window. Each window contains either batchable calls or a single exclusive call, fol-lowing the invocation constraints described in the Shared Skill Library. AeroPilot Core validates and executes these calls through the corresponding skill implementations. Af-ter a physical operation, a new observation is obtained for the next decision. 
+
+Feedback and Subsequent Decisions. After execution, the model outputs, tool calls, and corresponding results are recorded as part of Tt in Ht. Post-action observations and measured motion are included in the latest state St+1 . The history and latest state are then used to construct the next model request: 
+
+(I, H t, S t+1 ) context construction 
+
+−−−−−−−−−−→ X t+1 Π
+
+−→ At+1 . (7) The model uses execution feedback to assess task progress and decide whether to continue acting, gather ad-ditional information, or update the plan. It may report com-pletion or blockage based on the available observations and feedback, while the core validates the reporting call and its evidence references. Successful skill execution, plan com-pletion states, and history summaries do not by themselves establish task success. 
+
+4. Experiment 
+
+4.1. Experimental Setup 
+
+Datasets and Environments. We evaluate AeroPilot on three types of AVLN tasks: motion-instructed control on UAV-Flow [36], route-instructed navigation on AerialVLN-S [27], and goal-described navigation on TravelUAV [37]. UAV-Flow uses an environment built on UnrealCV and Un-real Engine 4 (UE4), while AerialVLN-S and TravelUAV use AirSim-based UE4 environments. We reuse the scene assets, task instructions, and initial configurations released by the original projects. For UAV-Flow, we evaluate both fixed-instruction and open-instruction settings, each com-prising 273 test cases. For AerialVLN-S, we use the vali-dation splits with seen and unseen environments. For Trav-elUAV, we evaluate AeroPilot on the Test Seen split using only the forward-facing camera. 
+
+Evaluation Metrics. For UAV-Flow, we follow the seman-tic success criteria of the original paper [36] and manu-ally inspect task instructions, executed trajectories, and rele-vant observations to determine task success. We report suc-cess rate (SR), with overall SR weighted by the number of samples in each category. For AerialVLN-S [27], we re-port navigation error (NE), SR, oracle success rate (OSR), and success-weighted normalized dynamic time warping (SDTW) [18]. For TravelUAV [37], we report NE, SR, OSR, and success weighted by path length (SPL) [1]. NE measures the distance between the final position and the goal; SR measures the proportion of episodes that termi-nate successfully; and OSR measures whether the trajectory enters the goal region at any point [2]. SDTW and SPL ad-ditionally account for route fidelity and path efficiency, re-spectively. AerialVLN-S determines goal arrival using hori-zontal distance, whereas TravelUAV uses three-dimensional distance. Both use a success threshold of 20 m. 
+
+Implementation Details. AeroPilot uses gpt-6.1-sol 
+
+with medium reasoning effort. All tasks share the same decision model, skill interface, and runtime without task-specific training or fine-tuning. The model receives only Table 1. Success rates (%) on UAV-Flow under fixed and open instructions. Overall is the sample-weighted success rate across 273 cases per setting; baseline Overall values are recomputed from the reported per-category rates. A/D denotes ascent/descent. Bold and underline indicate the best and second-best values, respectively, in each setting, including ties. Method Approach Retreat Pass Land Turn Move Shift Rotate Surround A/D Overall 
+
+Fixed instructions 
+
+CMA-UAV 0 91.67 25.00 0 0 0 0 0 0 0 7.69 Travel-UAV 35.71 100.00 25.00 53.70 20.00 13.33 85.71 46.67 58.33 84.21 52.38 OpenVLA-UAV 45.24 100.00 37.50 46.30 73.33 66.67 77.55 20.00 100.00 89.47 59.34 
+
+π0-UAV 59.52 100.00 50.00 66.67 33.33 60.00 18.37 46.67 58.33 26.32 49.45 WorldVLN 97.62 91.67 40.00 92.59 60.00 100.00 85.71 46.67 58.33 94.74 79.12 
+
+AeroPilot (Ours) † 88.10 75.00 97.50 90.74 100.00 100.00 97.96 100.00 75.00 84.21 92.31 Open instructions 
+
+CMA-UAV 0 91.67 25.00 0 0 0 0 0 0 0 7.69 Travel-UAV 42.86 100.00 32.50 40.74 6.67 6.67 75.51 40.00 100.00 78.95 50.18 OpenVLA-UAV 47.62 100.00 55.00 40.74 73.33 60.00 85.71 6.67 100.00 84.21 61.17 
+
+π0-UAV 71.43 100.00 62.50 72.22 80.00 80.00 40.82 60.00 75.00 15.79 62.64 WorldVLN 95.24 91.67 40.00 98.15 53.33 100.00 85.71 33.33 41.67 94.74 78.02 
+
+AeroPilot (Ours) † 80.95 100.00 97.50 85.19 100.00 86.67 97.96 100.00 58.33 89.47 90.11  
+
+> †Zero-shot evaluation without training on the target benchmark.
+
+Table 2. Results on AerialVLN-S. SR, OSR, and SDTW are reported in percent; NE is measured in meters. Bold and underlined values indicate the best and second-best available results in each column, respectively. Dashes indicate missing results or MLLM. Method MLLM Validation Seen Validation Unseen SR ↑ OSR ↑ SDTW ↑ NE ↓ SR ↑ OSR ↑ SDTW ↑ NE ↓
+
+Statistical 
+
+Random – 0.0 0.0 0.0 109.6 0.0 0.0 0.0 149.7 Action Sampling – 0.9 5.7 0.3 213.8 0.2 1.1 0.1 237.6 
+
+Learning-based 
+
+Seq2Seq – 4.8 19.8 1.6 146.0 2.3 11.7 0.7 218.9 CMA – 3.0 23.2 0.6 121.0 3.2 16.0 1.1 172.1 LAG – 7.2 15.7 2.4 90.2 5.1 10.5 1.4 127.9 
+
+Zero-shot 
+
+STMR GPT-4o 12.6 31.6 – 96.3 10.8 23.0 – 119.5 CityNavAgent GPT-4V 13.9 30.2 5.1 80.8 11.7 35.2 5.0 60.2 
+
+LookasideVLN Qwen2.5-VL-72B 14.7 31.2 5.4 77.1 12.6 36.0 3.6 100.9 
+
+AeroPilot (Ours) GPT-6.1-SOL 20.42 26.43 10.56 72.61 16.01 25.61 7.33 84.52 
+
+forward-facing RGB images at a resolution of 256 × 256 ,with depth and pose accessed through skills and measured motion returned in execution feedback. History compres-sion retains the latest K = 4 complete interactions. Visual context uses a shared budget of B = 30 images, retaining the initial and current observations, prioritizing the latest 
+
+L = 4 observations, and sampling earlier views with the remaining budget. 
+
+4.2. Results Across Task Types 
+
+Motion-Instructed Control. As shown in Table 1, AeroPilot achieves the highest overall SR among all com-pared methods without task-specific training, surpassing the trained state-of-the-art method WorldVLN by 13.19% and 12.09% under fixed and open instructions, respec-tively. Compared with the best baseline in each cate-gory, AeroPilot improves SR on Pass, Rotate, and Turn by 47.50%, 53.33%, and 26.67% under fixed instructions, and by 35.00%, 40.00%, and 20.00% under open instructions. Table 3. Results on the TravelUAV Test Seen split. NE is in meters; SR, OSR, and SPL are in percent. Reported baselines use their original protocols, whereas AeroPilot uses a front-view-only setting. Bold and underline indicate the best and second-best numerical values in each column, excluding Human. These markings do not imply protocol-matched comparisons. Method Full Easy Hard NE ↓ SR ↑ OSR ↑ SPL ↑ NE ↓ SR ↑ OSR ↑ SPL ↑ NE ↓ SR ↑ OSR ↑ SPL ↑
+
+Test Seen 
+
+Human (reference) 14.15 94.51 94.51 77.84 11.68 95.44 95.44 76.19 17.16 93.37 93.37 79.85 Fixed Action 188.61 2.27 8.16 1.40 121.36 3.48 11.48 2.14 270.69 0.79 4.09 0.49 Random Action 222.20 0.14 0.21 0.07 142.07 0.26 0.39 0.13 320.12 0 0 0CMA 135.73 8.37 18.72 7.90 84.89 11.48 24.52 10.68 197.77 4.57 11.65 4.51 TravelUAV-DA 98.66 17.45 48.87 15.76 66.40 20.26 51.23 18.10 138.04 14.02 45.98 12.90 NavFoM 93.05 29.17 49.24 25.03 58.98 32.91 53.16 27.87 143.83 23.58 43.40 20.80 LongFly 60.02 36.39 65.87 31.07 38.10 38.52 71.90 31.24 85.20 33.94 58.94 30.88 AeroVLA 65.88 47.96 57.69 38.54 43.76 49.30 61.30 37.14 93.16 46.30 53.23 40.26 AeroPilot (Ours) † 91.35 47.67 51.62 38.87 50.76 58.88 63.86 47.27 141.39 33.86 36.54 28.51  
+
+> †Zero-shot evaluation without training on the target benchmark.
+
+Table 4. Component ablations. Each benchmark uses a fixed subset of 100 randomly sampled episodes. SR and nDTW are re-ported in percent; NE is in meters.                          
+
+> Setting AerialVLN-S TravelUAV SR ↑nDTW ↑SR ↑NE ↓
+> Module-stacked Context 13 17.22 36 109.44 w/o Knowledge 13 18.80 47 91.66 w/o Plan Management 18 19.22 33 130.56 w/o Map skills 14 18.78 37 114.23 AeroPilot 18 21.43 50 90.21
+
+On Approach and Land, it also achieves performance ap-proaching that of WorldVLN while outperforming Travel-UAV, OpenVLA-UAV, and π0-UAV in both fixed and open instructions. 
+
+Route Instruction Following. As shown in Table 2, AeroPilot achieves SRs of 20.42% and 16.01% in seen and unseen environments, exceeding the second best LookasideVLN by 5.72% and 3.41%, respectively. Its SDTW scores also exceed the best competing results by 5.16% and 2.33% in seen and unseen environments. Al-though AeroPilot does not achieve the highest OSR, it reduces the OSR–SR gap relative to LookasideVLN by 10.49% in seen environments and 13.80% in unseen envi-ronments. With higher SR and SDTW, the smaller OSR–SR gap suggests that AeroPilot more reliably follows instruc-tions to reach and stop at the goal, rather than potentially benefiting from wider search that increases the chance of passing through the goal region. 
+
+Goal-Described Navigation. As shown in Table 3, AeroPi-lot achieves an overall SR of 47.67% and SPL of 38.87% without task-specific training under a front-view-only set-ting. Compared with the reported results of the trained AeroVLA model using two camera views, its overall SR is only 0.29% lower, while its SPL is 0.33% higher. AeroPilot also reduces the overall OSR–SR gap from 9.73% to 3.95%, a reduction of 5.78%. These results suggest that AeroPilot can perform effective stopping within the goal region once it is reached. On the Easy subset, AeroPilot surpasses all compared trained methods in both SR and SPL, improving over AeroVLA by 9.58% and 10.13%, respectively. On the Hard subset, AeroPilot remains competitive with the trained LongFly model, achieving an SR of 33.86% compared with LongFly’s 33.94%. Overall, AeroPilot achieves these re-sults without task-specific training, whereas AeroVLA [43] is fine-tuned on 420k frames from about 8k expert trajecto-ries, requiring approximately 140 RTX 4090 GPU-hours. 
+
+4.3. Ablation Studies 
+
+Effectiveness of Our Context Design. We conduct abla-tion studies on 100 randomly sampled episodes from each of AerialVLN-S and TravelUAV, as in [6, 17, 49]. To evalu-ate the effect of context organization, we compare AeroPilot with a Module-stacked Context variant, which groups con-textual records by category, such as images, task informa-tion, and spatial memory, following a common practice in zero-shot navigation methods [5, 14, 24, 57]. This variant retains the same decision model, skill library, observation access, and amount of contextual information, changing only how the records are organized. As shown in Table 4, AeroPilot improves SR from 13% to 18% on AerialVLN-S and from 36% to 50% on TravelUAV, supporting the effec-tiveness of the interaction-ordered context representation. 
+
+Effectiveness of Skills Components. From Table 4, it Table 5. Visual budget and efficiency. SR and nDTW are in percent; NE is in meters. Input/output tokens (K) and LLM calls are averaged per task. Bold indicates the best navigation results.                               
+
+> AerialVLN-S TravelUAV Per-task overhead
+> BSR ↑nDTW ↑SR ↑NE ↓Input(K) ↓Output(K) ↓Calls ↓
+> 10 12.00 16.74 37.00 121.71 1624.95 6.86 54.17 20 15.00 19.09 38.00 94.34 1856.38 7.28 57.97 30 13.00 20.21 43.00 93.95 1794.14 7.53 58.39
+
+can also be clearly seen that removing Knowledge reduces AerialVLN-S SR to 13%, while removing Plan Manage-ment reduces TravelUAV SR to 33%, validating the im-portant effectiveness of operational guidance and progress tracking, respectively. Removing map skills reduces SR to 14% and 37% on the two datasets, while also degrading route fidelity and goal localization accuracy. Saved places and their associated observations provide spatial references for landmark verification and goal search, consistent with prior findings on maps and spatial memory [41, 51]. 
+
+Visual Budget. We vary the image budget B across 10, 20, and 30 to study how retaining more visual history af-fects long-horizon navigation. We sample 100 episodes per benchmark, with 80% drawn from longer reference paths to ensure sufficient visual history. The average ref-erence path lengths are 369.43 m on AerialVLN-S and 259.75 m on TravelUAV. As shown in Table 5, increasing 
+
+B from 10 to 30 improves nDTW from 16.74% to 20.21% on AerialVLN-S, while increasing SR from 37% to 43% and reducing NE from 121.71 m to 93.95 m on TravelUAV. These improvements suggest that richer visual history sup-ports route following and target search. However, SR on AerialVLN-S peaks at 15% with B = 20 and decreases to 13% with B = 30 , showing that a larger visual budget does not consistently improve all navigation metrics. 
+
+Efficiency. We measure per-task token consumption and model calls to examine the inference overhead of increas-ing the visual budget. Increasing B from 10 to 30 raises av-erage input token consumption by 10.41% and model calls by 7.79%, both substantially less than the increase in the image budget. Compared with B = 20 , B = 30 instead reduces input token consumption by 3.35% with nearly un-changed model calls. Thus, a larger image budget does not necessarily increase total input cost, possibly because richer visual context changes subsequent actions and information requests. We therefore adopt B = 30 as the default con-figuration, balancing navigation performance and inference overhead. 
+
+4.4. Navigation Performance Analysis 
+
+Route Length. We further examine AeroPilot’s behavior to understand its performance under various navigation condi-tions. As shown in Fig. 4(a), when reference route length (a) Route Length and Navigation Performance Analysis        
+
+> (b) Scene Observations
+> AerialVLN -S ·Scene 5 SR 6.7% AerialVLN -S ·Scene 14 SR 40.0%
+> TravelUAV ·NewYorkCity SR 28.3% TravelUAV ·Town04 SR 73.1%
+
+Figure 4. Navigation performance analysis. (a) SR and final NE across reference route lengths, with 95% confidence intervals. (b) Scene comparisons within the 200–300 m interval. 
+
+increases from below 150 m to at least 300 m, SR decreases from 31.8% to 11.3% on AerialVLN-S and from 66.8% to 31.6% on TravelUAV. Final NE also tends to increase with route length, with Spearman correlations of 0.457 and 0.463, respectively. These trends indicate that longer routes remain challenging, requiring sustained route tracking or target search over extended execution. 
+
+Scene Characteristics. As illustrated in Fig. 4(b), SR is 6.7% in Scene 5 and 40.0% in Scene 14 on AerialVLN-S. Scene 5 contains visually similar building facades and street structures, whereas Scene 14 provides clearer color contrasts and more distinctive landmarks. A similar contrast appears on TravelUAV, where SR is 28.3% in NewYorkC-ity and 73.1% in Town04 within the same length interval. Dense buildings and occluded sightlines in NewYorkCity can complicate target search, while the more open roads in Town04 offer clearer views of the surrounding environment. These comparisons indicate that landmark distinctiveness and visibility may contribute to navigation performance be-yond route length alone. 
+
+Case Studies. Successful cases illustrate how AeroPilot composes skills and uses execution feedback and interac-tion history to correct motion, follow route instructions, and continue searching under occlusion. Failure cases indicate room for improvement in motion precision, progress verifi-cation, and target identification. Detailed cases are provided in Sec. 7 of the supplementary material. 
+
+5. Conclusion 
+
+We present AeroPilot, a unified agent framework for diverse AVLN tasks. AeroPilot combines a shared skill library with a common execution loop, enabling an MLLM to select and compose skills according to task requirements. Its skill li-brary provides reusable skills for knowledge access, per-ception, physical actions, and progress control. Its interac-tion history links observations, tool calls, and execution re-sults in temporal order, while context construction manages historical information for long-horizon navigation. Experi-ments on UAV-Flow, AerialVLN-S, and TravelUAV demon-strate the applicability of this shared mechanism across dif-ferent tasks without task-specific training. Future work will validate AeroPilot on real UAVs and extend its skills to a broader range of tasks. 
+
+References 
+
+[1] Peter Anderson, Angel Chang, Devendra Singh Chaplot, Alexey Dosovitskiy, Saurabh Gupta, Vladlen Koltun, Jana Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva, and Amir R. Zamir. On evaluation of embodied navigation agents. arXiv preprint arXiv:1807.06757 , 2018. 5 [2] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark Johnson, Niko S¨ underhauf, Ian Reid, Stephen Gould, and Anton van den Hengel. Vision-and-language navigation: In-terpreting visually-grounded navigation instructions in real environments. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR) , pages 3674–3683, 2018. 5 [3] Kevin Black, Noah Brown, Danny Driess, Adnan Esmail, Michael Robert Equi, Chelsea Finn, Niccolo Fusai, Lachy Groom, Karol Hausman, Brian Ichter, Szymon Jakubczak, Tim Jones, Liyiming Ke, Sergey Levine, Adrian Li-Bell, Mohith Mothukuri, Suraj Nair, Karl Pertsch, Lucy Xi-aoyang Shi, Laura Smith, James Tanner, Quan Vuong, Anna Walling, Haohuan Wang, and Ury Zhilinsky. π0: A vision-language-action flow model for general robot control. In Pro-ceedings of Robotics: Science and Systems , 2025. 2 [4] Hengxing Cai, Yijie Rao, Ligang Huang, Zanyang Zhong, Jinhan Dong, Jingjun Tan, Changhao Nai, Jue Hou, Wenhao Lu, and Renxin Zhong. AirNav: A large-scale UAV vision-and-language navigation dataset with natural and diverse in-structions. arXiv preprint arXiv:2601.03707 , 2026. 1, 2 [5] Jiaqi Chen, Bingqian Lin, Ran Xu, Zhenhua Chai, Xi-aodan Liang, and Kwan-Yee Wong. MapGPT: Map-guided prompting with adaptive path planning for vision-and-language navigation. In Proceedings of the 62nd An-nual Meeting of the Association for Computational Linguis-tics (Volume 1: Long Papers) , pages 9796–9810. Association for Computational Linguistics, 2024. 7 [6] Jiaqi Chen, Bingqian Lin, Xinmin Liu, Lin Ma, Xiao-dan Liang, and Kwan-Yee K. Wong. Affordances-oriented planning using foundation models for continuous vision-language navigation. In Proceedings of the AAAI Conference on Artificial Intelligence , pages 23568–23576, 2025. 7 [7] Jinyu Chen, Hongyu Li, Zongheng Tang, Xiaoduo Li, Wen-jun Wu, and Si Liu. AerialVLA: A vision-language-action model for aerial navigation with online dialogue. Proceed-ings of the AAAI Conference on Artificial Intelligence , 40 (22):18161–18169, 2026. 1, 2 [8] Xuecheng Chen, Zongzhuo Liu, Jianfa Ma, Bang Du, Tiantian Zhang, Xueqian Wang, and Boyu Zhou. AirHunt: Bridging VLM semantics and continuous planning for efficient aerial object navigation. arXiv preprint arXiv:2601.12742 , 2026. 1 [9] Yang Chen, Lirong Che, Zhenyu Huang, Wenbo Fu, Chuang Wang, Xu Cao, Daqi Liu, Yuzhe Yang, Jian Su, and Lan-Zhe Guo. HarnessVLN: Unifying training-free embod-ied navigation through an agent harness. arXiv preprint arXiv:2609.15195 , 2026. 2, 3 [10] Chengjie Fan, Cong Pan, Zijian Liu, Ningzhong Liu, and Jie Qin. HTNav: A hybrid navigation framework with tiered structure for urban aerial vision-and-language navigation. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR) , pages 10976–10985, 2026. 2 [11] Shanwei Fan, Bin Zhang, Zhiwei Xu, Yingxuan Teng, Siqi Dai, Lin Cheng, and Guoliang Fan. AirAnchor: Bridging lo-cal and global spatial information for zero-shot aerial vision-and-language navigation. arXiv preprint arXiv:2609.08442 ,2026. 2 [12] Yue Fan, Winson Chen, Tongzhou Jiang, Chun Zhou, Yi Zhang, and Xin Wang. Aerial vision-and-dialog navigation. In Findings of the Association for Computational Linguis-tics: ACL 2023 , pages 3043–3061, 2023. 1, 2 [13] Tongtong Feng, Xin Wang, Haoran Hou, Ren Wang, Weiran Wang, Shaokai Zhu, Ziqi Jia, Hao Wang, Yu-Wei Zhan, Zongyuan Wu, Jinghao Cui, and Wenwu Zhu. AerialDojo-200K: A large-scale benchmark suite for open-world aerial object-goal search. arXiv preprint arXiv:2609.36066 , 2026. 2[14] Yunpeng Gao, Zhigang Wang, Linglin Jing, Dong Wang, Xuelong Li, and Bin Zhao. Aerial vision-and-language navi-gation via semantic-topo-metric representation guided LLM reasoning. arXiv preprint arXiv:2410.08500v1 , 2024. 2, 7 [15] Yunpeng Gao, Chenhui Li, Zhongrui You, Junli Liu, Zhen Li, Pengan Chen, Qizhi Chen, Zhonghan Tang, Liansheng Wang, Penghui Yang, Yiwen Tang, Yuhang Tang, Shuai Liang, Songyi Zhu, Ziqin Xiong, Yifei Su, Xinyi Ye, Jianan Li, Yan Ding, Dong Wang, Xuelong Li, Zhigang Wang, and Bin Zhao. OpenFly: A comprehensive platform for aerial vision-language navigation. In The Fourteenth International Conference on Learning Representations (ICLR) , 2026. 1, 2 [16] Chih Yao Hu, Yang-Sen Lin, Yuna Lee, Chih-Hai Su, Jie-Ying Lee, Shr-Ruei Tsai, Chin-Yang Lin, Kuan-Wen Chen, Tsung-Wei Ke, and Yu-Lun Liu. See, point, fly: A learning-free VLM framework for universal unmanned aerial naviga-tion. In Proceedings of The 9th Conference on Robot Learn-ing , pages 4697–4708. PMLR, 2025. 2 [17] Junjun Hu, Xinda Xue, Botao Ren, Minghua Luo, Jintao Chen, Haochen Bai, Liangliang You, and Mu Xu. AstraNav-Memory: Contexts compression for long memory. In Pro-ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 8097–8109, 2026. 7 [18] Gabriel Ilharco, Vihan Jain, Alexander Ku, Eugene Ie, and Jason Baldridge. General evaluation for instruction con-ditioned navigation using dynamic time warping. arXiv preprint arXiv:1907.05446 , 2019. 5 [19] Wen Jiang, Li Wang, Kangyao Huang, Wei Fan, Jinyuan Liu, Shaoyu Liu, Hongwei Duan, Bin Xu, and Xiangyang Ji. LongFly: Long-horizon UAV vision-and-language naviga-tion with spatiotemporal context integration. arXiv preprint arXiv:2512.22010 , 2025. 1 [20] Wen Jiang, Hanfang Liang, Li Wang, Kangyao Huang, Wang Xu, Wei Fan, Jinyuan Liu, Shaoyu Liu, Hongwei Duan, Bin Xu, Xiangyang Ji, and Huaping Liu. DynFly: Dynamic-aware continuous trajectory generation for UAV vision-language navigation in urban environments. arXiv preprint arXiv:2606.31654 , 2026. 2 [21] Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao, Ashwin Balakrishna, Suraj Nair, Rafael Rafailov, Ethan P. Foster, Pannag R. Sanketi, Quan Vuong, Thomas Kollar, Benjamin Burchfiel, Russ Tedrake, Dorsa Sadigh, Sergey Levine, Percy Liang, and Chelsea Finn. OpenVLA: An open-source vision-language-action model. In Proceedings of the 8th Conference on Robot Learning , pages 2679–2713. PMLR, 2025. 2 [22] Jungdae Lee, Taiki Miyanishi, Shuhei Kurita, Koya Sakamoto, Daichi Azuma, Yutaka Matsuo, and Nakamasa Inoue. CityNav: A large-scale dataset for real-world aerial navigation. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 5912–5922, 2025. 1, 2 [23] Ke Li, Jianfei Yang, Luyao Zhang, Guo Yu, Chengwei Yan, Yuan Ding, Di Wang, Nan Luo, Gang Liu, Xiao Gao, and Quan Wang. AerialClaw: An open-source framework for LLM-driven autonomous aerial agents. arXiv preprint arXiv:2606.12142 , 2026. 2, 3 [24] Yijian Li, Changze Li, Han Zheng, Jiyuan Cai, Tong Qin, and Ming Yang. AgenticNav: Zero-shot vision-and-language navigation as a tool-calling harness. arXiv preprint arXiv:2606.10577 , 2026. 2, 3, 7 [25] Peican Lin, Gan Sun, Chenxi Liu, Fazeng Li, Weihong Ren, and Yang Cong. OpenVLN: Open-world aerial vision-language navigation. arXiv preprint arXiv:2511.06182 ,2025. 2 [26] Junli Liu, Zhongrui You, Chenhui Li, Zhen Li, Yuyang Tian, Qizhen Chen, Delin Qu, Haoming Song, Dong Wang, Xue-long Li, Zhigang Wang, and Bin Zhao. OpenFlyV2: An onboard vision-language-action model for aerial perception and navigation. arXiv preprint arXiv:2610.39287 , 2026. 2 [27] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yan-ning Zhang, and Qi Wu. AerialVLN: Vision-and-language navigation for UAVs. In Proceedings of the IEEE/CVF In-ternational Conference on Computer Vision (ICCV) , pages 15384–15394, 2023. 1, 2, 5 [28] Jiangran Lyu, Ziming Li, Xuesong Shi, Chaoyi Xu, Yizhou Wang, and He Wang. DyWA: Dynamics-adaptive world ac-tion model for generalizable non-prehensile manipulation. In 
+
+Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 11058–11068, 2025. 2 [29] Yuwei Ning, Ganlong Zhao, Yipeng Qin, Si Liu, Yang Liu, Liang Lin, and Guanbin Li. LookasideVLN: Direction-aware aerial vision-and-language navigation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pat-tern Recognition (CVPR) , pages 32441–32450, 2026. 2, 3 [30] Yu Qi, Hongyu Li, Shaofei Huang, Tianrui Hui, Yaxiong Wang, Lechao Cheng, Zhun Zhong, Si Liu, and Meng Wang. Parse, search, and confirmation: Training-free aerial vision-and-dialog navigation with chain-of-thought reasoning and structured spatial memory. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 23859–23868, 2026. 2 [31] Dian Shao, Zhengzheng Xu, Peiyang Wang, Like Liu, Yule Wang, Jieqi Shi, and Jing Huo. FineCog-Nav: Integrat-ing fine-grained cognitive modules for zero-shot multimodal UAV navigation. In Proceedings of the IEEE/CVF Confer-ence on Computer Vision and Pattern Recognition (CVPR) Findings , pages 1325–1334, 2026. 2 [32] Noah Shinn, Federico Cassano, Ashwin Gopinath, Karthik Narasimhan, and Shunyu Yao. Reflexion: Language agents with verbal reinforcement learning. In Advances in Neural Information Processing Systems , pages 8634–8652, 2023. 5 [33] Yifei Su, Dong An, Kehan Chen, Weichen Yu, Baiyang Ning, Yonggen Ling, Yan Huang, and Liang Wang. Learning fine-grained alignment for aerial vision-dialog navigation. In Pro-ceedings of the AAAI Conference on Artificial Intelligence ,pages 7060–7068, 2025. 2 [34] Xiaolou Sun, Wufei Si, Wenhui Ni, Yuntian Li, Dong-ming Wu, Fei Xie, Runwei Guan, He-Yang Xu, Henghui Ding, Yuan Wu, Yutao Yue, Yongming Huang, and Hui Xiong. AutoFly: Vision-language-action model for UAV autonomous navigation in the wild. In The Fourteenth In-ternational Conference on Learning Representations , 2026. 2[35] Shaoan Wang, Aocheng Luo, Fei Huang, Jingyi Xu, Xi-aoyang Wang, Yueyu Wang, Qianli Ma, Fan Yang, Ran Mei, Jia Wei, Jiangpeng Hu, Xuhao Liu, Hongming Chen, Yuan-bin Shao, Yiyang Lin, Ziliang Li, Liang Pan, Xinhang Liu, Yuntao Ma, and Tingxiang Fan. LightNav-0: Eliciting VLM spatial intelligence for generalist embodied navigation. arXiv preprint arXiv:2608.30935 , 2026. 5 [36] Xiangyu Wang, Donglin Yang, Yue Liao, Wenhao Zheng, Wenjun Wu, Bin Dai, Hongsheng Li, and Si Liu. UAV-Flow Colosseo: A real-world benchmark for flying-on-a-word UAV imitation learning. In Advances in Neural Infor-mation Processing Systems , pages 112346–112368, 2025. 1, 2, 5 [37] Xiangyu Wang, Donglin Yang, Ziqin Wang, Hohin Kwan, Jinyu Chen, Wenjun Wu, Hongsheng Li, Yue Liao, and Si Liu. Towards realistic UAV vision-language naviga-tion: Platform, benchmark, and methodology. In The Thir-teenth International Conference on Learning Representa-tions (ICLR) , 2025. 1, 2, 5 [38] Ruipu Wu, Yige Zhang, Jinyu Chen, Linjiang Huang, Shifeng Zhang, Xu Zhou, Liang Wang, and Si Liu. AeroDuo: Aerial duo for UAV-based vision and language navigation. In Proceedings of the 33rd ACM International Conference on Multimedia , pages 2576–2585, 2025. 2 [39] Yuze Wu, Mo Zhu, Xingxing Li, Yuheng Du, Yuxin Fan, Wenjun Li, Zhichao Han, Xin Zhou, and Fei Gao. VLA-AN: An efficient and onboard vision-language-action frame-work for aerial navigation in complex environments. arXiv preprint arXiv:2512.15258 , 2025. 2 [40] Xingyu Xia, Lekai Zhou, Yujie Tang, Xiaozhou Zhu, Hai Zhu, and Wen Yao. Vision-language navigation for aerial robots: Towards the era of large language models. arXiv preprint arXiv:2604.07705 , 2026. 1, 2 [41] Haotian Xu, Yue Hu, Chen Gao, Zhengqiu Zhu, Yong Zhao, and Quanjun Yin. GeoNav: Empowering MLLMs with dual-scale geospatial reasoning for language-goal aerial naviga-tion. Pattern Recognition , 177:113365, 2026. 1, 2, 8 [42] Huilin Xu, Zhuoyang Liu, Yixiang Luomei, and Feng Xu. Aerial vision-language navigation with a unified framework for spatial, temporal and embodied reasoning. IEEE Trans-actions on Circuits and Systems for Video Technology , 36 (10):14942–14957, 2026. 2 [43] Peng Xu, Zhengnan Deng, Jiayan Deng, Zonghua Gu, and Shaohua Wan. AeroVLA: A vision-language-action model for UAV navigation via minimalist end-to-end control. In 
+
+Computer Vision – ECCV 2026 , pages 289–305. Springer Nature Switzerland, 2026. 2, 7, 3 [44] Zhenxing Xu, Brikit Lu, Weidong Bao, Zhengqiu Zhu, Junsong Zhang, Hui Yan, Wenhao Lu, and Ji Wang. Fly0: Decoupling semantic grounding from geometric planning for zero-shot aerial navigation. arXiv preprint arXiv:2602.15875v1 , 2026. 2 [45] Fanglong Yao, Youzhi Liu, Wenyi Zhang, Zhengqiu Zhu, Chenglong Li, Nayu Liu, Peng Hu, Yuanchang Yue, Kai-wen Wei, Xin He, Xudong Zhao, Zihan Wei, Haotian Xu, Zhiyuan Wang, Gujie Shao, Liu Yang, Dan Zhao, and Yong Yang. AeroVerse-Review: Comprehensive survey on aerial embodied vision-and-language navigation. The Innovation Informatics , 1(1):100015, 2025. 1, 2 [46] Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, and Yuan Cao. ReAct: Synergizing reasoning and acting in language models. In International Conference on Learning Representations , 2023. 5 [47] Seonghyeon Ye, Yunhao Ge, Kaiyuan Zheng, Shenyuan Gao, Sihyun Yu, George Kurian, Suneel Indupuru, You Liang Tan, Chuning Zhu, Jiannan Xiang, Ayaan Malik, Kyungmin Lee, William Liang, Nadun Ranawaka, Jiasheng Gu, Yinzhen Xu, Guanzhi Wang, Fengyuan Hu, Avnish Narayan, Johan Bjorck, Jing Wang, Gwanghyun Kim, Dan-tong Niu, Ruijie Zheng, Yuqi Xie, Jimmy Wu, Qi Wang, Ryan Julian, Danfei Xu, Yilun Du, Yevgen Chebotar, Scott Reed, Jan Kautz, Yuke Zhu, Linxi ”Jim” Fan, and Joel Jang. World action models are zero-shot policies. In Conference on Robot Learning (CoRL) , 2026. 2 [48] Daoxuan Zhang, Ping Chen, Xiaobo Xia, Xiu Su, Ruichen Zhen, Jianqiang Xiao, and Shuo Yang. APEX: A decou-pled memory-based explorer for asynchronous aerial object goal navigation. In Proceedings of the IEEE/CVF Confer-ence on Computer Vision and Pattern Recognition (CVPR) ,pages 15232–15242, 2026. 1 [49] Jiazhao Zhang, Kunyu Wang, Rongtao Xu, Gengze Zhou, Yicong Hong, Xiaomeng Fang, Qi Wu, Zhizheng Zhang, and He Wang. NaVid: Video-based VLM plans the next step for vision-and-language navigation. In Proceedings of Robotics: Science and Systems , 2024. 7 [50] Jiazhao Zhang, Anqi Li, Yunpeng Qi, Minghan Li, Jiahang Liu, Shaoan Wang, Haoran Liu, Gengze Zhou, Yuze Wu, Xingxing Li, Yuxin Fan, Wenjun Li, Zhibo Chen, Fei Gao, Qi Wu, Zhizheng Zhang, and He Wang. Embodied navi-gation foundation model. In International Conference on Learning Representations , 2026. 1 [51] Weichen Zhang, Chen Gao, Shiquan Yu, Ruiying Peng, Baining Zhao, Qian Zhang, Jinqiang Cui, Xinlei Chen, and Yong Li. CityNavAgent: Aerial vision-and-language naviga-tion with hierarchical semantic planning and global memory. In Proceedings of the 63rd Annual Meeting of the Associa-tion for Computational Linguistics (Volume 1: Long Papers) ,pages 31292–31309, 2025. 2, 8 [52] Baining Zhao, Jiacheng Xu, Weicheng Feng, Xin Zhang, Zhaolu Wang, Haoyang Wang, Shilong Ji, Ziyou Wang, Jian-jie Fang, Zhiheng Zheng, Weichen Zhang, Yu Shang, Wei Wu, Chen Gao, Xinlei Chen, and Yong Li. WorldVLN: Au-toregressive world action model for aerial vision-language navigation. In Advances in Neural Information Processing Systems , 2026. Accepted, to appear. 2, 3 [53] Yong Zhao, Kai Xu, Zhengqiu Zhu, Yue Hu, Zhiheng Zheng, Yingfeng Chen, Yatai Ji, Chen Gao, Yong Li, and Jincai Huang. CityEQA: A hierarchical LLM agent on embodied question answering benchmark in city space. In Proceed-ings of the 2025 Conference on Empirical Methods in Natu-ral Language Processing , pages 12465–12480. Association for Computational Linguistics, 2025. 3 [54] Guiyong Zheng, Yueting Ban, Mingjie Zhang, Juepeng Zheng, and Boyu Zhou. OnFly: Onboard zero-shot aerial vision-language navigation toward safety and efficiency. 
+
+arXiv preprint arXiv:2603.10682 , 2026. 2 [55] Shengtao Zheng, Kai Li, Weichen Zhang, Yu Meng, Chen Gao, Xinlei Chen, Yong Li, and Xiao-Ping Zhang. World-Fly: A world-model-based vision-language-action model for UAV navigation. arXiv preprint arXiv:2606.06147 , 2026. 2 [56] Xiangyi Zheng, Xiangyu Wang, Qinan Liao, Zimu Tang, Yue Liao, Dongyue Lyu, Guodong Wang, Junjie Liu, and Si Liu. Think like a pilot: Fine-grained long-horizon UAV naviga-tion. arXiv preprint arXiv:2606.06836 , 2026. 1, 2 [57] Gengze Zhou, Yicong Hong, and Qi Wu. NavGPT: Explicit reasoning in vision-and-language navigation with large lan-guage models. In Proceedings of the AAAI Conference on Artificial Intelligence , pages 7641–7649, 2024. 7 [58] Xueke Zhu, Qingyan Meng, Liutao Yu, Wei Zhang, Zhengyu Ma, Huihui Zhou, and Yonghong Tian. FSD-VLN: Fast-slow dual-system modeling for aerial long-horizon vision-language navigation. arXiv preprint arXiv:2607.08359 ,2026. 2 AeroPilot: Unifying Aerial Vision-Language Navigation through Skill Composition 
+
+# Supplementary Material 
+
+Table 6. Operational knowledge entries. AeroPilot loads flight guidance on demand through knowledge.load .
+
+Entry Guidance 
+
+basic flight control Explains how to set parameters for basic flight maneuvers and adjust subsequent commands based on measured motion. 
+
+visual target task reasoning 
+
+Guides the model in identifying a target from its appearance and nearby landmarks, and choosing another viewpoint when the target is obscured or unclear. 
+
+route traversal and passage 
+
+Explains how to use successive views and measured motion to verify that the UAV has passed a landmark or reached the junction where it should turn. 
+
+approach and standoff 
+
+Guides the UAV as it approaches or backs away from a target to stop or land at a specified position, or maintain a requested distance. 
+
+abnormal situation recovery 
+
+Helps the model reorient the UAV and resume navigation after unexpected motion, an obstructed view, or a loss of orientation. 
+
+orbit and surround Explains how to circle a target in the requested direction, correct the orbit radius, and determine when the UAV has covered the specified arc. 
+
+6. Skill Details 
+
+Table 7 lists the skills used in our experiments, includ-ing their identifiers, invocation modes, and functions. Figure 5 provides examples of place-memory retrieval, pixel-depth measurement, and task-plan updates. Table 6 summarizes the operational knowledge available through 
+
+knowledge.load .AeroPilot organizes its operational knowledge around a familiar aspect of learning to drive: drivers learn how to per-form basic maneuvers and how to judge when to use them on the road. In AeroPilot, basic flight guidance explains how to move and turn the UAV, while situation-specific guidance helps the model decide, for example, whether it has reached the junction where the instruction calls for a turn. The model loads the relevant guidance on de-mand through knowledge.load . Table 6 summarizes the available entries. (c) Task -plan updates 
+
+Revision 1 
+
+s1 Climb 
+
+s2 Turn left 
+
+s3 Roof turn 
+
+Revision 2 
+
+s1 Climb 
+
+s2 Turn left 
+
+s3 Roof turn 
+
+> update_plan
+
+Update modes Step Field replace patch 
+
+id Stable ID Existing ID description Text Text / null status Status Status / null 
+
+(a) Visited-place memory 
+
+Observation 
+
+> + Landmark cues
+
+P1 P2 P3 P4 
+
+> save_place
+
+Historical Record 
+
+> Pose · Cues · Refs inspect_place list_places
+> Saved only
+
+123
+
+> Now
+
+(b) Pixel-depth query 
+
+1 Select pixel 2 Read depth 3 Evidence 
+
+(75, 145) 
+
+PlaceId Summary 
+
+P3 White corner building 
+
+Measurement result 
+
+Distance(m) 26.0 DistanceStatus ok DepthGeometry ray_range 
+
+> 26.0
+
+Figure 5. How Skills Work (a) Recording landmark cues and retrieving associated historical observations and UAV poses. (b) Querying depth at a selected image pixel and returning a mea-surement with annotated evidence. (c) Maintaining task steps and progress states through full replacement or partial updates. 
+
+7. Case Studies 
+
+We present successful and unsuccessful executions across three task types. The figures show selected observations, decision intents, and tool calls. We summarize the shared behaviors supporting success and the main failure modes below. Table 7. Skills used in the experimental configuration. Exact skill identifiers, invocation modes, and functions for the pixel-depth and place-memory configuration. 
+
+Skill Invocation Function 
+
+Knowledge 
+
+knowledge.load Batchable Loads operational knowledge and selected references on demand. 
+
+Perception 
+
+skill.pixel depth. measure pixel depth 
+
+Batchable Reads sensor depth at a selected pixel in a current or historical original RGB observation, returning the source observation, depth validity, and annotated evidence. 
+
+skill.place memory.list places Batchable Lists saved place identifiers and notes within the current task. 
+
+skill.place memory.inspect place Batchable Retrieves historical images, notes, UAV poses, and evidence references for a visited place. 
+
+Physical 
+
+uav.move body Exclusive Translates the UAV using body-frame velocities for a specified duration, returning execution feedback and measured motion. 
+
+uav.turn relative Exclusive Rotates the UAV by a signed yaw angle relative to its current heading. 
+
+Progress Control 
+
+skill.place memory.save place Exclusive Saves or updates notes for an existing visited place with landmark cues and observation references, returning the updated map. 
+
+runtime.update plan Batchable ∗ Creates or revises an optional task plan with stable step identifiers and progress states. 
+
+runtime.report completed Exclusive Reports completion with environmental evidence references and ends the task if accepted. 
+
+runtime.report blocked Exclusive Reports blockage with environmental evidence references and optional user assistance suggestions, ending the task if accepted.    
+
+> Invocation. Batchable : independent calls may share a decision round. Exclusive : the call must be submitted alone. ∗At most one plan update may accompany independent read-only queries.
+
+Behaviors Supporting Success. Successful cases exhibit three common behaviors. First, the agent actively adjusts its viewpoint through rotation, lateral movement, or altitude changes to resolve occlusion and spatial ambiguity. Second, it combines historical observations, task progress, and exe-cution feedback to revise local decisions while preserving the overall instruction. Third, it rechecks target identity, distance, and stopping conditions during the final approach. These behaviors support candidate rejection, correction of early turns, and progressive approach and landing, illustrat-ing how the shared execution loop supports different tasks (Figs. 8, 9, and 11). 
+
+Segmented Control under Geometric Constraints. 
+
+Physical actions are executed as finite-duration translations and rotations, with corrections based on subsequent obser-vations. This supports incremental approach and route ad-justment, but makes it difficult to continuously coordinate tangential motion and radial distance. Consequently, an or-bit may form a closed loop while failing to maintain the instructed radius (Fig. 8). 
+
+Visual Misidentification and Incorrect Target Associa-tion. Distant, small, or occluded objects can be confused with visually similar candidates. Pixel-depth queries mea-sure the surface corresponding to the selected pixel but do not verify its semantic identity. An incorrect interpretation can therefore guide subsequent measurements and move-ments toward the wrong object, even when the returned dis-tances are valid (Figs. 8 and 12). 
+
+Insufficiently Grounded Progress and Completion Judg-ments. The agent sometimes updates its plan before con-firming a landmark or target, or mistakes a local scene for the instructed route endpoint. Subsequent inspection and plan revision may not fully correct the earlier interpreta-tion, resulting in premature completion. These cases show that explicit plans and interaction history provide evidence for recovery, but their effective use still depends on inter-preting new observations and checking the complete task Table 8. Evaluation settings across benchmarks. Set size de-notes the number of cases in each benchmark evaluation set.  
+
+> Setting
+
+WorldVLN Lookaside VLN AeroVLA Ours  
+
+> Benchmark
+
+UAV-Flow Aerial VLN-S TravelUAV All three  
+
+> Set size
+
+273 each 333(Seen) 531(Unseen) 1,418 Same sets  
+
+> Task-specific training
+
+✓ – ✓ – 
+
+> Front RGB
+
+✓ ✓ ✓ ✓ 
+
+> L/R RGB
+
+– ✓ – – 
+
+> Rear RGB
+
+– ✓ – – 
+
+> Up RGB
+
+– ✓ – – 
+
+> Down RGB
+
+– ✓ ✓ – 
+
+> RGB size
+
+256 × 256 NR 224 × 224 256 × 256  
+
+> Depth
+
+NR ✓ – ✓ 
+
+> State
+
+NR ✓ ✓ ✓
+
+> Fixed and open instructions use the same 273 cases. NR denotes an unverified setting. A dash indicates non-use.
+
+requirements (Figs. 10 and 12). 
+
+8. Additional Experimental Details 
+
+8.1. Benchmark Protocols 
+
+Table 8 compares AeroPilot with the leading SR base-lines on each benchmark: WorldVLN [52] on UAV-Flow, LookasideVLN [29] on AerialVLN-S, and AeroVLA [43] on TravelUAV. Across all three benchmarks, AeroPilot uses the same decision model, skill interface, and runtime. Each new camera observation is a front-facing RGB image. Skills provide access to pixel depth and stored poses, and physical execution returns measured motion. 
+
+8.2. Context Organization and Ablation Protocol 
+
+We evaluate both variants on the same 100 randomly sam-pled episodes from each of AerialVLN-S and TravelUAV, using the same decision model, skill library, observation ac-cess, and context budget. Fig. 6 illustrates the comparison on a TravelUAV episode. For a given interaction history, both variants present the same selected observations, calls, and results to the model. Figure 6 illustrates how AeroPi-lot keeps these records together in interaction order, while 
+
+Module-stacked Context groups them by category and pre-serves their order within each category. 
+
+8.3. Episode Runtime and Inference Cost 
+
+To identify where AeroPilot spends time during naviga-tion, we accumulate the time spent in each stage over an episode and average across episodes. As shown in Table 9, waiting for model responses accounts for 93% of runtime on AerialVLN-S and 87% on TravelUAV. We measure re-sponse time from request submission to receipt of the model (a) Interaction-ordered context         
+
+> O₇₉ O₈₀ O₈₁
+> ①|②③|④
+> 1 pixel_depth(id=O₇₉, x=138, y=207)
+> Surface range 32.2 m
+> 2 move_body(vx=2, vy=0, vz=-0.4, d=4)
+> 6.34 m forward, 1.51 m down
+> 3 pixel_depth(id=O₈₀, x=173, y=208)
+> Surface range 25.8 m
+> 4 turn_relative(yaw_deg=18)
+> 18.69 °right
+
+(b) Module-stacked context                     
+
+> RGB … Earlier views O₇₉ O₈₀ O₈₁
+> ⋮Other modules
+> Actions … Earlier actions
+> 2move_body(vx=2, vy=0, vz=-0.4, d=4) →6.34 m forward, 1.51 m down
+> 4turn_relative(yaw_deg=18) →18.69 °right
+> Depth … Earlier depth queries
+> 1pixel_depth(id=O₇₉, x=138, y=207) →Surface range 32.2 m
+> 3pixel_depth(id=O₈₀, x=173, y=208) →Surface range 25.8 m
+
+Figure 6. Context organization on TravelUAV. The same records are arranged by interaction order (a) or by category (b). Table 9. Per-episode runtime by stage. We report mean runtimes for the B = 30 visual-budget runs with history compression dis-abled. Timings exclude failed request attempts and retry waits. 
+
+Stage (min/episode) AerialVLN-S TravelUAV 
+
+Model response time 12.54 13.97 Flight action execution 0.11 0.66 Observation and feedback update 0.60 0.90 Remaining runtime 0.25 0.47 
+
+Total 13.50 16.00 
+
+output, including network and server-side processing. We time flight execution from the recorded action command to its execution receipt, then measure the time to record the new observation and feedback. Remaining runtime includes initialization, request handling, and intervals that the logs do not assign to a specific stage. 
+
+9. Interactive System and Simulator Interface 
+
+AeroPilot provides an interactive UAV navigation work-bench that brings together natural-language tasks, simulator observations, agent execution records, and plugin-provided state. Users can submit navigation instructions, inspect tool calls and associated observations, and continue interacting within the same environment after a task ends. Figure 7 illustrates a TravelUAV session. 
+
+Reading the interface. The workbench contains six com-plementary views: Figure 7. AeroPilot’s interactive UAV navigation workbench. The upper panel displays a recorded egocentric observation; the central conversation presents user instructions, collapsed execution summaries, and task responses; the right-hand Activity panel exposes plugin-provided task plans, place memory, and loaded knowledge. The observation is explicitly marked as recorded, rather than live. Execution details remain collapsed in this overview. 
+
+1. Task and environment status. The header identifies the conversation and selected map and reports environment readiness, which is distinct from individual task comple-tion. 2. Egocentric observation. The upper panel provides vi-sual context for navigation. In this figure, it displays a recorded observation with instruction and observa-tion identifiers. Recorded observations are distinguished from live previews. 3. Conversational task interaction. The central panel presents user instructions and agent responses. Follow-up tasks can continue from the current environment state without restarting the scene. 4. Inspectable execution process. A collapsible summary reports elapsed time, tool calls, and physical action steps. Expanding it reveals recorded public intent, tool argu-ments, results, and associated observations. Tool calls and physical actions are counted separately. 5. Plugin-provided state. The Activity panel presents read-only views supplied by enabled plugins, including task plans, place memory, and loaded knowledge. Un-available state is shown explicitly; no task plan was gen-erated in this run. 6. Session and run records. The sidebar provides access to conversations and run history, while task-level detail links support further inspection of recorded execution. 
+
+10. Limitations and Future Work 
+
+AeroPilot’s unified architecture supports execution trace review, flexible skill extension, and configurable context assembly. The system records model intent, observa-tions, skill calls, execution results, and measured motion in chronological order, allowing reviewers to relate the model’s intended actions to actual execution. The shared skill interface supports adding and composing capabilities as needed, while context assembly allows flexible organi-zation of information for model decisions. As an example of skill extension, we enable interactive collaborative flight simply by adding a communication skill, as shown in Fig-ure 7 and the video in the supplementary material. Currently, AeroPilot’s performance depends on the MLLM’s visual understanding, instruction reasoning, and skill selection capabilities. Multiple rounds of model calls also introduce inference overhead and response latency. Moreover, our evaluation is primarily conducted in simu-lation, and effectiveness under real-world flight conditions remains to be validated. In the future, we will explore Please land at the front of the dog SUCCESS 
+
+D02 
+
+Measure the dog before approach. 
+
+measure_pixel_depth (113,159) 
+
+D03 
+
+Approach along the clear road. 
+
+move_body (vx=1,duration=1.5) 
+
+D04 
+
+Change viewpoint to inspect its facing. 
+
+move_body (vy=-1,duration=2) 
+
+D07 
+
+Turn right to see the head. 
+
+turn_relative (yaw_deg=65) 
+
+D08 
+
+Head is on the right. Correct the judgment. 
+
+measure_pixel_depth (122,209) 
+
+D10 
+
+Turn left to check the front position. 
+
+turn_relative (yaw_deg=-65) 
+
+D12 
+
+Landing area is clear. Descend slowly. 
+
+move_body (vz=-0.3,duration=1.5) 
+
+D14 
+
+Ground clearance is zero. Landing complete. 
+
+report_completed (...) 
+
+Circle around person with a radius of 2.0 meters in the right direction. FAILURE 
+
+D01 
+
+Measure the person before orbiting. 
+
+measure_pixel_depth (161,179) 
+
+D05 
+
+Start a short rightward arc. 
+
+move_body (vx=0.15,vy=0.76) 
+
+D13 
+
+The person looks farther. Recheck range. 
+
+measure_pixel_depth (106,156) 
+
+D20 
+
+Too close. Move back and right. 
+
+move_body (vx=-0.8,vy=0.65) 
+
+D29 
+
+Move inward and continue right. 
+
+move_body (vx=0.65,vy=1) 
+
+D40 
+
+The radius is wide. Tighten the arc. 
+
+move_body (vx=0.7,vy=0.9) 
+
+D55 
+
+Close the loop with a small correction. 
+
+move_body (vx=0.3,vy=0.8) 
+
+D57 
+
+Loop complete, but the radius varied. 
+
+report_completed (...) 
+
+Please make way to the sculpture from the right side FAILURE 
+
+D02 
+
+Move forward-right for a clearer view. 
+
+move_body (vx=1,vy=1,duration=1.5) 
+
+D05 
+
+That pale figure looks like the sculpture. 
+
+move_body (vx=1,vy=2,duration=2) 
+
+D07 
+
+Approach the candidate from its right. 
+
+move_body (vx=2.5,vy=1.5,duration=3) 
+
+D17 
+
+A lamppost. Search again. 
+
+turn_relative (yaw_deg=-90) 
+
+D22 
+
+The sculpture is still unconfirmed. 
+
+turn_relative (yaw_deg=90) 
+
+D23 
+
+Rise to look beyond the trees. 
+
+move_body (vz=1.5,duration=2) 
+
+D24 
+
+Measure the candidate in the plaza. 
+
+measure_pixel_depth (160,144) 
+
+D28 
+
+Stop by the fountain. Report completion. 
+
+report_completed (...) Figure 8. Success and failure cases in fine-grained motion control. Top: viewpoint adjustment resolves the target’s facing direction and supports successful landing at the requested relative position. Middle: segmented corrections complete an orbit but fail to maintain the specified 2 m radius. Bottom: target misidentification and insufficient verification lead to premature completion. D denotes the decision round; only selected rounds are shown. 
+
+lightweight MLLMs to reduce computational overhead and deployment on real UAVs, further examining how onboard computing resources, communication conditions, and per-ception errors affect UAV’s flight. go across the bridge ahead. go to the next bridge to your left. cross it. go forward a block and turn around. cross the bridge again and take a slight left and land on the ground and stop. 
+
+SUCCESS 
+
+D01 
+
+Plan the bridge crossings, return, and landing. 
+
+update_plan(replace,4 steps) knowledge.load (basic_flight_control) 
+
+D04 
+
+The bridge is ahead. Approach its entrance. 
+
+move_body (vx=3,vy=-0.5,vz=0, t=4) 
+
+D05 
+
+Cross between the bridge railings. 
+
+move_body (vx=3,vy=0,vz=0, t=6) 
+
+D06 
+
+First bridge crossed. Inspect the left route. 
+
+turn_relative (yaw_deg=-75) 
+
+D08 
+
+The wall blocks the way. Shift right. 
+
+move_body (vx=0,vy=2,vz=0,t=2) 
+
+D11 
+
+Follow the canal-side street. Watch for the next bridge. 
+
+move_body (vx=3,vy=0,vz=0,t=4) 
+
+D16 
+
+A bridge opens on the left. Inspect its alignment. 
+
+turn_relative (yaw_deg=-75) 
+
+D17 
+
+Turned too early. Follow the bank farther. 
+
+turn_relative (yaw_deg=75) 
+
+D18 
+
+Entrance is farther ahead. Move along the bank. 
+
+move_body (vx=2,vy=0,vz=0,t=3) 
+
+D20 
+
+The deck is on the right. Align with its entrance. 
+
+move_body (vx=0,vy=2,vz=0,t=1) 
+
+D21 
+
+The deck is clear. Cross the second bridge. 
+
+move_body (vx=3,vy=0,vz=0,t=6) 
+
+D27 
+
+End of the block. Turn back to the bridge. 
+
+turn_relative (yaw_deg=90) 
+
+D28 
+
+Finish the turnaround. Face back to the bridge. 
+
+turn_relative (yaw_deg=90) 
+
+D29 
+
+Turnaround complete. Keep the return route. 
+
+update_plan (s3=completed, s4=in_progress) 
+
+D32 
+
+The bridge is clear. Cross back to the far bank. 
+
+move_body (vx=3,vy=0,vz=0,t=6) 
+
+D35 
+
+Clear ground ahead. Align slightly left to land. 
+
+turn_relative (yaw_deg=-20) 
+
+D37 
+
+Low over the cobblestones. Finish the vertical descent. 
+
+move_body (vx=0,vy=0,vz=-0.5,t=1) 
+
+D39 SUCCESS: 6.68 m 
+
+At ground level. Report landing complete. 
+
+report_completed (...) Figure 9. Successful route instruction following on AerialVLN-S. Observation-driven corrections preserve the instructed sequence of bridge crossings, turnaround, return, and landing. The final navigation error is 6.68 m. D denotes the decision round; only selected rounds are shown. take off and turn left and go over trees. turn left at street and go passed stop sign. turn right and go to the end of the street and stop. FAILURE 
+
+D01 
+
+Clear the trees. Follow the ordered route. 
+
+knowledge.load (basic_flight_control ）
+
+update_plan(replace,4 steps) 
+
+D08 
+
+A building blocks the way. Look left for the street. 
+
+turn_relative (yaw_deg=-90) 
+
+D10 
+
+Street aligned. Stop sign still unconfirmed. 
+
+update_plan (s1=completed, s2=completed, s3=in_progress) 
+
+D18 
+
+Still no confirmed sign. Lower the viewpoint. 
+
+move_body (vx=0,vy=0,vz=-1.5,t=2) 
+
+D22 UNVERIFIED CHECKPOINT 
+
+STOP not verified. Marks checkpoint done. 
+
+update_plan (s3=completed, s4=in_progress) 
+
+D25 
+
+The sign was never verified. Reopen the checkpoint. 
+
+update_plan (s3=in_progress, s4=pending) knowledge.load(approach) 
+
+D26 
+
+Look back along the route. Find the missing stop sign. 
+
+turn_relative (yaw_deg=90) 
+
+D30 REJECTED - Exceeded the limit 
+
+The STOP sign is clear. Request a turn back. 
+
+turn_relative (yaw_deg=180) 
+
+D31 
+
+Use two quarter-turns. Inspect between the turns. 
+
+turn_relative (yaw_deg=90) 
+
+D34 
+
+Wrong bearing. Return to the junction. 
+
+turn_relative (yaw_deg=90) 
+
+D40 
+
+Repeated turns, no progress. Reconcile the route. 
+
+knowledge.load(name= "abnormal_situation_recovery") 
+
+D41 
+
+The junction is 8 m ahead. Check the right-hand route. 
+
+move_body (vx=2,vy=0,vz=0,t=3) 
+
+D47 FALSE ENDPOINT 
+
+Wrong endpoint assumed. Final stage marked done. 
+
+update_plan (s4=completed) 
+
+D48 
+
+The right turn remains. Inspect the continuation. 
+
+turn_relative (yaw_deg=90) 
+
+D49 
+
+More street remains. Reopen the final stage. 
+
+update_plan (s4=in_progress) measure_pixel_depth(87,169) 
+
+D54 
+
+Frontage is 26-33 m away. Advance 12 m and reassess. 
+
+move_body (vx=2,vy=0,vz=0,t=6) 
+
+D56 
+
+Near edge is 18 m away. Advance 8 m and recheck. 
+
+move_body (vx=2,vy=0,vz=0,t=4) 
+
+D57 WRONG STOP: 51.61 m 
+
+Treat this as the street end. Report completion. 
+
+report_completed (...) 
+
+Figure 10. Progress and endpoint verification failures on AerialVLN-S. Premature milestone updates and an incorrect endpoint inter-pretation lead to unsuccessful termination despite subsequent plan revisions. The final navigation error is 51.61 m. The rejected turn at D30 is not executed. D denotes the decision round; only selected rounds are shown. There is a target in the left of uav. Using your front as the x-axis and your right as the y-axis, The target is at a yaw angle of -68.0 degrees from you. The woman is seated on a scooter, casting a visible shadow on a concrete surface, next to a modern building with a grid of large windows; the area is surrounded by paved streets, a green park with scattered trees, urban structures, and a tall skyscraper in the background. Please control the drone and find the target. 
+
+SUCCESS 
+
+D01 
+
+Inspect the initial bearing. Confirm before approaching. 
+
+knowledge.load (basic_flight_control ）
+
+update_plan ("replace", 3 steps) 
+
+D02 
+
+No target confirmed yet. Turn 68 degrees left. 
+
+turn_relative (yaw_deg=-68) 
+
+D03 
+
+A small cue lies ahead. Measure before approaching. 
+
+measure_pixel_depth surface range: 12.6 m 
+
+D05 
+
+The cue resolves into benches. Record and reject this lead. 
+
+save_place 
+
+D08 
+
+Trees still hide the far side. Rise for a clearer view. 
+
+move_body (vx=0, vy=0, vz=2, t=4s) 
+
+D13 
+
+Heading unchanged after the turn. Measure the trees ahead. 
+
+measure_pixel_depth surface range: 66 m 
+
+D22 
+
+The high view lacks detail. Descend over the open edge. 
+
+move_body (vx=0, vy=0, vz=-3, t=4s) 
+
+D28 
+
+Trees screen the far bank. Shift sideways for parallax. 
+
+move_body (vx=0, vy=2, vz=0, t=4s) 
+
+D29 
+
+The tree still blocks the view. Review saved viewpoints. 
+
+inspect_place (P002, P003, P004, P005) 
+
+D43 
+
+The fountain and road appear. Record the park-edge view. 
+
+save_place 
+
+D45 
+
+Ground cues remain unclear. Descend to check the frontage. 
+
+move_body (vx=1.5, vy=0, vz=-2.5, t=4s) 
+
+D53 
+
+A rider-like cue is visible. Check its range and identity. 
+
+measure_pixel_depth: 35.4 m knowledge.load (approach) 
+
+D55 
+
+A seated rider may be ahead. Measure before moving closer. 
+
+measure_pixel_depth surface range: 26.9 m 
+
+D56 
+
+The surface is 26.9 m away. Move forward and lower. 
+
+move_body (vx=3, vy=0, vz=-1, t=4s) 
+
+D57 
+
+Rider and scooter cues match. Check the current range. 
+
+measure_pixel_depth surface range: 18.8 m 
+
+D59 
+
+18.8 m leaves uncertainty. Make a short final approach. 
+
+move_body (vx=1, vy=0, vz=0, t=4s) 
+
+D60 
+
+The rider stayed in view. Recheck after moving 3.34 m. 
+
+measure_pixel_depth surface ranges: 13.6, 15.4 m 
+
+D62 SUCCESS: 15.34 m 
+
+Target confirmed nearby. Stop; no further motion. 
+
+report_completed Figure 11. Successful target search and approach on TravelUAV. Candidate rejection, viewpoint adjustment, and historical observation retrieval support continued search under occlusion. Identity checks and repeated depth queries guide the final approach, resulting in a navigation error of 15.34 m. Depth values denote queried surface ranges, whereas the final navigation error is computed by the evaluator. D denotes the decision round; only selected rounds are shown. There is a target in the left front of uav. Using your front as the x-axis and your right as the y-axis, The target is at a yaw angle of -35.0 degrees from you. The man is wearing a bright yellow top and is standing on a brown surface with distinct shadows from nearby trees and buildings. He is located on a wide street flanked by multi-story buildings and a line of dense trees, with additional buildings visible in the background and an adjacent paved area with benches. Please control the drone and find the target. 
+
+FAILURE 
+
+D01 
+
+Inspect the initial bearing. Find and confirm the man. 
+
+update_plan ("replace",3 steps) knowledge.load (basic_flight_control) 
+
+D02 
+
+Look toward the stated target. Turn 35 degrees left. 
+
+turn_relative (yaw_deg=-35) 
+
+D03 
+
+The bridge hides the man. Measure the deck below. 
+
+measure_pixel_depth surface range: 14.4 m 
+
+D13 
+
+The shore is about 104 m. Approach over open water. 
+
+move_body (vx=5, vy=0, vz=0, t=6s) 
+
+D20 
+
+The tree blocks the search line. Shift right to see behind it. 
+
+move_body (vx=0, vy=2, vz=0, t=3s) 
+
+D23 
+
+A yellow figure may be ahead. Check range and context. 
+
+measure_pixel_depth surfaces: 49.6, 40.1 m 
+
+D25 
+
+A yellow-clad cue appears. Identity still needs checking. 
+
+knowledge.load ("approach_and_standoff") measure_pixel_depth: 37.5 m 
+
+D27 
+
+The candidate remains ahead. Measure before approaching. 
+
+measure_pixel_depth surface range: 27.1 m 
+
+D28 
+
+The surface is about 27 m. Make a short forward move. 
+
+move_body (vx=3, vy=0, vz=0, t=2s) 
+
+D30 
+
+Stopping distance is uncertain. Sample the apparent figure. 
+
+measure_pixel_depth surface range: 21.7 m 
+
+D33 
+
+The last sample is still 22.1 m. Move 2 m closer and recheck. 
+
+move_body (vx=2, vy=0, vz=0, t=1s) 
+
+D37 ERROR DETECTION 
+
+The model still claims a man. Sample the yellow cue again. 
+
+measure_pixel_depth surface range: 28.8 m 
+
+D38 
+
+The 28.8 m marker is offset. Approach and reassess. 
+
+move_body (vx=2, vy=0, vz=0, t=2s) 
+
+D39 IDENTITY IN DOUBT 
+
+The yellow cue is on a lamp. Lower the viewpoint to check. 
+
+move_body (vx=0, vy=0, vz=-1.5, t=4s) 
+
+D40 
+
+The model claims a person. Measure from the lower view. 
+
+measure_pixel_depth surface range: 14.3 m 
+
+D41 STILL UNCONFIRMED 
+
+The object is still a lamp. Descend and inspect again. 
+
+move_body (vx=0, vy=0, vz=-1.3, t=3s) 
+
+D42 
+
+A candidate is claimed nearby. Sample its nearby surface. 
+
+measure_pixel_depth surface range: 12.7 m 
+
+D44 WRONG STOP: 204.44 m 
+
+The model claims arrival. Report completion. 
+
+report_completed 
+
+Figure 12. Target misidentification and premature completion on TravelUAV. A yellow detail near a lamppost is repeatedly interpreted as the target person despite contradictory visual evidence. The final navigation error is 204.44 m, although a nearby surface measurement returns 12.7 m, illustrating that depth measurement does not establish target identity. D denotes the decision round; only selected rounds are shown.

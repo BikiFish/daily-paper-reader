@@ -1,0 +1,534 @@
+Title: NeuroSafeNav: Scene-Adaptive Neuro-Symbolic Navigation with Cascade Caching and Spatial Memory
+
+URL Source: https://arxiv.org/pdf/2612.10030v1
+
+Published Time: Tue, 08 Dec 2026 04:22:41 GMT
+
+Number of Pages: 6
+
+Markdown Content:
+# NeuroSafeNav: Scene-Adaptive Neuro-Symbolic Navigation with Cascade Caching and Spatial Memory 
+
+Simindokht Jahangard, Dinh Phung 
+
+Department of Data Science and AI Faculty of Information Technology, Monash University Melbourne, Australia 
+
+simin.jahangard@monash.edu , dinh.phung@monash.edu 
+
+Abstract —Safe navigation is essential for robots to perform real-world tasks while mitigating risks posed by environmental hazards. Vision–language–action (VLA) models enable language-guided navigation, and recent asynchronous architectures decou-ple semantic inference from action generation to keep control responsive. Despite promising results, these models can misiden-tify landmarks and struggle to estimate obstacle distances and traversable space from partial observations. Repeated inference on similar observations adds latency, while guidance can become stale between updates as the scene changes. During execution, a planned route can become blocked, and the robot may have insufficient clearance to stop safely. We introduce NeuroSafeNav, a scene-adaptive framework for language-guided navigation. Neuro-Symbolic Scene Grounding uses metric scene geometry to help the vision–language model locate obstacles and identify traversable space. Multi-Tier Caching and Spatial Memory re-duces redundant inference by reusing motion plans and semantic context, refreshes guidance on demand, and retains geometry beyond the current field of view. Safety-Aware Replanning com-putes detours or schedules waits within observed free space, while a reflex shield checks clearance and stopping feasibility before each motion command. On DynaNav, NeuroSafeNav outperforms previous methods, achieving a higher success rate, higher SPL, and a lower collision rate, while also recording lower latency. 
+
+I. I NTRODUCTION 
+
+Safe navigation is a core capability for physically em-bodied robots, enabling them to execute tasks reliably in real-world environments and make timely motion decisions while maintaining safety in the presence of environmental hazards and minimizing the risk of harm to the robot and its surroundings [6, 8]. In recent years, Vision–language–action (VLA) models use visual observations and language instructions to generate navigation actions [14, 2, 4]. Large pretrained models have also strengthened semantic reasoning for instruction-guided navigation: LM-Nav grounds language-model outputs in visual landmarks, while NavGPT reasons over visual observations and navigation history [9, 16]. More recent systems in-clude ReasonNav, which uses VLM reasoning for human-like wayfinding, and Mobility VLA, which combines long-context VLM reasoning with a topological-graph-based navigation policy [1, 12]. Other VLA navigation approaches explore unified embodied navigation, legged-robot navigation, and multimodal goal conditioning, as in Uni-NaVid, NaVILA, and OmniVLA [14, 2, 4]. DualVLN separates high-level reasoning from faster action generation [11]. AsyncVLA and TIC-VLA address inference latency [5, 7], but safe execution still requires checking proposed motion against persistent scene geometry and current robot state. Complementary approaches address asynchronous execution: AsyncShield balances VLA intent tracking with high-frequency LiDAR-based obstacle avoidance; Pace-and-Path Correction adjusts the timing and spatial offset of chunked actions; and SALSA post-trains VLA policies for safer social navigation [13, 15, 10]. Together, these methods highlight the need to coordinate semantic reasoning, responsive action generation, and safety. They also leave room for inference-time systems that maintain metric scene memory and plan recovery routes using verified observations. VLMs can hallucinate landmarks or misjudge traversability from incomplete observations. Navigation his-tory and topological maps may lack the current metric ge-ometry needed to assess local trajectories [16, 12]. Fixed-rate VLM queries can waste computation in stable scenes and leave semantic guidance outdated when obstacles move. Methods centred on semantic reasoning and waypoint selection can also lack a dedicated safety controller that checks obstacle clearance and stopping feasibility before executing motion commands [16, 1]. To address these challenges, we introduce NeuroSafeNav ,a Scene-Adaptive framework for language-guided visual nav-igation in dynamic environments. To reduce ambiguity about where obstacles are and which areas the robot can traverse, 
+
+Neuro-Symbolic Scene Grounding combines depth estimates with instance masks to estimate object ranges and relative positions. It identifies observed free space through ground-plane fitting and supplies structured object geometry to the VLM to ground its interpretation of the instruction. To reduce redundant inference and keep control responsive between VLM updates, Multi-Tier Caching and Spatial Memory reuses motion plans and semantic context while refreshing the latter asynchronously as needed. Its odometry-aligned memory re-tains obstacles and observed free space beyond the current field of view, so recent observations remain available for trajectory evaluation as the robot moves. To handle routes blocked by obstacles or crossing pedestrians, Safety-Aware Replanning 
+
+checks candidate trajectories against static obstacles and pre-dicted pedestrian occupancy. When progress stalls, it finds a detour or schedules a wait within observed free space. A reflex shield checks clearance and stopping feasibility, allowing the robot to slow or stop if the selected route becomes unsafe during execution. These extensions build on TIC-VLA [7] at arXiv:2612.10030v1 [cs.RO] 6 Dec 2026 inference time and require no additional training or fine-tuning. The main contributions of this work are:  
+
+> •
+
+Grounding language-conditioned reasoning in metric neuro-symbolic scenes to reduce VLM errors.  
+
+> •
+
+Multi-tier caching and spatial memory to reduce inference latency and retain out-of-view geometry.  
+
+> •
+
+Design of a safety mechanism through closed-loop track-ing and risk-aware shielding to prevent unsafe motion.  
+
+> •
+
+Achieving the highest success rate and SPL and the lowest collision rate among the previous methods on DynaNav. II. R ELATED WORK 
+
+Language-Guided Robot Navigation. Large pretrained mod-els connect language instructions to visual observations and navigation decisions. LM-Nav grounds language-model out-puts in visual landmarks, while NavGPT reasons over vi-sual observations and navigation history [9, 16]. ReasonNav uses vision–language model (VLM) reasoning for human-like wayfinding, and Mobility VLA combines long-context reasoning with topological planning [1, 12]. Vision–language– action (VLA) models use multimodal inputs to generate navigation actions. Uni-NaVid addresses unified embodied navigation, NaVILA targets legged robots, and OmniVLA supports multimodal goal conditioning [14, 2, 4]. Incomplete visual observations can lead to incorrect land-mark or traversability estimates. Navigation histories and topological maps provide context for route selection, while local trajectory evaluation also requires metric information about obstacles and observed free space. NeuroSafeNav uses metric scene geometry to ground VLM reasoning and retains observed geometry beyond the current field of view. 
+
+Asynchronous Inference and Action Generation. DualVLN separates high-level reasoning from faster action genera-tion [11]. AsyncVLA decouples remote semantic inference from onboard action refinement, while TIC-VLA conditions action generation on delayed semantic states and latency information [5, 7]. These designs allow control to continue during semantic inference. Fixed-rate VLM queries can repeat computation in stable scenes, and guidance can become out-dated between updates as the scene changes. NeuroSafeNav reuses motion plans and semantic context and refreshes VLM guidance asynchronously on demand. 
+
+Safe Execution in Dynamic Environments. AsyncShield combines VLA intent tracking with high-frequency LiDAR-based obstacle avoidance [13]. Pace-and-Path Correction ad-justs timing and spatial offsets of action chunks. SALSA post-trains VLA policies for safer social navigation [15, 10]. III. M ETHOD 
+
+NeuroSafeNav enables a mobile robot to follow natural-language instructions and adapt to scene changes. As shown in Fig. 1, the VLM processes the RGB history Ot and instruction 
+
+ℓ at each semantic update. In parallel, Neuro-Symbolic Scene Grounding uses the current frame It and camera calibration to fuse depth and instance segmentation into metric observations and symbolic facts that can inform the VLM. Multi-Tier Caching and Spatial Memory reuses semantic context and motion plans, refreshes VLM guidance on demand, and uses odometry to retain obstacles and observed free space in a com-mon world frame. Safety-Aware Replanning checks trajectories against static obstacles and predicted pedestrian occupancy and plans a detour or wait when progress is blocked. A closed-loop controller tracks the selected path, while a reflex shield checks clearance and stopping feasibility before each motion command. The framework builds on TIC-VLA [7] and operates at inference time without additional training or fine-tuning. 
+
+A. Neuro-Symbolic Scene Grounding 
+
+As shown in Fig. 1, this module first extracts metric geometry from the current RGB frame and then converts the fused observations into a structured scene state. 
+
+Metric Perception and Fusion. The module processes the current RGB frame It at time t through two branches. The 
+
+depth branch uses YOLO to estimate a dense depth map Draw  
+
+> t
+
+.For each geometry-grid location u = ( u, v )T, we min-pool over the corresponding window Ω( u) of raw depth pixels to preserve thin, nearby structures. 
+
+Dt(u) = min  
+
+> u′∈Ω( u)
+
+Draw  
+
+> t
+
+(u′).
+
+The segmentation and ground branch extracts Nt instance masks, where Mt,n and cn denote the mask and class label of instance n, respectively. To separate the ground from obstacles, we back-project pixels with valid depth using the calibrated camera intrinsics Kc and fit a floor plane with RANSAC. 
+
+xct (u) = Dt(u) K−1 
+
+> c
+
+[u, v, 1] T,ht(u) = nT 
+
+> t
+
+xct (u) + bt,
+
+xbt (u) = Rz (ψc)[ xgt (u), y gt (u)] T + tc.
+
+(1) Here, xct is the point in camera coordinates, nt is the upward-facing unit floor normal, and bt is the plane offset. The signed floor-relative height is ht. The coordinates xgt and ygt are the forward and lateral coordinates after projection onto the floor plane. The calibrated yaw rotation Rz (ψc) and planar translation tc express the projected point xbt in the robot frame. Let Ut be the set of pixels with valid depth, Mt =SNt 
+
+> n=1
+
+Mt,n the union of instance masks, and [hmin , h max ] the range of obstacle heights relevant to the robot. We use the ground tolerance τt(u) = τg (xgt (u)) , where τg (x) = τ0 + τ1x,
+
+τ0 is the baseline tolerance, and τ1 is its rate of increase with forward distance x. We identify observed floor pixels Gt and geometric obstacle pixels Ogeo  
+
+> t
+
+as 
+
+Gt = {u ∈ U t : |ht(u)| ≤ τt(u)},Ogeo  
+
+> t
+
+= {u ∈ U t \ Mt : ht(u) ∈ [max {hmin , τ t(u)}, h max ]}.
+
+(2) Within each instance mask, we estimate the object range rt,n 
+
+from a low quantile of the valid back-projected distances from the camera origin. We estimate its planar position from the median position of the nearest samples and group the pixels RGB History 
+
+> Language Instruction & Goal
+
+Current RGB Frame 
+
+> Robot Odometry & Calibration
+
+Refined Multi-Horizon Waypoints & Headings 
+
+> Short → Mid → Long · Soft Prior Only
+
+Brain & Reasoning (VLM) 
+
+Vision Encoder 
+
+> L3 · On-Demand
+
+Multimodal Reasoning & Path Refinement 
+
+Neuro-Symbolic Scene State         
+
+> • person(center, near) →CAUTION
+> • obstacle(left, close) →STOP
+> • sector(right) →CLEAR
+> • geometry_trust →VERIFIED
+
+Metric Perception & Fusion  
+
+> Depth Map Segmentation + Ground
+
+Geometry Fusion · Trust Gate 
+
+> Sensor-Rate
+
+Action Expert 
+
+Fast Vision + Cross-Attention Policy  
+
+> L2 · Sensor-Rate Multiple Candidate Paths
+> Nominal (solid) · Evasive (dashed)
+
+Multi-Tier Caching and Spatial Memory    
+
+> L3 Semantic Cache
+> VLM KV anchor & embedding
+> L2 Latent Context Cache
+> Cached KV + live vision + Δt, Δp
+> L1 Kinematic Plan Cache
+> Pose-relative anchoring & plan reuse (no NN)
+> World Memory
+> Static obstacles · Predicted people Observed free space · Breadcrumbs
+> Miss Escalates Async Update
+
+Safety-Aware Replanning 
+
+Select & Calibrate 
+
+> Static Memory · Predicted People · Goal · Breadcrumbs
+
+Closed-Loop Control & Safety 
+
+> L1 · Control-Rate L1 Tracking & Recovery
+> Yield · Detour Scan
+> Reflex Safety Shield
+> Fail-closed Stop before contact
+> Supervisor
+> Risk & Stagnation
+> Fast Data / Control Async / Soft Prior (Non-Blocking)
+> Cached KV Anchor
+> Δt, Δp
+> (Delay & Ego-Motion)
+> L2 Cache Hit
+> Trigger Refresh Async KV Update
+> Obstacles, People, Observed Free Space & Trust
+> World Memory
+> L1 Plan, Memory & Trust
+> Validated Safe Plan
+
+Ο!
+
+𝐼 !
+
+> If clearance fails, request alternatives
+> Consensus Fusion
+> Clearance Check
+
+Fig. 1. Overview of NeuroSafeNav . Neuro-Symbolic Scene Grounding fuses depth and segmentation to produce metric observations and symbolic scene facts. Multi-Tier Caching and Spatial Memory reuses plans and VLM context while retaining obstacles and observed free space. Safety-Aware Replanning 
+
+checks the nominal path, requests alternatives when clearance fails, and passes the selected path to closed-loop control with a reflex shield. 
+
+in Ogeo 
+
+t into class-agnostic obstacles. A trust gate checks depth coverage, segmentation validity, and camera calibration. 
+
+γt = I[νcov (Dt) ≥ νmin ] γseg 
+
+t γcal 
+
+t . (3) Here, I[·] is the indicator function, νcov (Dt) is the fraction of valid depth pixels, and νmin is the minimum required coverage. The binary flags γseg 
+
+t and γcal 
+
+t indicate valid segmentation and calibration, respectively. Frames with γt = 1 supply static or unclassified obstacle points Pstat 
+
+t and pedestrian points Pped 
+
+t
+
+to spatial memory. The points corresponding to Gt provide free-space evidence only when the floor fit succeeds. 
+
+Neuro-Symbolic Scene State. We convert the fused instances and class-agnostic obstacles into a structured state with N obj 
+
+t
+
+object entries. 
+
+Sns 
+
+t = {(cn, r t,n , ς t,n , α t,n , q t,n )}N obj 
+
+> t
+
+n=1 ∪ { γt}. (4) Each entry records a class label cn (or a generic obstacle label for class-agnostic detections), metric range rt,n , lateral sector ςt,n ∈ {left , center , right }, safety status αt,n , and confidence qt,n based on the number of valid depth samples. Class-dependent range thresholds assign STOP , CAUTION ,or CLEAR , with larger thresholds for pedestrians. Objects with insufficient valid range measurements receive UNKNOWN .For example, a nearby pedestrian in the center sector can be represented as person(center, near) with status 
+
+CAUTION . The scene state can be serialized to condition the VLM at semantic refresh, while the metric observations update spatial memory and support trajectory safety checks. 
+
+B. Multi-Tier Caching and Spatial Memory 
+
+As shown in Fig. 1, NeuroSafeNav reuses motion plans and VLM context at different rates and maintains trusted world-frame observations for trajectory evaluation and recovery. 
+
+Three-Tier Cascade Cache. Each completed VLM pass installs a semantic anchor Aτ = ( Kτ , e τ , τ, ℓ ), containing the cached key–value state Kτ , visual embedding eτ , capture time 
+
+τ , and navigation instruction ℓ. Double buffering keeps the latest completed anchor available to the Action Expert (AE) during refresh. 
+
+Tier 1: Kinematic Plan Cache (Control Rate). For a valid cached plan computed at tp, odometry re-expresses each waypoint wtp,k in the current robot frame: 
+
+wreuse 
+
+t,k = p−1
+
+t ◦ ptp ◦ wtp,k ,
+
+where pt and ptp are the current and plan-time robot-to-world poses, and ◦ denotes rigid-transform composition or application. We discard waypoints behind the robot. Each reuse bypasses an AE forward pass, while control-rate safety checks still apply. 
+
+Tier 2: Latent Context Cache (Camera Rate). When invoked, AE proposes nominal waypoints from current visual features, cached VLM context, relative ego-motion, and anchor age: 
+
+cWnom 
+
+t = πθ
+
+ E(It), K τ , ¯st|τ , ∆tτ t 
+
+,
+
+¯st|τ = ( vt, ∆xτ t , ∆yτ t ), ∆tτ t = t − τ. (5) Here, πθ is the AE policy, E(It) encodes the current RGB frame, vt is robot speed, and (∆ xτ t , ∆yτ t ) is odometric displacement since anchor capture. Tier 3: Semantic Cache (On-Demand Refresh). The VLM asynchronously builds a new anchor from recent RGB frames, 
+
+ℓ, and the neuro-symbolic state Sns  
+
+> t
+
+. Impending expiry, view-point change, or disagreement among AE proposals triggers refresh: 
+
+Φref (t) = I[∆ tτ t ≥ Tcap − ˆτvlm ]
+
+∨ I[cos( et, e τ ) < η vis ]
+
+∨ I[δt > δ hard ∨ ¯δt > δ soft ].
+
+(6) The estimated VLM latency ˆτvlm starts refresh ahead of the anchor age limit Tcap , which decreases under elevated risk or large heading changes. ηvis thresholds cosine similarity between the current embedding et and anchor embedding eτ .The thresholds δhard and δsoft apply to instantaneous and smoothed disagreement δt and ¯δt with earlier, time-aligned AE proposals. 
+
+World-Frame Spatial Memory. Odometry maps trusted ob-servations into four world-frame layers that persist beyond the current camera view. 
+
+Static Obstacles ( Mstat  
+
+> t
+
+). Matching point q increments its confirmation count n+ 
+
+> q
+
+and resets its miss count n− 
+
+> q
+
+. Only in-frustum misses increment n− 
+
+> q
+
+. Points enter safety checks at n+ 
+
+> q
+
+≥ n+min and expire at n− 
+
+> q
+
+≥ n− 
+
+> max
+
+or beyond age or distance limits. We exclude observations near pedestrian trails. 
+
+Pedestrians ( Mped  
+
+> t
+
+). We cluster pedestrian points, associate them with tracks via nearest-neighbour gating, and estimate velocities by regression. Stationary pedestrians remain tracked. For pedestrian i at xi with estimated velocity ˆvi, we predict over horizon ∆t:
+
+ˆxi(t + ∆ t) = xi + ˆ vi min(∆ t, τ cv ),σi(∆ t) = clip  ai(∆ t) + β2[∆ t − τcv ]+, σ min , σ max 
+
+,ai(∆ t) = max {σ0, Q ρσ (Ei) + β1
+
+√∆t}.
+
+(7) Here, τcv caps constant-velocity extrapolation. The uncertainty radius σi uses the ρσ -quantile Qρσ (Ei) of recent one-step residuals Ei and baseline radius σ0. The coefficients β1 and 
+
+β2 govern uncertainty growth, [·]+ denotes the positive part, and σmin and σmax bound the radius. 
+
+Observed Free Space ( Mfree  
+
+> t
+
+). A sliding window stores world-frame floor points from Gt when the frame is trusted and the ground fit succeeds. Unobserved regions remain unknown. 
+
+Revisitation ( Mvisit  
+
+> t
+
+). Visit counts Nvis in a coarse world-frame grid increase faster when progress stalls. For trajectory 
+
+W with |W| waypoints, we penalize visits above N0:
+
+Crevisit (W) = 1
+
+|W| 
+
+X
+
+> w∈W
+
+[Nvis (c(w)) − N0]+, (8) where c(w) is the cell containing waypoint w. This cost discourages repeated traversal during candidate ranking and recovery-target selection. 
+
+C. Safety-Aware Replanning and Closed-Loop Control 
+
+As shown in Fig. 1, spatial memory guides trajectory evaluation and recovery, while a predictive reflex shield checks each motion command during closed-loop tracking. 
+
+Consensus Fusion and Selective Arbitration. Using odom-etry and timestamps, we align recent AE proposals fWj to the current robot frame and time, then fuse them with the latest nominal proposal cWnom  
+
+> t
+
+:
+
+Wfus  
+
+> t
+
+[k] = 
+
+cWnom  
+
+> t
+
+[k] + P 
+
+> j
+
+wj fWj [k]1 + P 
+
+> j
+
+wj
+
+,wj = αj exp( −δ2 
+
+> j
+
+/σ 2 
+
+> c
+
+)I[δj ≤ δgate ].
+
+(9) 
+
+k indexes aligned waypoints, αj weights recent proposals more strongly, and δj measures disagreement with the initial segment of the latest proposal. The scale σc sets sensitivity to disagreement, and δgate sets the acceptance threshold. We check the fused trajectory against static obstacles in 
+
+Mstat  
+
+> t
+
+and pedestrian forecasts from Mped  
+
+> t
+
+. A clearance vio-lation triggers a batched AE pass that generates K alternatives by varying the motion inputs with E(It) and Kτ fixed. We rank alternatives by clearance, deviation from the fused path, goal alignment, curvature smoothness, and revisitation cost 
+
+Crevisit . The selected path rejoins the nominal trajectory be-yond the safety-check horizon when a safe rejoin is available. 
+
+Observed-Space, Space–Time Recovery. Sustained braking, plan exhaustion, or stalled progress triggers space–time A* in Ftrav = Fgnd \ F occ . Here, Fgnd contains observed floor cells from Mfree  
+
+> t
+
+, and Focc contains footprint-inflated static obstacle cells from Mstat  
+
+> t
+
+.A state s = ( i, j, k ) represents cell (i, j ) at arrival time 
+
+tk = t0+k∆τ , where t0 is the search start, ∆τ is the time step, and k∆τ ≤ Thor bounds the search horizon. Eight-connected moves advance time according to traversal speed vr , while a wait advances one step in place. Pedestrian a defines an exclusion disc centered at ˆxa(tk) with radius 
+
+Ra(tk) = rrob + rped + mdyn + βg
+
+√τk
+
++ βpost [τk − τcv ]+ + σa(∆ ta,k ). (10) Here, rrob and rped are the robot and pedestrian radii, mdyn 
+
+is a base clearance margin, and βg and βpost increase the margin with elapsed search time τk = tk − t0. σa(∆ ta,k ) is the forecast uncertainty at tk, where ∆ta,k is measured from the latest track update. Transitions must end in Ftrav and avoid the discs at all interpolated space–time samples. A* uses a bounded node budget, a Euclidean heuristic, and a transition cost of travel distance plus λw for a wait. We rank routes to downstream AE waypoints or the local goal by length, delay, and revisitation cost. If these targets are unreachable, the robot can move to a reachable observed-free frontier and perform a bounded yaw scan. Routes are revalidated against updated memory during execution. 
+
+Closed-Loop Tracking and Predictive Reflex Shield. Apose-aware pure-pursuit controller [3] tracks the selected path to produce the nominal linear and angular command 
+
+νnom = ( vnom , ω nom ). At each control step, the shield rolls out nearby commands ν = ( v, ω ), including in-place pivots, under unicycle dynamics over horizon TH . Let fm,k be the center of footprint circle m of radius rf at rollout time tk.Clearance is 
+
+cstat  
+
+> k
+
+= min 
+
+> m,q
+
+ ∥fm,k − q∥ − rf − ms
+
+,cped  
+
+> k
+
+= min 
+
+> m,a
+
+ ∥fm,k − ˆxa(tk)∥ − rf − ρa,k 
+
+, (11) where q ∈ Mstat  
+
+> t
+
+, ms is the static margin, and ρa,k =
+
+rped + md + σa(∆ ta,k ) inflates the pedestrian radius by dynamic margin md and forecast uncertainty. With ck = min( cstat  
+
+> k
+
+, c ped  
+
+> k
+
+) and current clearance c0, thit (ν)
+
+is the first rollout time when ck < min(0 , c 0 − ϵ0), where ϵ0
+
+allows limited clearance variation during escape from overlap. A command is admissible if thit (ν) > t brake , with 
+
+tbrake =
+
+(
+
+¯v/a dec + τreact , v > v ϵ,τpiv , v ≤ vϵ. (12) 
+
+¯v = max( v, |vnow |), with vnow the measured speed, adec the braking deceleration, and τreact the reaction delay. For near-zero translation ( v ≤ vϵ), τpiv sets the minimum clearance time. The shield ranks admissible commands by proximity to nominal motion, predicted clearance, and smoothness. It re-duces desired speed as risk rises and limits command changes. If no command is admissible, it selects a maximum-clearance escape during overlap and commands a stop otherwise. 
+
+Supervision and Fail-Closed Control. The supervisor uses the nominal command’s predicted violation time to select 
+
+cruise , caution , or evade . Higher risk reduces Tcap in (6) for earlier VLM refresh. Stalls update revisitation memory. Untrusted ( γt = 0 ) or stale geometry suppresses translation (v = 0 ). After a hold, a bounded, slow in-place rotation can reacquire observations following a recoverable sensing failure. IV. E XPERIMENTS 
+
+Experimental Setup. We evaluate NeuroSafeNav in simu-lation on DynaNav with three NVIDIA GeForce RTX 4090 GPUs. All proposed components operate at inference time without additional training or fine-tuning. We report NE, SR, SPL, and CR, following the evaluation protocol of [7].      
+
+> TABLE I DYNA NAV RESULTS ON TES TSET (NE IN M ,OTHERS IN %). P ER METRIC ,
+> BEST AND SECOND -BEST .
+
+Method NE ↓ SR ↑ SPL ↑ CR ↓
+
+Vision-language navigation methods 
+
+Uni-NaVid 15.90 22.35 19.61 49.41 NaVILA 17.20 28.24 25.51 48.24 DualVLN 16.45 30.59 27.82 47.06 OmniVLA 16.53 31.76 28.33 49.41 MobileVLA 16.09 32.94 30.31 45.88 
+
+TIC-VLA variants 
+
+TIC-VLA (Sync.) 16.31 32.94 29.64 41.18 TIC-VLA (no RL) 10.85 47.06 42.41 34.12 TIC-VLA (published) 10.55 55.29 50.29 28.24 TIC-VLA (our rerun) — 52.9 46.8 37.6 
+
+NeuroSafeNav 10.58 58.3 52.3 20.2 
+
+> A dash indicates that mean NE was unavailable because episode 57 logged an invalid navigation error.
+
+TIC-VLA NeuroSafeNav 
+
+0 200 400 600 
+
+CP AE VLM 24.94 601.71 14.47 102.06 161.12 
+
+Mean count per episode 0% 25% 50% 75% 100% CP AE VLM 100% 100% 92.7% 12.0% 0.72% 
+
+Latency relative to TIC-VLA (%)      
+
+> Fig. 2. Inference workload and latency on DynaNav episodes completed by both methods. Top. Mean VLM calls, AE calls, and cached-plan (CP) reuses per episode. Bottom. Mean logged latency relative to the corresponding TIC-VLA baseline. CP latency is relative to TIC-VLA AE latency.
+
+A. Comparison with Other Methods on DynaNav 
+
+As shown in Table I, NeuroSafeNav achieves the highest SR and SPL and the lowest CR among the evaluated methods. Compared with the published TIC-VLA results, NeuroSafe-Nav improves SR from 55 .29% to 58 .3% and SPL from 
+
+50 .29% to 52 .3% , while reducing CR from 28 .24% to 20 .2% .Mean NE remains similar ( 10 .58 m versus 10 .55 m). The lower CR is consistent with the use of depth-based scene grounding and predictive safety checks to detect and avoid obstacles. Replanning when the nominal path is blocked can help the robot resume progress toward the goal, which may contribute to the higher SR and SPL. 
+
+B. Inference Workload and Logged Latency 
+
+Model invocations. The top panel of Fig. 2 reports mean counts per episode across 17 DynaNav episodes completed by both methods. We selected these episodes to cover a range of indoor and outdoor environments in DynaNav. Compared with TIC-VLA, NeuroSafeNav reduces VLM calls from 24.94 to 14.47 (42.0%) and Action Expert (AE) forward passes from 601.71 to 102.06 (83.0%). NeuroSafeNav reuses a cached plan (CP) 161.12 times per episode on average. Each reuse bypasses a new AE forward pass. 
+
+Relative inference latency. The bottom panel of Fig. 2normalizes mean logged VLM and AE latencies to their respective TIC-VLA values. NeuroSafeNav’s VLM latency is 92.7% of the baseline, while its logged AE latency is 12.0% of the baseline. The AE timing boundaries could differ across implementations. Mean worker latency for CP reuse is 0.72% of the logged latency of a TIC-VLA AE forward pass. V. C ONCLUSION 
+
+We presented NeuroSafeNav, an inference-time extension of TIC-VLA that combines metric scene grounding, cache reuse, and spatial memory for language-guided navigation. It replans or waits within observed free space and checks clearance and stopping feasibility during execution. For next step, we will evaluate the framework on a physical robot and assess its robustness to depth errors, odometry drift, and unpredictable pedestrian motion. REFERENCES 
+
+[1] Bhargav Chandaka, Gloria Xinyue Wang, Haozhe Chen, Henry Che, Albert J. Zhai, and Shenlong Wang. Human-like navigation in a world built for humans. In Proceed-ings of The 9th Conference on Robot Learning , volume 305 of Proceedings of Machine Learning Research , pages 1790–1808. PMLR, 2025. URL https://proceedings.mlr. press/v305/chandaka25a.html. [2] An-Chieh Cheng, Yandong Ji, Zhaojing Yang, Zaitian Gongye, Xueyan Zou, Jan Kautz, Erdem Biyik, Hongxu Yin, Sifei Liu, and Xiaolong Wang. NaVILA: Legged robot vision-language-action model for navigation. In 
+
+Proceedings of Robotics: Science and Systems , 2025. doi: 10.15607/RSS.2025.XXI.018. [3] R Craig Coulter. Implementation of the pure pursuit path tracking algorithm. Technical report, 1992. [4] Noriaki Hirose, Catherine Glossop, Dhruv Shah, and Sergey Levine. OmniVLA: An omni-modal vision-language-action model for robot navigation, 2025. URL https://arxiv.org/abs/2509.19480. [5] Noriaki Hirose, Catherine Glossop, Dhruv Shah, and Sergey Levine. AsyncVLA: An asynchronous vla for fast and robust navigation on the edge, 2026. URL https://arxiv.org/abs/2602.13476. [6] Michael Hoy, Alexey S. Matveev, and Andrey V. Savkin. Algorithms for collision-free navigation of mobile robots in complex cluttered environments: Asurvey. Robotica , 33(3):463–497, 2015. doi: 10.1017/ S0263574714000289. [7] Zhiyu Huang, Yun Zhang, Johnson Liu, Rui Song, Chen Tang, and Jiaqi Ma. TIC-VLA: A think-in-control vision-language-action model for robot navigation in dynamic environments. In Proceedings of the 43rd International Conference on Machine Learning , volume 306 of Pro-ceedings of Machine Learning Research , pages 48344– 48367. PMLR, 2026. URL https://proceedings.mlr.press/ v306/huang26cd.html. [8] Jarosław Karwowski, Wojciech Szynkiewicz, and Ewa Niewiadomska-Szynkiewicz. Bridging requirements, planning, and evaluation: A review of social robot nav-igation. Sensors , 24(9):2794, 2024. doi: 10.3390/ s24092794. [9] Dhruv Shah, Bła˙ zej Osi´ nski, Brian Ichter, and Sergey Levine. LM-Nav: Robotic navigation with large pre-trained models of language, vision, and action. In 
+
+Proceedings of The 6th Conference on Robot Learn-ing , volume 205 of Proceedings of Machine Learning Research , pages 492–504. PMLR, 2023. URL https: //proceedings.mlr.press/v205/shah23b.html. [10] Qingzi Wang, Xiyang Wu, Guangyao Shi, Dianwei Chen, Xianfeng Yang, and Dinesh Manocha. Act on what you see: Unlocking safe social navigation in vision-language-action models, 2026. URL https://arxiv.org/abs/2606. 10495. [11] Meng Wei, Chenyang Wan, Jiaqi Peng, Xiqian Yu, Yuqiang Yang, Delin Feng, Wenzhe Cai, Chenming Zhu, Tai Wang, Jiangmiao Pang, and Xihui Liu. Ground slow, move fast: A dual-system foundation model for gen-eralizable vision-and-language navigation, 2025. URL https://arxiv.org/abs/2512.08186. [12] Zhuo Xu, Hao-Tien Lewis Chiang, Zipeng Fu, Mithun George Jacob, Tingnan Zhang, Tsang-Wei Ed-ward Lee, Wenhao Yu, Connor Schenck, David Rendle-man, Dhruv Shah, Fei Xia, Jasmine Hsu, Jonathan Hoech, Pete Florence, Sean Kirmani, Sumeet Singh, Vikas Sindhwani, Carolina Parada, Chelsea Finn, Peng Xu, Sergey Levine, and Jie Tan. Mobility VLA: Mul-timodal instruction navigation with long-context vlms and topological graphs. In Proceedings of The 8th Conference on Robot Learning , volume 270 of Proceed-ings of Machine Learning Research , pages 3866–3887. PMLR, 2025. URL https://proceedings.mlr.press/v270/ xu25b.html. [13] Kai Yang, Zedong Chu, Yingnan Guo, Zhengbo Wang, Shichao Xie, Yanfen Shen, Xiaolong Wu, Xing Li, and Mu Xu. AsyncShield: A plug-and-play edge adapter for asynchronous cloud-based VLA navigation, 2026. URL https://arxiv.org/abs/2604.24086. [14] Jiazhao Zhang, Kunyu Wang, Shaoan Wang, Minghan Li, Haoran Liu, Songlin Wei, Zhongyuan Wang, Zhizheng Zhang, and He Wang. Uni-NaVid: A video-based vision-language-action model for unifying embodied navigation tasks. In Proceedings of Robotics: Science and Systems ,2025. doi: 10.15607/RSS.2025.XXI.013. [15] Yanyan Zhang, Chaoda Song, Vikash Singh, Xinpeng Li, Kai Ye, Zhe Hu, Zhongzhu Pu, Yu Yin, and Vipin Chaudhary. Overcoming dynamics-blindness: Training-free pace-and-path correction for vla models, 2026. URL https://arxiv.org/abs/2605.11459. [16] Gengze Zhou, Yicong Hong, and Qi Wu. NavGPT: Ex-plicit reasoning in vision-and-language navigation with large language models. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 38, pages 7641–7649, 2024. doi: 10.1609/aaai.v38i7.28597.

@@ -1,0 +1,1018 @@
+Title: Dynamic Airspace: A Benchmark for 4D Semantic Occupancy Generation for UAV
+
+URL Source: https://arxiv.org/pdf/2612.08574v1
+
+Published Time: Tue, 08 Dec 2026 01:52:10 GMT
+
+Number of Pages: 19
+
+Markdown Content:
+# Dynamic Airspace: A Benchmark for 4D Semantic Occupancy Generation for UAV 
+
+## Wenli Nong 1,2* Mingkang Zhou 2* Wenzhuo Zhou 2 Yixin Zhang 2
+
+## Lei Wang 3 Tianyu Wang 4 Yue Yao 2† 
+
+> 1
+
+Xi’an Jiaotong University 2Shandong University 3Griffith University 4MBZUAI Flight command examples   
+
+> Ascend + yaw left Forward + hold altitude Descend + yaw right
+
+4D Semantic Occupancy under 6 DoF UAV Motion   
+
+> Motion-conditioned spatiotemporal world modeling for UAVs
+> Scene history 6-DoF trajectory Flight commands
+> Position
+> Orientation
+> roll, pitch, yaw
+
+Existing aerial world models  
+
+> 2D visual prediction Trajectory prediction
+> Limited spatiotemporal modeling
+
+UAV-specific challenges 
+
+> 6-DoF
+> ego-motion
+> Viewpoint
+> change
+> High-speed
+> motion
+> Cross-frame misalignment and inconsistency
+
+Why 4D occupancy world model?    
+
+> Semantics
+> Temporal
+> Explicit 3D semantic scene evolution
+> Ascend
+> Forward
+> hold altitude
+> Descend
+> Dynamics
+> x, y, z
+> Multi-view observations + initial occupancy
+> Planar: Still / Forward / Backward / Strafe-left / Strafe-right
+> Vertical: Level / Ascend / Descend
+> Yaw: Straight / Left / Right
+
+Figure 1. Overview of UAVX. UAVX synchronizes multi-view observations, 6-DoF UAV trajectories, and temporally aligned 4D semantic occupancy sequences. The limitations of existing aerial world models and challenges arising from 6-DoF UAV motion motivate explicit modeling of 3D geometry, semantics, and temporal dynamics. 
+
+## Abstract 
+
+World models are becoming important for UAV embod-ied intelligence, as they enable agents to anticipate fu-ture environmental states before taking actions. How-ever, many existing UAV world models still formulate world prediction primarily as 2D video generation, which over-looks the inherently 3D nature of UAV motion. Unlike ground agents, UAVs move freely in 3D space, and their future prediction should therefore capture 3D dynamic airspace, particularly changes in altitude along the verti-cal axis. Thus, in this paper, we present UAVX, a plat-form collecting large-scale data of dynamic 3D airspace for UAV world modeling. Specifically, we formulate fu-ture airspace prediction as 4D semantic occupancy gen-eration, where the 3D occupancy and semantic state of the environment are predicted over time. We simulate UAV motion with 6-DoF control in large-scale 3D en-vironments. As UAVX moves along 6-DoF trajectories, our system continuously records UAV observations together with the corresponding 4D semantic occupancy evolution, forming a large-scale benchmark for learning and evalu-ating future airspace prediction. Experimentally, we bench-mark six representative methods on UAVX. The results show that existing methods generally struggle with 4D seman-tic occupancy generation under complex 6-DoF UAV mo-tion, with temporal consistency remaining a major chal-lenge. Even the best-performing method, GenieDrive, achieves only 65.31% on the temporal consistency metric. Meanwhile, our benchmark shows that methods that ex-plicitly model the temporal evolution of UAV motion tend to achieve better performance, suggesting that motion-aware temporal modeling is a promising direction for fu-ture UAV world models. The project page is available at 
+
+https://zlsbksdxl.github.io/UAVX-page/ .
+
+> *
+
+Both authors contributed equally to this work as co-first authors. 
+
+> †
+
+Corresponding author. 1arXiv:2612.08574v1 [cs.CV] 5 Dec 2026 1. Introduction 
+
+World models capture the evolution of environmental states under agent actions [7]. They enable embodied agents to anticipate future states and support planning and decision-making. Recent advances in generative and temporal mod-eling have extended world models beyond low-dimensional state prediction. They can now predict visual observa-tions [2, 3] and model structured 3D scenes [1, 29]. Such capabilities are particularly important for UAV embodied intelligence [27, 28]. Unlike ground agents, UAVs oper-ate freely in 3D space and experience continuous changes in position, altitude, orientation, and viewpoint. Effec-tive UAV world models therefore need to reason about free space, static structures, and dynamic actors in the surround-ing airspace. Predicting how this 3D airspace evolves is therefore essential for flight planning, simulation, training, and safety analysis. Scene representation is central to UAV world modeling. A suitable representation should capture not only scene ap-pearance, but also 3D geometry, spatial occupancy, seman-tic structure, and temporal evolution. Visual prediction de-scribes how future observations may appear, but it does not model the structure of the surrounding 3D space. Trajectory prediction focuses on the motion of the UAV itself and pro-vides limited information about environmental evolution. In contrast, 4D semantic occupancy represents 3D geometry and semantic categories as temporally evolving voxel se-quences [1, 16]. It describes what occupies the space, where each element is located, and how the scene changes over time [22, 29]. This makes 4D semantic occupancy a natural representation for modeling future 3D dynamic airspace. Learning coherent 4D semantic occupancy for UAVs re-mains challenging. UAVs can translate along all three spa-tial axes and rotate in roll, pitch, and yaw[28]. Such 6-DoF motion leads to rapid viewpoint changes and large spatial variation across observations[27]. Vertical motion further changes the observed 3D structure, while high-speed flight increases inter-frame variation. Meanwhile, onboard sen-sors often provide only local and sparse observations[5]. Effective modeling therefore requires temporal alignment of observations while accounting for UAV ego-motion. Models also need to distinguish motion-induced changes from actual changes in the environment[22]. As shown in Fig. 1, these factors make spatial alignment and temporal consistency difficult. They motivate a dedicated benchmark for learning and evaluating 4D UAV world models. UAVX provides a platform for 4D UAV world model-ing in dynamic 3D airspace. It supports full 6-DoF UAV control in large-scale 3D urban environments. UAVX col-lects data along continuous flight trajectories with substan-tial changes in position, altitude, orientation, and viewpoint. Along these trajectories, it synchronously records sensor observations, UAV poses, dynamic actor states, and seman-tic occupancy. These records are used to construct tem-porally aligned 4D semantic occupancy sequences. The resulting sequences preserve spatial and temporal continu-ity along each flight trajectory. They provide a foundation for learning and evaluating future airspace prediction un-der complex aerial motion. We evaluate six representative methods on UAVX. All methods are evaluated using unified data splits, voxel representations, and evaluation protocols. The results show that accurate and temporally coherent 4D prediction remains difficult under complex 6-DoF motion. The main failure modes include spatial misalignment, in-complete geometry and semantics, and temporal error ac-cumulation. Methods that explicitly model UAV motion and temporal evolution tend to achieve better performance. These findings highlight the importance of motion-aware temporal modeling for future UAV world models. 
+
+## 2. Related Work 
+
+World models learn predictive representations of envi-ronments and model their evolution under different ac-tions [6, 8, 10]. Early methods focused on latent dynam-ics for model-based planning [8, 9], while recent genera-tive models synthesize future visual observations [3, 17]. However, pixel-level prediction does not explicitly pre-serve 3D geometry, semantic structure, or physical consis-tency [12, 24]. Therefore, structured representations such as occupancy and scene flow have been adopted in embod-ied world models [11, 15, 23]. Compared with image-space predictions, these representations provide explicit spatial states that can be aligned across time and queried for plan-ning [16, 29]. They also offer a common interface for jointly modeling scene geometry, semantic information, and object motion under action-conditioned prediction [12, 29]. Recent studies have further extended world modeling from visual prediction to structured 3D and 4D scene generation, establishing a connection between predictive modeling and temporally evolving spatial representations [1, 12, 21]. 
+
+4D occupancy generation aims to synthesize 3D geom-etry, semantic labels, and temporal evolution as tempo-rally aligned semantic occupancy sequences [12]. Early occupancy methods mainly focused on single-frame 3D semantic reconstruction from multi-view images or depth observations, using voxel-based and tri-perspective repre-sentations to preserve geometric and semantic informa-tion [4, 11, 19, 23]. Recent approaches extend this set-ting to future occupancy prediction and long sequence gen-eration. Cam4DOcc formulates future occupancy predic-tion as a camera-based forecasting problem, while Occ-World predicts future occupancy states directly in occu-pancy space [16, 29]. OccSora further investigates long-sequence 4D semantic occupancy generation with gener-ative modeling, and DynamicCity learns compact latent representations for synthesizing temporally evolving occu-2Traffic Density       
+
+> Low/Medium/High
+> z
+> yx
+> CarlaAir
+> Simulator
+> Initialize
+> Scene
+> Trajectory
+> Replay
+> CARLA Town
+> 6-DoF Trajectory
+> Front Left Right Back Down Front_Down
+
+12-view Semantic LiDAR 
+
+64-beam LiDAR 
+
+> 6-view RGB/Depth/Sementic
+
+Simulator Metadata  
+
+> Actor States Pose&
+> Timestamp
+> 𝑡 − 1
+> 𝑡 + 1
+> 𝑡
+> Camera LiDAR
+> …
+
+Semantic Point Clouds 
+
+> Semantic
+> Refinement
+> Gravity
+> Alignment
+> Camera Verification
+> 𝑂 𝑡−1
+> 𝑂 𝑡
+> 𝑂 𝑡+1
+> Data
+> Packaging
+
+Synchronized Multimodal Data 
+
+Scene Flow  𝐹 𝑡 
+
+Command & Trajectory 
+
+UAVX 
+
+> dataset
+> Voxeli-
+> zation
+> 6 Towns
+> 10 Routes
+> 30 Sequences
+> 34,641 Frames
+
+Figure 2. UAVX platform. Across different towns and traffic densities, the UAV collects multimodal data along 6-DoF trajectories, which are then processed through semantic refinement, gravity alignment, and voxelization to construct 4D semantic occupancy sequences. 
+
+pancy sequences [1, 21]. UniOcc provides a unified frame-work and evaluation protocol for occupancy prediction and forecasting across different settings [22]. However, under complex 6-DoF UAV motion, existing methods struggle to generate accurate and temporally coherent 4D semantic oc-cupancy sequences, highlighting the importance of explic-itly modeling UAV motion and its temporal evolution. 
+
+## 3. The UAVX Platform 
+
+UAVX is a data collection platform for future airspace pre-diction under continuous 6-DoF UAV motion.We imple-ment UAVX in CARLA-Air [26] and replay UAV trajec-tories in large-scale 3D environments while synchronously collecting sensor observations, UAV poses, and scene states. As illustrated in Fig. 2, we further construct tem-porally aligned 4D semantic occupancy sequences together with the corresponding UAV trajectories and flight com-mands, providing the data required for learning and eval-uating future airspace prediction. 
+
+Problem setup. UAV world modeling requires a represen-tation of 3D space and its temporal evolution. UAVs can move freely with 6-DoF motion, including translation along three spatial axes and rotation in roll, pitch, and yaw, expos-ing them to different spatial structures and viewpoints. Ve-hicles, pedestrians, and other dynamic actors continuously change the surrounding environment. Future airspace pre-diction should capture both 3D spatial occupancy and its evolution over time. We formulate future airspace predic-tion as 4D semantic occupancy generation. A sequence of length T is represented as O1: T = {O t}Tt=1 , where Ot de-notes semantic occupancy state at time t. This representa-tion describes 3D geometry, semantic categories, and tem-poral evolution. In UAVX, each occupancy frame is asso-ciated with the corresponding UAV pose, allowing scene evolution to be modeled under continuous aerial motion. 
+
+3.1. 6-DoF Simulation 
+
+CARLA-Air [26] provides a unified simulation environ-ment that combines large-scale CARLA urban scenes and dynamic traffic with multirotor UAV simulation. Building on this environment, UAVX replays UAV trajectories and synchronously records the data required for future airspace prediction. At time step t, the UAV state is represented as 
+
+ξt = ( xt, y t, z t, ϕ t, θ t, ψ t), where (xt, y t, z t) denotes posi-tion, and ϕt, θt, and ψt denote roll, pitch, and yaw, respec-tively. The corresponding rigid-body pose is 
+
+Pt =
+
+Rt tt
+
+0⊤ 1
+
+
+
+∈ SE (3) , (1) where tt = ( xt, y t, z t)⊤ is the UAV translation and Rt ∈
+
+SO (3) describes its orientation. Under the ZYX Euler-angle convention, Rt = Rz (ψt)Ry (θt)Rx(ϕt), where Rx,
+
+Ry , and Rz are rotations around the corresponding axes. A trajectory of length T is represented by τ1: T = {ξt}Tt=1 .Using the first frame as reference, the relative UAV pose is 
+
+∆P1→t = P−11 Pt. (2) Here, ∆P1→t represents the UAV ego-motion from the first frame to time t, including both translation and rotation. The resulting relative pose sequence provides a consistent ge-ometric description of UAV motion across the trajectory, which is used to relate observations across time. UAVX includes multiple UAV trajectories across differ-ent towns. To further diversify the dynamic environment, each trajectory is replayed under low, medium, and high traffic densities, while the UAV trajectory itself is kept un-changed. During replay, UAVX synchronously records six-view RGB, depth, and semantic images, an onboard LiDAR scan, and the UAV pose at each time step. We also record the poses, velocities, and 3D bounding boxes of surround-ing vehicles and pedestrians to describe their temporal evo-lution. In addition, twelve semantic LiDARs are used to 3T = 1  T = 8  T = 16  T = 24    
+
+> T = 1 T = 8 T = 16 T = 24
+
+Pitch 0 ° Pitch 0 ° Pitch 30 ° Pitch 30 °
+
+> Gravity alignment
+> preserves voxel
+> consistency.
+> UAV attitude
+> changes cause severe
+> voxel distortion.
+
+Gravity Alignment   
+
+> Before gravity
+> alignment
+> Gravity -aligned
+> frame Figure 3. Effect of gravity alignment. UAV attitude changes, especially variations in pitch and roll, can cause severe distortion in UAV-centered voxel representations. Gravity alignment removes these attitude variations while preserving UAV position and heading, resulting in more consistent voxel structures across time.
+
+provide dense observations for constructing the correspond-ing semantic occupancy. All data at each time step are aligned to the same CARLA frame. 
+
+3.2. 4D Occupancy Construction 
+
+As shown in Fig. 2, UAVX constructs 4D semantic occu-pancy sequences from synchronized observations and scene states. At each time step, point clouds from different view-points are transformed into a common reference frame and fused. Synchronized semantic images and depth maps are then used to refine unreliable semantic labels. A label is updated only when its projection and depth are consistent with the observations and no semantic conflict occurs across views. This process preserves the spatial locations of exist-ing points. Before voxelization, we apply gravity alignment to handle UAV attitude changes. Let q be a 3D point in the world coordinate system. Its coordinates in the gravity-aligned frame at time t are 
+
+qgt = Rz (ψt)⊤ (q − tt) , (3) where qgt denotes the point in the gravity-aligned frame. This frame follows the UAV position and heading but does not inherit its roll and pitch. As shown in Fig. 3, gravity alignment reduces voxel distortion caused by UAV attitude changes and preserves spatial consistency across time. The aligned points are then discretized into a UAV-centered se-mantic voxel grid, where LiDAR ray tracing is used to es-timate free space and regions without observational support remain invalid. Multi-frame static information further sup-plements sparsely observed structures, while synchronized actor states provide correspondences for moving objects and scene flow. The occupancy grids, validity masks, rel-ative poses, and scene flow are then organized into tempo-rally aligned 4D semantic occupancy sequences. Each se-quence is associated with the corresponding UAV trajectory and flight commands. Based on this construction pipeline, UAVX contains 34,641 synchronized frames across differ-ent towns, flight routes, and traffic conditions. Fig. 4 sum-marizes the dataset statistics, including dynamic actor dis-tributions and UAV motion commands. 
+
+## 4. Evaluation Protocol 
+
+To comprehensively evaluate 4D semantic occupancy mod-els for UAV world modeling, we organize the evaluation into four complementary dimensions: Reconstruction Met-rics measure the preservation of spatial geometry and se-mantic categories; Temporal Consistency Metrics assess scene stability under full 6-DoF UAV ego-motion and legit-imate object motion; Generation Distribution Quality Met-rics evaluate the realism, similarity, coverage, and diversity of generated occupancy distributions; and Conditional Gen-eration and Control Metrics measure trajectory following, command following, and physical validity. All evaluations follow a unified protocol with the same semantic taxonomy, voxel grid, clip definition, and data split. 
+
+4.1. Reconstruction Metrics 
+
+Two complementary reconstruction metrics are used. Sur-face F @1 v measures boundary displacement and thin-structure loss at the physical voxel resolution, whereas Change IoU measures if the model preserves actual occu-pancy changes after compensating for UAV ego-motion. 
+
+Surface F@1v . For each frame, let Pt and Gt denote the predicted and ground-truth occupied/free interface point sets. With d(p, G t) = min g∈Gt ∥p − g∥2 and τ =max( vx, v y , v z ), the one-voxel surface score is the mean frame-level harmonic mean of the directed surface precision 4Dataset Splits   
+
+> UAV
+> N = 34,641
+> Low
+> 23,241 (67.1%)
+> 5,985 (17.3%)
+> 5,415 (15.6%)
+> Train Validation Test
+
+Dynamic Actors by Traffic Density      
+
+> Medium
+> High
+> 5.05
+> 010 20 30 40 50
+> Vehicles
+> Pedestrians
+
+UAV Motion Command Distribution      
+
+> Planar
+> Vertical
+> Yaw
+> 11.3%
+> Stationary
+> 59.6%
+> Forward
+> 8.3%
+> Backward
+> 11.3%
+> Left
+> 9.5%
+> Right
+> 21.7%
+> Altitude Hold
+> 49.2%
+> Ascend
+> 29.2%
+> Descend
+> 9.1%
+> Heading Hold
+> 82.5%
+> Left
+> 8.3%
+> Right
+> 020 40 60 80 100
+> Proportion of 16-Frame Windows (%) Average Count per Frame within 120 m
+> Frames
+
+(a)  (b)  (c) 
+
+> 8.60
+> 12.75
+> 24.01
+> 23.74
+> 48.67
+
+Figure 4. Dataset Statistics of UAVX. (a) Frame distribution across the town-disjoint training, validation, and test sets. (b) Frame-averaged numbers of vehicles and pedestrians within 120 m of the UAV across all 30 route–density sequences, grouped by traffic density. (c) Distributions of planar, vertical, and yaw commands over 11,397 unique 16-frame trajectory windows. Table 1. Summary of representative methods on the UAVX benchmark. Results are grouped by reconstruction, generation, and conditional control, covering semantic fidelity, distributional quality, temporal consistency, and adherence to commands and trajectories. 
+
+Method Venue Recon. Generation Conditional control mIoU (%) ↑
+
+mIoU (%) ↑
+
+FID 3D
+
+↓
+
+KID 3D
+
+↓
+
+BG-Cons. (%) ↑
+
+FGSC (%) ↑
+
+Mean axis (%) ↑
+
+Joint (%) ↑
+
+ADE (m) 
+
+↓
+
+FDE (m) 
+
+↓
+
+OccSora [21] arXiv ’24 8.59 0.58 31.625 0.679 28.30 46.08 46.39 21.58 2.618 5.216 OccWorld [29] ECCV ’24 35.61 18.35 2.476 0.019 52.07 48.13 65.61 57.64 1.527 3.095 
+
+SemCity [13] CVPR ’24 66.55 0.56 12.142 0.165 0.50 15.32 30.53 1.72 3.681 6.396 DynamicCity [1] ICLR ’25 56.82 17.42 1.587 0.019 40.66 52.49 60.22 39.27 1.960 3.886 UniScene [14] CVPR ’25 53.66 8.73 11.720 0.275 43.78 44.24 58.92 40.27 1.665 3.232 GenieDrive [25] CVPR ’26 67.02 38.20 2.499 0.034 61.59 69.03 73.14 64.76 1.834 3.807 
+
+P 1vt and recall R1vt (detailed definitions are in Appendix B): 
+
+F @1 v = 1
+
+Nframes 
+
+X
+
+> t
+
+2P 1vt R1vt
+
+P 1vt + R1vt
+
+. (4) 
+
+Change-region IoU. Let Wt warp frame t + 1 into frame t
+
+using the frozen relative SE(3) pose, and define the ground-truth and predicted change masks by ∆t(Y ) = 1[Yt̸ =
+
+Wt(Yt+1 )] . The change-region score is 
+
+ChgIoU t = IoU  ∆t( ˆY ), ∆t(Y ), (5) computed over the 15 adjacent pairs of a 16-frame clip and restricted to their common valid region. The detailed derivations, masking rules, and aggregation procedures are provided in the Appendix. 
+
+4.2. Temporal Consistency Metrics 
+
+This subsection focuses on three complementary tempo-ral metrics. BG-Cons. measures the stability of static background classes after full 6-DoF ego-motion compen-sation. FGSC measures whether moving objects preserve their shape after translation and rotation are removed. Sem-Flicker measures semantic changes in regions that should remain stable. Following UniOcc [22], all three metrics use the UAVX taxonomy and full relative SE(3) alignment. 
+
+BG-Cons. Let Ωt be the common valid region after warp-ing, S the frozen set of static classes, and Bst the voxel mask for class s. The class-aware background consistency is 
+
+BG -Cons . = 1
+
+T − 1 
+
+> T−1
+
+X
+
+> t=1
+
+1
+
+|S|
+
+X
+
+> s∈S
+
+× IoU Ωt
+
+ Bst , Warp( Bst+1 , T t←t+1 ) .
+
+(6) 
+
+FGSC. For dynamic objects, direct overlap would incor-rectly penalize legitimate motion. Let Ikt be the voxel mask of dynamic instance k and Kt the set of instances associ-ated across frames t and t + 1 . After removing translation and rotation, the foreground shape consistency is 
+
+FGSC = 1
+
+T − 1 
+
+> T−1
+
+X
+
+> t=1
+
+1
+
+|Kt|
+
+X
+
+> k∈Kt
+
+IoU  Ikt , Align( Ikt+1 ) , (7) which measures shape preservation. 
+
+SemFlicker. Define the stable region as Stable t = Ω t ∩{Yt = Wt(Yt+1 )} ∩ StaticRegion t. The semantic flicker 530 40 50 60                                  
+
+> BG-Cons ↑
+> 0246810 12 14 0.0 0.5 40 60
+> FGSC ↑
+> 0246810 12 14 10 20 6810 12 14
+> SemFlicker ↓
+> 0246810 12 14 020246810 12 14 0.0 0.1 0.2 0.3 0.4 0.5 0.6
+> mIoU ↑
+> DynamicCity GenieDrive OccSora OccWorld SemCity UniScene
+> Frame index
+
+Figure 5. Frame-wise temporal consistency and semantic fidelity on the UAVX test set. From left to right, the four panels show BG-Cons., FGSC, SemFlicker, and semantic mIoU across the 16-frame horizon. BG-Cons. and FGSC measure static background and dynamic-object shape stability after motion compensation, whereas SemFlicker measures semantic label changes in stable regions. Table 2. Reconstruction performance on the UAVX test set. We compare semantic overlap, geometric fidelity, change localization, and temporal consistency in reconstructed occupancy. 
+
+Method mIoU (%) ↑ bIoU (%) ↑ F @1 v ↑ ChgIoU ↑ BG-Cons. ↑ FGSC ↑ SemFlicker ↓
+
+OccSora [21] 8.59 22.94 19.70 2.83 34.30 45.98 8.38 OccWorld [29] 35.61 53.29 59.62 15.03 54.24 52.77 8.43 SemCity [13] 66.55 51.05 66.16 26.80 61.11 64.50 4.20 
+
+DynamicCity [1] 56.82 64.93 78.30 18.11 61.65 66.18 7.14 UniScene [14] 53.66 62.63 75.64 21.94 54.47 61.94 7.96 GenieDrive [25] 67.02 73.10 85.65 29.75 56.28 67.18 6.63 score is 
+
+SemFlicker = 1
+
+T − 1 
+
+> T−1
+
+X
+
+> t=1
+
+×
+
+P 
+
+> v∈Stable t
+
+1[ ˆYt(v)̸ = Warp( ˆYt+1 )( v)] 
+
+|Stable t| .
+
+(8) The derivations of the motion transform, class macro-averaging, instance association, stable-region construction, and edge-case handling are provided in the Appendix. 
+
+4.3. Generation Distribution Quality Metrics 
+
+Following DynamicCity [1], we use FID, KID, Precision, Recall, and Inception Score (IS) for both 2D and 3D eval-uation to assess the realism, distributional similarity, cov-erage, and diversity of generated occupancy clips. For 2D evaluation, we first render 3D occupancy clips into 2D im-ages and then compute the metrics using image features. InceptionV3 [20] is used to compute IS and extract 2048-dimensional features for FID and KID, while VGG-16 [18] provides 512-dimensional features for Precision and Re-call. For 3D evaluation, we apply global average pooling to the output of the final downsampling block of a seman-tic MinkowskiUNet to obtain 256-dimensional features for FID, KID, Precision, and Recall. We also use this network to compute IS. Because covariance estimates for Precision and Recall are unstable in high dimensions with limited samples, we apply PCA only to those metrics, retaining 16 Planar Vertical Yaw Mean axis Joint 20 40 60 80 100 
+
+Models 
+
+> OccSora OccWorld SemCity DynamicCity UniScene GenieDrive
+
+Figure 6. Recognition accuracy (%). Higher values indicate more reliable recognition across control dimensions. 
+
+dimensions for 2D and 10 for 3D. Metric definitions and computation details are provided in the Appendix. 
+
+4.4. Conditional Generation and Control Metrics 
+
+Trajectory conditioning. We evaluate trajectory-conditioned generation in 3D space using position, trans-lational velocity, and yaw errors. Position ADE and FDE quantify average and final 3D displacement drift, respec-tively; velocity MAE measures errors in the three transla-tional velocity components; and wrapped Yaw MAE mea-sures the shortest angular discrepancy. Lower values indi-cate more accurate trajectory following. 
+
+Command conditioning. We evaluate command-conditioned generation by testing whether generated oc-6Table 3. Generation performance on the UAVX test set. We compare semantic fidelity and temporal consistency under each method’s conditioning setting. SemCity lacks temporal modeling and consequently performs poorly on this task. 
+
+Method Condition Semantic fidelity Temporal consistency mIoU (%) ↑ bIoU (%) ↑ BG-Cons. ↑ FGSC ↑ SemFlicker ↓
+
+OccSora [21] Trajectory 0.58 2.88 28.30 46.08 1.32 
+
+OccWorld [29] History 18.35 36.04 52.07 48.13 8.82 SemCity [13] Single-frame 0.56 4.40 0.50 15.32 13.67 DynamicCity [1] History + trajectory 17.42 29.47 40.66 52.49 10.96 UniScene [14] BEV layout 8.73 12.77 43.78 44.24 5.06 GenieDrive [25] Current occupancy + control 38.20 52.98 61.59 69.03 5.88   
+
+> Table 4. Distributional quality of 4D occupancy generation . We report 2D and 3D IS, FID, KID, and distribution precision and recall to assess realism, distributional similarity, and coverage.
+
+Method IS 2D ↑ FID 2D ↓ KID 2D ↓ P2D ↑ R2D ↑ IS 3D ↑ FID 3D ↓ KID 3D ↓ P3D ↑ R3D ↑
+
+OccSora [21] 1.008 616.812 4.609 0.222 0.000 2.635 31.625 0.679 0.107 0.225 OccWorld [29] 1.010 48.829 0.162 0.943 0.060 1.256 2.476 0.019 0.887 0.440 SemCity [13] 1.014 25.253 0.059 0.719 0.169 1.322 12.142 0.165 0.391 0.546 DynamicCity [1] 1.007 16.885 0.062 0.991 0.068 1.129 1.587 0.019 0.907 0.586 UniScene [14] 1.007 304.984 1.827 0.752 0.000 1.727 11.720 0.275 0.361 0.113 GenieDrive [25] 1.010 31.520 0.107 0.964 0.422 1.201 2.499 0.034 0.868 0.601 
+
+cupancy follows the requested planar, vertical, and yaw commands. A frozen three-head recognizer computes per-command accuracy, macro accuracy for each axis, and Joint exact match, where all three axis labels must be cor-rect for the same clip. Per-command results are macro-averaged; the raw axis and Joint accuracies are then chance-normalized using rates 1/5, 1/3, 1/3, and 1/45 , respec-tively, and the mean normalized axis score is weighted equally with the normalized Joint score. The recognizer is trained only on ground-truth training clips, while col-lision, out-of-bounds, kinematic-violation, and instance-interpenetration rates are reported separately as physical-validity diagnostics. The exact normalization, aggregation, and edge-case handling are detailed in the Appendix. 
+
+## 5. Experiments 
+
+We evaluate six representative methods using data collected with the UAVX platform. The evaluation covers occupancy reconstruction, occupancy generation, and conditional con-trol. Using the quantitative results in Table 1, we analyze reconstruction fidelity, generation quality, temporal consis-tency, and adherence to specified trajectories and motion commands. Qualitative comparisons further examine how well scene structure and foreground details are preserved over the generation horizon. Additional experimental re-sults, including comparisons of reconstruction and genera-tion efficiency, are provided in the Appendix. 
+
+5.1. Experimental Setup 
+
+Benchmark and Dataset. We collect 34,641 synchro-nized frames with the UAVX platform across six towns, ten flight routes, and three traffic densities (low, medium, and high), and partition them into town-disjoint training (23,241 frames), validation (5,985 frames), and test (5,415 frames) splits. Through the platform’s gravity-aligned voxelization pipeline, continuous 6-DoF flight streams are packaged into 16-frame clips at 10 Hz ( 1.5 s horizon, yielding 5,940 test clips) on a 128 ×128 ×64 grid covering [−25 .6, 25 .6] m hor-izontally and [−30 .0, 10 .0] m vertically ( [0 .4, 0.4, 0.625] mresolution) under a unified 12-class semantic taxonomy. Full coordinate conventions and clip specifications are pro-vided in the Appendix. 
+
+Baselines and Conditioning Setup. We evaluate six repre-sentative methods: static triplane diffusion (SemCity [13], serving as a single-frame reference), autoregressive fore-casting (OccWorld [29] and GenieDrive [25]), and 4D con-ditional diffusion (OccSora [21], DynamicCity [1], and UniScene [14]). All models are trained from scratch on the training split of the collected dataset using NVIDIA GeForce RTX 4090 GPUs. For occupancy reconstruction, we evaluate each method’s tokenizer or autoencoder. For future generation and conditional control, different meth-ods rely on different conditioning inputs, such as past occu-pancy, flight trajectories, or control commands. We there-fore retain each method’s original conditioning setup to evaluate its conditional generation capability. 
+
+5.2. Quantitative Results 
+
+Reconstruction. The UAV occupancy reconstruction re-sults show that frame-wise methods can achieve high spa-tial reconstruction accuracy. As shown in Table 2, Ge-nieDrive [25] and SemCity [13] independently encode each 7Groud-Truth GenieDrive            
+
+> T = 1 T = 6 T = 11 T = 16 Figure 7. Qualitative comparison of 4D semantic occupancy generation. Ground-truth occupancy (top) and GenieDrive out-puts (bottom) are shown at frames T= 1 ,6,11 ,and 16 .
+
+frame and achieve the two highest semantic mIoU scores. DynamicCity [1] jointly compresses clips into spatial and temporal planes, obtaining lower semantic mIoU than these two methods but the highest background consistency. This contrast suggests that voxel-level semantic recovery and cross-frame structure preservation may favor different rep-resentation designs. Specifically, these frame-wise en-coders better preserve spatial information, whereas joint temporal compression better maintains temporal consis-tency in downstream generation and reduces the number of latent elements to predict. A promising direction is to preserve spatial geometry and motion information within a compact temporal representation, with the aim of improv-ing both generation efficiency and temporal consistency. 
+
+Generation. The main difficulty in UAV occupancy gen-eration is maintaining accurate and temporally consistent scene evolution as the prediction horizon increases. As shown in Fig. 5, frame-wise semantic accuracy declines markedly for OccWorld [29], DynamicCity [1], and Ge-nieDrive [25], while background and foreground consis-tency also decline or fluctuate. Table 3 shows that, un-der their native conditioning settings, history-conditioned OccWorld [29] and DynamicCity [1], along with current-occupancy-conditioned GenieDrive [25], outperform the re-maining references in overall semantic accuracy and fore-ground shape consistency. This suggests the value of ob-served 3D scene context, but these overall advantages do not translate into stable prediction throughout the sequence. The distributional results in Table 4 further illustrate this gap: DynamicCity [1] achieves the best 3D FID and pre-cision, whereas GenieDrive [25] leads paired accuracy and 3D recall, yet both still exhibit decreasing frame-wise ac-curacy. These results indicate that existing methods still struggle to use observed scene information to preserve cor-rect scene content and dynamics while maintaining tempo-ral consistency throughout UAV 4D occupancy generation, particularly at longer prediction horizons. 
+
+UAV Conditional Control. We evaluate whether gener-ated UAV occupancy sequences follow specified trajecto-ries and commands through trajectory recovery and com-mand recognition, respectively. The results reveal limita-tions in both forms of conditional control. As shown in Ta-                                            
+
+> Table 5. Trajectory recovery performance on the UAVX test set. We compare position, velocity, and orientation errors between trajectories recovered from generated occupancy and ground truth.
+> Method ADE FDE Velocity MAE Yaw MAE roll MAE pitch MAE (m) ↓(m) ↓(m/s) ↓(◦)↓(◦)↓(◦)↓
+> OccSora [21] 2.618 5.216 1.415 2.52 2.52 1.96 OccWorld [29] 1.527 3.095 1.044 2.040 2.545 1.999 SemCity [13] 3.681 6.396 4.560 3.74 3.31 3.20 DynamicCity [1] 1.960 3.886 1.279 2.408 2.566 1.950
+> UniScene [14] 1.665 3.232 1.172 1.569 2.596 2.088 GenieDrive [25] 1.834 3.807 1.109 1.931 2.536 2.058
+
+ble 5, trajectory-conditioned OccSora [21] and DynamicC-ity [1] still incur FDEs of 5.216 m and 3.886 m, respectively, indicating meter-scale endpoint deviations from the refer-ence trajectories. For command conditioning, Fig. 6 shows that even the strongest method, GenieDrive [25], achieves a joint recognition accuracy of 64.76%, indicating difficulty in simultaneously matching planar, vertical, and yaw com-mands. For methods without explicit motion conditions, these scores serve as motion diagnostics. Reliable adher-ence to trajectories and commands remains a major chal-lenge for existing methods in UAV occupancy generation. 
+
+5.3. Qualitative Results 
+
+GenieDrive [25] captures the coarse road layout but does not consistently preserve foreground structure across the generated frames (Fig. 7). In particular, objects visible at 
+
+T = 1 and T = 6 become incomplete or disappear at 
+
+T = 11 and T = 16 . Viewed as a whole, the generated sequence preserves the broad scene layout but tends to lose geometric detail and dynamic content, reflecting the diffi-culty of maintaining spatial fidelity and temporal consis-tency under continuously changing aerial viewpoints. To-gether with the quantitative results, these observations in-dicate that occupancy generation methods developed for ground environments still struggle to handle UAV motion, highlighting the need to develop methods tailored to UAV scenarios. To this end, we provide the UAVX platform, which enables continuous collection of synchronized obser-vations, UAV poses, dynamic actor states, and semantic oc-cupancy. The platform supports systematic investigation of these limitations and the development of more accurate and temporally consistent 4D UAV world models. 
+
+## 6. Conclusion 
+
+In this work, we introduced UAVX, a simulation-based data collection platform for 4D semantic occupancy generation under continuous 6-DoF UAV motion. Using the collected data, we benchmarked six representative methods on oc-cupancy reconstruction, future generation, and conditional 8control. The results show that accurate and temporally con-sistent 4D occupancy generation and reliable adherence to trajectories and commands remain major challenges in UAV scenarios. These challenges motivate motion-aware tempo-ral modeling and improved trajectory and command con-ditioning as important directions for future research. By providing synchronized data and a unified evaluation proto-col, UAVX lays a foundation for developing more accurate, temporally consistent, and controllable UAV world models. 
+
+LLM Usage Statement 
+
+In this work, we used generative AI tools to assist in writing and editing software code, and to edit the manuscript for clarity, grammar, and readability. We did not use genera-tive AI tools to generate synthetic datasets, develop theoret-ical models or conceptual frameworks, formulate or prove mathematical claims, propose or refine hypotheses, design or evaluate research methodology or experiments, clean or reformat datasets, perform qualitative or thematic analysis, or interpret results. All other required disclosure tasks are not applicable to this work. We reviewed and verified all AI-assisted translations, code, and manuscript edits for ac-curacy, correctness, and consistency with the research. We take full responsibility for the final content of this work, in-cluding all text, claims, and artifacts produced with the aid of generative AI. 
+
+## References 
+
+[1] Hengwei Bian, Lingdong Kong, Haozhe Xie, Liang Pan, Yu Qiao, and Ziwei Liu. Dynamiccity: Large-scale 4d occu-pancy generation from dynamic scenes. In International Conference on Learning Representations , 2025. 2, 3, 5, 6, 7, 8, 15, 18 [2] Tim Brooks, Bill Peebles, Connor Holmes, Will DePue, Yufei Guo, Li Jing, David Schnurr, Joe Taylor, Troy Luhman, Eric Luhman, Clarence Ng, Ricky Wang, and Aditya Ramesh. Video generation models as world sim-ulators. https : / / openai . com / index / video -generation - models - as - world - simulators/ ,2024. OpenAI technical report. 2 [3] Jake Bruce, Michael Dennis, Ashley Edwards, Jack Parker-Holder, Yuge Shi, et al. Genie: Generative interactive envi-ronments. arXiv preprint arXiv:2402.15391 , 2024. 2 [4] Anh-Quan Cao and Raoul de Charette. Monoscene: Monoc-ular 3d semantic scene completion. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2022. 2 [5] Markus Gross, Sai B. Matha, Aya Fahmy, Rui Song, Daniel Cremers, and Henri Meeß. Occufly: A 3d vision benchmark for semantic scene completion from the aerial perspective. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 21474–21485, 2026. 2[6] David Ha and J¨ urgen Schmidhuber. World models. arXiv preprint arXiv:1803.10122 , 2018. 2 [7] David Ha and J¨ urgen Schmidhuber. Recurrent world models facilitate policy evolution. arXiv:1809.01999, 2018. 2 [8] Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Ville-gas, David Ha, Honglak Lee, and James Davidson. Learning latent dynamics for planning from pixels. In Proceedings of the 36th International Conference on Machine Learning ,pages 2555–2565. PMLR, 2019. 2 [9] Danijar Hafner, Timothy Lillicrap, Mohammad Norouzi, and Jimmy Ba. Dream to control: Learning behaviors by latent imagination. arXiv preprint arXiv:1912.01603 , 2019. 2 [10] Danijar Hafner, Jurgis Pasukonis, Jimmy Ba, and Timothy Lillicrap. Mastering diverse domains through world models. 
+
+arXiv preprint arXiv:2301.04104 , 2023. 2 [11] Junjie Huang et al. Tri-perspective view for vision-based 3d semantic occupancy prediction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2023. 2 [12] Lingdong Kong, Yu Yang, Jianbiao Mei, Youquan Liu, Ao Liang, Dekai Zhu, Dongyue Lu, Wei Yin, Xiaotao Hu, Mingkai Jia, Junyuan Deng, Kaiwen Zhang, Yang Wu, Tianyi Yan, Shenyuan Gao, Song Wang, Linfeng Li, Liang Pan, Yong Liu, Jianke Zhu, Wei Tsang Ooi, Steven C. H. Hoi, and Ziwei Liu. 3D and 4D world modeling: A survey. 
+
+arXiv preprint arXiv:2509.07996 , 2025. 2 [13] Jumin Lee, Sebin Lee, Changho Jo, Woobin Im, Juhyeong Seon, and Sung-Eui Yoon. Semcity: Semantic scene genera-tion with triplane diffusion. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,2024. 5, 6, 7, 8, 15, 18 [14] Bohan Li, Jiazhe Guo, Hongsi Liu, Yingshuang Zou, Yikang Ding, Xiwu Chen, Hu Zhu, Feiyang Tan, Chi Zhang, Tiancai Wang, Shuchang Zhou, Li Zhang, Xiaojuan Qi, Hao Zhao, Mu Yang, Wenjun Zeng, and Xin Jin. Uniscene: Unified occupancy-centric driving scene generation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pat-tern Recognition , 2025. 5, 6, 7, 8, 15, 18 [15] Xingyu Liu, Charles R. Qi, and Leonidas J. Guibas. Flownet3d: Learning scene flow in 3d point clouds. In Pro-ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2019. 2 [16] Junyi Ma, Xieyuanli Chen, Jiawei Huang, Jingyi Xu, Zhen Luo, Jintao Xu, Weihao Gu, Rui Ai, and Hesheng Wang. Cam4docc: Benchmark for camera-only 4d occupancy fore-casting in autonomous driving applications. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pat-tern Recognition , 2024. 2 [17] OpenAI. Video generation models as world simulators, 2024. Technical report. 2 [18] Karen Simonyan and Andrew Zisserman. Very deep convo-lutional networks for large-scale image recognition. In In-ternational Conference on Learning Representations , 2015. 6[19] Shuran Song, Fisher Yu, Andy Zeng, Angel X. Chang, Manolis Savva, and Thomas Funkhouser. Semantic scene completion from a single depth image. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recogni-tion , 2017. 2 
+
+9[20] Christian Szegedy, Vincent Vanhoucke, Sergey Ioffe, Jon Shlens, and Zbigniew Wojna. Rethinking the inception archi-tecture for computer vision. In Proceedings of the IEEE Con-ference on Computer Vision and Pattern Recognition , pages 2818–2826, 2016. 6 [21] Lening Wang, Wenzhao Zheng, Yilong Ren, Han Jiang, Zhiyong Cui, Haiyang Yu, and Jiwen Lu. Occsora: 4d occupancy generation models as world simulators for au-tonomous driving. arXiv preprint arXiv:2405.20337 , 2024. 2, 3, 5, 6, 7, 8, 15, 18 [22] Yuping Wang, Xiangyu Huang, Xiaokang Sun, Mingxuan Yan, Shuo Xing, Zhengzhong Tu, and Jiachen Li. Uniocc: A unified benchmark for occupancy forecasting and prediction in autonomous driving. In Proceedings of the IEEE/CVF International Conference on Computer Vision , pages 25560– 25570, 2025. 2, 3, 5 [23] Yiming Wei et al. Surroundocc: Multi-camera 3d occu-pancy prediction for autonomous driving. In Proceedings of the IEEE/CVF International Conference on Computer Vi-sion , 2023. 2 [24] Huaiyuan Xu, Junliang Chen, Shiyu Meng, Yi Wang, and Lap-Pui Chau. A survey on occupancy perception for au-tonomous driving: The information fusion perspective. arXiv preprint arXiv:2405.05173 , 2024. 2 [25] Zhenya Yang, Zhe Liu, Yuxiang Lu, Liping Hou, Chenxuan Miao, Siyi Peng, Bailan Feng, Xiang Bai, and Hengshuang Zhao. GenieDrive: Towards physics-aware driving world model with 4d occupancy guided video generation. In Pro-ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2026. 5, 6, 7, 8, 15, 18 [26] Tianle Zeng, Yanci Wen, and Hong Zhang. CARLA-Air: Fly drones inside a CARLA world – a unified infrastructure for air-ground embodied intelligence. arXiv:2603.28032, 2026. 3[27] Weichen Zhang, Peizhi Tang, Xin Zeng, Fanhang Man, Shi-quan Yu, Zichao Dai, Baining Zhao, Hongjin Chen, Yu Shang, Wei Wu, Chen Gao, Xinlei Chen, Xin Wang, Yong Li, and Wenwu Zhu. Aerial world model for long-horizon visual generation and navigation in 3d space. arXiv preprint arXiv:2512.21887 , 2025. 2 [28] Baining Zhao, Rongze Tang, Mingyuan Jia, Ziyou Wang, Fanhang Man, Xin Zhang, Yu Shang, Weichen Zhang, Wei Wu, Chen Gao, Xinlei Chen, and Yong Li. Airscape: An aerial generative world model with motion controllability. In 
+
+Proceedings of the 33rd ACM International Conference on Multimedia . ACM, 2025. 2 [29] Wenzhao Zheng, Weiliang Chen, Yuanhui Huang, Borui Zhang, Yueqi Duan, and Jiwen Lu. Occworld: Learning a 3d occupancy world model for autonomous driving. In Eu-ropean Conference on Computer Vision , 2024. 2, 5, 6, 7, 8, 15, 18 
+
+10 Dynamic Airspace: A Benchmark for 4D Semantic Occupancy Generation for UAV 
+
+# Supplementary Material 
+
+## A. Benchmark Specification 
+
+Below we summarize the fixed evaluation protocol and reproducibility metadata used in our experiments on the dataset collected with the UAVX platform, including the co-ordinate convention, voxel discretization, temporal horizon, task conditioning modes, and feature extractors. 
+
+coordinate_frame: gravity-aligned yaw; origin=drone_position; x=forward, y=left, z=world_up; roll/pitch excluded from voxel grid voxel_range_m: [-25.6, -25.6, -30.0, 25.6, 25.6, 10.0] voxel_size_m: [0.4, 0.4, 0.625] grid_shape: [128, 128, 64] sampling_hz: 10.0 sequence_frames: 16 sequence_seconds: 1.5 empty_id: 0ignore_ids: [11] condition_type: track-specific options: reconstruction|unconditional| history|layout|trajectory|command feature_extractor_2d: InceptionV3 pool3 + VGG16 last-conv pool; ImageNet1K_V1 initialization with UAVX train fine-tuning; feature_extractor_3d: SPVNAS MinkowskiUNet stage4 global-average-pool; num_eval_samples: 5940 random_seeds: [0, 1, 2] 
+
+## B. Evaluation Metric Details 
+
+This section gives the detailed construction of the recon-struction and temporal-consistency metrics used in Sec-tions 4. All operations are performed inside the common valid region after applying the frozen voxel mask and coor-dinate convention. 
+
+B.1. Surface F @1 v
+
+Surface F @1 v measures boundary reconstruction quality at a one-voxel physical tolerance. The overall score for a clip is 
+
+F @1 v = 1
+
+|T valid |
+
+X
+
+> t∈T valid
+
+F 1vt , (9) where Tvalid contains the frames with a defined surface score, and P 1vt and R1vt are the surface precision and recall at frame t. We first average over valid frames within each clip, then macro-average the clip scores. The components of this expression are computed as follows. 
+
+Frame-level score. The contribution of frame t is the har-monic mean of its surface precision and recall: 
+
+F 1vt = 2P 1vt R1vt
+
+P 1vt + R1vt
+
+. (10) We set F 1vt = 0 when exactly one surface is empty or when the denominator is zero. If both surfaces are empty, the score is N/A and the frame is excluded from Tvalid . These conventions also apply to the summand in Eq. 9. 
+
+Surface precision and recall. Let Pt and Gt denote the predicted and ground-truth surface point sets at frame t. For nonempty surface pairs, we compute 
+
+
+
+P 1vt = 1
+
+|Pt|
+
+X
+
+> p∈Pt
+
+1 [d(p, G t) ≤ τ ] ,R1vt = 1
+
+|Gt|
+
+X
+
+> g∈Gt
+
+1 [d(g, P t) ≤ τ ] .
+
+(11) Here d is the nearest-neighbor distance defined below, τ is the matching tolerance, and 1[·] is the indicator function. Precision counts predicted points whose nearest reference point is within τ and divides by |Pt|; recall reverses this test and divides by |Gt|. These directed tests allow multi-ple points on one surface to use the same nearest counter-part. Precision penalizes predicted surface points without a nearby reference point, whereas recall penalizes missing reference surface points. 
+
+Surface points and nearest-neighbor distances. We con-struct Pt and Gt from the physical centers of valid occupied voxels with at least one free 6-neighbor. Surface voxels ad-jacent to invalid in-grid voxels are removed, and the grid exterior is treated as free. With point coordinates expressed in metres, the directed Euclidean distances are 
+
+d(p, G t) = min 
+
+> g∈Gt
+
+∥p − g∥2,d(g, P t) = min 
+
+> p∈Pt
+
+∥g − p∥2. (12) Thus, each indicator in Eq. 11 checks whether the closest point on the opposite surface is within the physical toler-ance. 
+
+Matching tolerance and voxel dimensions. We define the one-voxel surface matching tolerance using the largest physical voxel edge length: 
+
+τ = max( vx, v y , v z ). (13) 11 The quantities vx, vy , and vz are the physical edge lengths of one voxel along the x, y, and z axes, respectively, measured in metres. For spatial bounds [xmin , x max ],
+
+[ymin , y max ], and [zmin , z max ], and voxel counts Nx, Ny ,and Nz along the corresponding axes, these lengths are de-fined as 
+
+vx = xmax − xmin 
+
+Nx
+
+,vy = ymax − ymin 
+
+Ny
+
+,vz = zmax − zmin 
+
+Nz
+
+.
+
+(14) Using the largest edge length sets a common Euclidean-distance tolerance at the coarsest grid spacing, allowing a displacement of one voxel along any single axis. To-gether, these definitions make the metric sensitive to bound-ary shifts, over-thick surfaces, and small structures even when volumetric IoU remains relatively high. 
+
+B.2. Change-region IoU 
+
+Change-region IoU measures whether the predicted se-quence reproduces reference occupancy changes after com-pensating for UAV ego-motion. The overall score for a clip is 
+
+ChgIoU = 1
+
+|T chg |
+
+X
+
+> t∈T chg
+
+ChgIoU t, (15) where ChgIoU t is the score for adjacent frames (t, t + 1) ,and Tchg contains the pairs with a non-empty valid change-mask union. For a clip of T frames, there are T − 1 candi-date pairs. The components of this expression are computed as follows. 
+
+Pair-level intersection-over-union. For each valid pair, we compare the predicted change region ∆t( ˆY ) with the refer-ence change region ∆t(Y ):
+
+ChgIoU t = |∆t( ˆY ) ∩ ∆t(Y )||∆t( ˆY ) ∪ ∆t(Y )| , (16) The numerator counts voxels identified as changed in both sequences, and the denominator counts voxels identified as changed in either sequence. A pair with an empty union is excluded from Tchg . Higher scores indicate better agree-ment between predicted and reference changes. 
+
+Change-region masks. Let Yt and ˆYt denote the ground-truth and predicted semantic occupancy grids at frame t.For either occupancy sequence Z, its change region is 
+
+∆t(Z) = 1 [Zt̸ = Wt(Zt+1 )] ∩ Ωt. (17) Here Wt aligns the next frame with the current frame, and 
+
+Ωt is their common valid region. The indicator marks vox-els whose semantic labels differ after alignment; intersect-ing with Ωt restricts the comparison to valid correspon-dences. We apply the same alignment and valid region to the predicted and reference sequences. 
+
+Pose alignment and the valid region. The relative trans-form maps coordinates from the next ego frame into the cur-rent ego frame: 
+
+Tt←t+1 = T −1world ←ego ,t Tworld ←ego ,t +1 . (18) Here Tworld ←ego ,t maps ego-frame coordinates at time t
+
+into world coordinates. The operator Wt applies this full 
+
+SE(3) transform using nearest-neighbor label warping, re-moves out-of-bounds voxels, and returns the common valid region Ωt. Full-pose alignment accounts for translation, altitude, roll, pitch, and yaw so that ego-motion-induced changes are separated from actual scene dynamics. 
+
+B.3. BG-Cons. 
+
+BG-Cons. measures the temporal stability of the predicted static background after compensating for UAV ego-motion. The overall score for a clip of T frames is 
+
+BG -Cons . = 1
+
+T − 1 
+
+> T−1
+
+X
+
+> t=1
+
+bt, (19) where bt is the class-averaged background consistency for adjacent frames (t, t + 1) . The components of this expres-sion are computed as follows. 
+
+Class-wise averaging. For each frame pair, we average the consistency scores of the static classes: 
+
+bt = 1
+
+|S|
+
+X
+
+> s∈S
+
+bt,s , (20) where S is the frozen set of static classes and bt,s is the aligned overlap score for class s. Each class receives equal weight, preventing large road or building regions from dom-inating thin static categories such as poles and barriers. 
+
+Aligned class overlap. The score for class s compares its current-frame mask with its next-frame mask warped into the current coordinate system: 
+
+bt,s = IoU Ωt
+
+ Bst , Warp( Bst+1 , T t←t+1 ) . (21) Here IoU Ωt divides the intersection of the two masks by their union, restricting both counts to the common valid re-gion Ωt. The intersection counts voxels assigned to class 
+
+s in both aligned frames, and the union counts voxels as-signed to s in either frame. Higher overlap indicates more stable background predictions. 
+
+Static-class masks. For the predicted semantic occupancy grid ˆYt, the binary mask Bst = 1[ ˆYt = s] selects voxels assigned to static class s. The mask Bst+1 is constructed in the same way from the next predicted frame. Both masks therefore describe the temporal consistency of the predic-tion sequence. 12 Pose alignment and the valid region. The relative trans-form maps the next ego frame into the current ego frame: 
+
+Tt←t+1 = T −1world ←ego ,t Tworld ←ego ,t +1 . (22) Here Tworld ←ego ,t maps ego-frame coordinates at time t
+
+into world coordinates. The operator Warp applies this full 
+
+SE(3) transform with nearest-neighbor labels. The com-mon valid region Ωt is the intersection of the current valid-ity mask and the warped next-frame validity mask; out-of-bounds voxels are excluded. This alignment accounts for translation, altitude, roll, pitch, and yaw before evaluating background stability. 
+
+B.4. FGSC 
+
+FGSC measures the temporal stability of dynamic-instance shapes after aligning their motion. The overall score for a clip is 
+
+FGSC = 1
+
+|T valid |
+
+X
+
+> t∈T valid
+
+FGSC t, (23) where FGSC t is the score for adjacent frames (t, t + 1) ,and Tvalid contains the frame pairs with at least one valid matched instance. The components of this expression are computed as follows. 
+
+Pair-level instance averaging. For each valid pair, we av-erage the shape-consistency scores of its matched instances: 
+
+FGSC t = 1
+
+|Kt|
+
+X
+
+> k∈Kt
+
+ft,k , (24) where Kt is the eligible instance set for the pair and ft,k is the aligned overlap score of instance k. Each matched in-stance receives equal weight within its pair, and each valid pair receives equal weight in the overall score. If Kt is empty, the pair is excluded from Tvalid rather than assigned zero. 
+
+Aligned-instance overlap. For each eligible instance, we compute 
+
+ft,k = IoU  Ikt , Align( Ikt+1 ) . (25) Here Ikt is the voxel mask of dynamic instance k in frame t,and Align( Ikt+1 ) is its next-frame mask transformed into the same canonical object frame. IoU divides the intersection of the aligned masks by their union: the numerator counts voxels occupied in both masks, and the denominator counts voxels occupied in either mask. Higher overlap indicates better preservation of the instance shape. 
+
+Instance association and eligibility. The evaluator asso-ciates dynamic instances between adjacent frames using the frozen class, overlap, and distance thresholds. Only suc-cessfully matched vehicle and pedestrian instances with a non-empty aligned mask union enter Kt. This ensures that each ft,k compares the same associated instance across the two frames and has a defined denominator. 
+
+Canonical object alignment. The masks of each matched instance are rasterized in a common canonical object frame. Centroids remove translation, and principal axes remove ro-tation, so that Ikt and Align( Ikt+1 ) can be compared in that frame. This construction penalizes shape collapse, stretch-ing, and local flicker while not penalizing a physically valid object translation. 
+
+B.5. SemFlicker 
+
+SemFlicker measures predicted semantic label changes in regions where the reference scene should remain stable. The overall score for a clip is 
+
+SemFlicker = 1
+
+|T valid |
+
+X
+
+> t∈T valid
+
+SemFlicker t, (26) where SemFlicker t is the score for adjacent frames (t, t +1) , and Tvalid = {t : |Stable t| > 0} contains pairs with a non-empty stable region. Each valid pair receives equal weight; a pair with no stable voxels is excluded rather than assigned zero. Lower scores indicate fewer temporal label changes. The components are computed as follows. 
+
+Pair-level flicker rate. For each valid pair, we compute the fraction of stable voxels whose predicted semantic labels change after alignment: 
+
+SemFlicker t =
+
+X
+
+> v∈Stable t
+
+1
+
+h ˆYt(v)̸ = Wt( ˆYt+1 )( v)
+
+i
+
+|Stable t| , (27) Here ˆYt and ˆYt+1 are the predicted semantic occupancy grids, Wt warps the next frame into the current frame, and 
+
+1[·] is the indicator function. The numerator counts sta-ble voxels whose predicted labels differ between the aligned frames, and the denominator is the number of stable voxels in that pair. 
+
+Stable-region mask. The evaluation region is selected us-ing the ground-truth sequence: 
+
+Stable t = Ω t ∩ { Yt = Wt(Yt+1 )} ∩ StaticRegion t. (28) Here Yt is the ground-truth semantic occupancy grid, Ωt is the common valid region after ego-motion alignment, and 
+
+StaticRegion t is the static-scene region in frame t. A voxel is retained only if it is valid in both aligned frames, belongs to the static region, and has the same ground-truth label at both times. The ground-truth equality condition removes regions where the scene genuinely changes before measur-ing prediction flicker. 
+
+Static-scene selection and alignment. Using the frozen set 
+
+S of static classes, the static region is StaticRegion t = {v :
+
+Yt(v) ∈ S}. The operator Wt applies the full relative SE(3) 
+
+transform in Eq. 22 with nearest-neighbor labels. The same transform is applied to the next-frame prediction, ground 13 truth, and validity mask. The common valid region Ωt inter-sects the current validity mask with the warped next-frame validity mask, excluding out-of-bounds voxels. Together, these masks exclude newly revealed space, invalid voxels, and legitimate object motion from the flicker calculation. 
+
+B.6. Geometric Reconstruction Metrics 
+
+This subsection specifies how the geometric reconstruction metrics reported in the supplementary reconstruction exper-iments (Section C.1, Table 6) are computed. These diagnos-tics assess occupied-voxel correctness and surface localiza-tion. The overall binary occupancy precision and recall are 
+
+OccP = T P occ 
+
+T P occ + F P occ 
+
+,
+
+OccR = T P occ 
+
+T P occ + F N occ 
+
+.
+
+(29) The surface-distance diagnostics for each clip are 
+
+SAcc = 1
+
+|T surf |
+
+X
+
+> t∈T surf
+
+SAcc t,
+
+SComp = 1
+
+|T surf |
+
+X
+
+> t∈T surf
+
+SComp t,
+
+Chamfer –L1 = SAcc + SComp 2 .
+
+(30) Here Tsurf contains frames with both surfaces nonempty. Frames with either surface empty have undefined distance scores and are excluded. The dataset result is the macro-average over clips with defined scores. The quantities in these formulas are computed as follows. 
+
+Occupied-voxel counts. We collapse all non-Free seman-tic classes into a binary occupied class and pool counts over valid test voxels. The true-positive count T P occ counts vox-els occupied in both prediction and reference. The false-positive count F P occ counts predicted occupied voxels whose reference is free, and the false-negative count F N occ 
+
+counts reference occupied voxels predicted as free. Thus, 
+
+T P occ + F P occ is the number of predicted occupied voxels, while T P occ + F N occ is the number of reference occupied voxels. OccP measures the fraction of predicted occupancy that is correct, and OccR measures the fraction of refer-ence occupancy recovered. A ratio with a zero denominator is reported as N/A. The ratios are reported as percentages and are distinct from the feature-distribution P2D /R 2D and 
+
+P3D /R 3D , which measure generated-sample fidelity and coverage in feature space. 
+
+Frame-level surface distances. Let Pt and Gt denote the predicted and ground-truth surface point sets at frame t, and let d denote the physical nearest-neighbor distance. For nonempty surface pairs, the frame-level scores are 
+
+SAcc t = 1
+
+|Pt|
+
+X
+
+> p∈Pt
+
+d(p, G t),
+
+SComp t = 1
+
+|Gt|
+
+X
+
+> g∈Gt
+
+d(g, P t).
+
+(31) Surface accuracy (SAcc) averages the distance from each predicted surface point to its nearest reference point, ex-posing unsupported predicted surfaces. Surface complete-ness (SComp) reverses this direction, exposing missing ref-erence surfaces. Frame-level Chamfer– L1 is the arithmetic mean of SAcc t and SComp t; averaging it over the same valid frames gives the clip-level expression in Eq. 30. 
+
+Surface points and physical distances. We take the cen-ters of valid occupied voxels with at least one free 6-neighbor as Pt and Gt. Surface voxels adjacent to invalid in-grid voxels are discarded, and the grid exterior is treated as free. Point coordinates use the physical voxel spacings 
+
+(vx, v y , v z ), and the nearest-neighbor distances d(p, G t)
+
+and d(g, P t) are the Euclidean distances in metres defined in Eq. 12. The distance diagnostics retain the magnitude of each localization error; lower is better. The thresholded sur-face scores F @1 v and F @2 v use the corresponding voxel-based tolerances defined by the evaluation protocol. 
+
+B.7. Command Recognition Accuracy 
+
+Command recognition evaluates whether a generated occu-pancy clip follows the requested planar, vertical, and yaw commands. The overall command-following score is 
+
+Scmd = 12 Saxis + 12 Sjoint , (32) where Saxis summarizes normalized accuracy across the three command axes, and Sjoint is the normalized accuracy of the complete command tuple. The equal weights give axis-wise behavior and complete tuple adherence the same influence. Higher scores indicate more reliable command following. The components are computed as follows. 
+
+Normalized component scores. We first normalize each raw accuracy against its chance rate, then average the nor-malized axis scores: 
+
+Saxis = 1
+
+|A| 
+
+X
+
+> a∈A
+
+Q(Aa; ca),Sjoint = Q(Ajoint ; cjoint ).
+
+(33) Here A indexes the planar, vertical, and yaw axes; Aa is the raw macro accuracy for axis a, and Ajoint is the raw exact-match accuracy of the full tuple. The quantities ca and cjoint 
+
+are their respective chance rates, defined below. 
+
+Chance-rate normalization. For a raw accuracy x and chance rate c, the normalization is 
+
+Q(x; c) = 100 clip 
+
+ x − c
+
+1 − c , 0, 1
+
+
+
+. (34) 14 Figure 8. Per-class semantic reconstruction IoU (%). The heatmap reports class-wise IoU under the frozen semantic taxonomy, while the right panel reports Free IoU separately. Higher values indicate better reconstruction; color intensity encodes IoU, orange boxes mark the best value in each class, and underlining marks the second-best value. 
+
+Raw accuracies are fractions, and Q maps chance-level recognition to zero and perfect recognition to 100. The clipping operation bounds its argument to [0 , 1] , so below-chance performance receives zero. 
+
+Axis-wise macro accuracy. For each command axis, we average the recognition accuracies of its available requested classes: 
+
+Aa = 1
+
+|C + 
+
+> a
+
+|
+
+X
+
+> c∈C +
+> a
+
+aa,c . (35) Here aa,c is the accuracy for requested class c, and C+ 
+
+> a
+
+=
+
+{c ∈ C a : Na,c > 0} contains classes with at least one requested clip. Classes with Na,c = 0 are unavailable and are excluded rather than assigned zero. Equal class weights prevent frequent commands from hiding poor recognition of less frequent commands. Under the frozen test split all command classes are present, so C+ 
+
+> a
+
+= Ca.
+
+Joint exact-match accuracy. Joint accuracy averages the complete-tuple correctness indicator over the N evaluated clips: 
+
+Ajoint = 1
+
+N
+
+> N
+
+X
+
+> i=1
+
+ji,ji = Y
+
+> a∈A
+
+1[ˆ yi,a = yi,a ].
+
+(36) The indicator ji is one only when the planar, vertical, and yaw labels are all correct for the same clip. Joint accuracy therefore measures exact tuple adherence directly, without assuming independence between axes. 
+
+Class-conditional recognition accuracy. For axis a and requested class c, we compute 
+
+aa,c = 1
+
+Na,c 
+
+X
+
+> i∈I a,c
+
+1[ˆ yi,a = c], (37) where 1[·] is the indicator function. The set of clips request-
+
+Table 6. Geometric reconstruction diagnostics. We compare occupied-voxel precision and recall with surface localization and voxel-tolerance scores.                                                      
+
+> Method OccP (%) ↑
+> OccR (%) ↑
+> SAcc (m) ↓
+> SComp (m) ↓
+> Chamfer– L1
+> (m) ↓F@1 v
+> (%) ↑F@2 v
+> (%) ↑
+> OccSora [21] 68.16 25.70 1.785 3.762 2.774 19.70 34.91 OccWorld [29] 64.21 75.80 0.884 0.978 0.931 59.62 75.63 SemCity [13] 52.82 93.84 1.069 0.484 0.777 66.16 77.35 DynamicCity [1] 81.55 76.12 0.352 0.501 0.427 78.30 91.88 UniScene [14] 88.06 68.44 0.250 0.734 0.492 75.64 88.75 GenieDrive [25] 86.35 82.65 0.280 0.355 0.318 85.65 94.38
+
+ing that class and its size are 
+
+Ia,c = {i ∈ { 1, . . . , N } : yi,a = c}, Na,c = |I a,c |.
+
+(38) The numerator counts clips for which the recognizer returns the requested class, and the denominator counts all clips re-questing that class. Table 7 reports 100 aa,c in percent. 
+
+Recognizer outputs, command axes, and chance rates. 
+
+A frozen three-head recognizer is applied to each generated clip. For clip i, the requested tuple is yi = ( yi, p, y i, v, y i, y),and the recognizer output is ˆyi = (ˆ yi, p, ˆyi, v, ˆyi, y). The command axes and class-set sizes are 
+
+A = {p, v, y}, |C p| = 5 , |C v| = 3 , |C y| = 3 ,
+
+(39) with class names listed in Table 7. The joint command space is their Cartesian product, containing 45 possible tu-ples. The corresponding chance rates are 
+
+cp = 15 , cv = 13 , cy = 13 , cjoint = 145 .
+
+(40) The recognizer is trained only on ground-truth training clips and is frozen during evaluation. Its validation accuracy is reported separately as a calibration ceiling. 
+
+B.8. Feature spaces and distributional evaluation 
+
+This subsection specifies the feature spaces and evaluation protocol used for the distribution metrics in Section 4. Real 15 Figure 9. Per-class semantic generation IoU (%). The heatmap reports class-wise IoU under the frozen semantic taxonomy, while the right panel reports Free IoU separately. Higher values indicate better generation fidelity; color intensity encodes IoU, orange boxes mark the best value in each class, and underlining marks the second-best value.   
+
+> Figure 10. Frame-wise semantic generation mIoU (%). The heatmap reports semantic fidelity at each frame position in the 16-frame horizon; higher values indicate better generation quality.
+
+and generated occupancy use the same frozen renderer, ex-tractor weights, preprocessing, and sample protocol. For each 16-frame clip, frame-level features are averaged into one clip feature before computing distribution statistics; the current test protocol contains 5,940 stride-1 clips. For 2D evaluation, valid non-Free occupancy voxels are ren-dered with a fixed semantic colormap. InceptionV3 pro-vides a 2048-dimensional global-average-pool feature for FID/KID and town-class probabilities for Inception Score, while VGG-16 provides a 512-dimensional global-average-pool feature for Precision/Recall. For 3D evaluation, a se-mantic MinkowskiUNet autoencoder with SPVNAS topol-ogy provides a 256-dimensional stage4 feature for FID/KID and Precision/Recall, together with mean voxel-class prob-abilities for Inception Score. Inception Score, FID, and KID use their standard definitions cited in the main text; this sub-section specifies their representations and protocol. Precision and Recall use a real-only PCA projection to stabilize covariance estimation. The PCA mean and prin-cipal directions are fitted on real features and then applied unchanged to both real and generated features. We retain 16 dimensions for the 2D VGG space and 10 dimensions for the 3D space. These dimensions are fixed by a split-half self-check on real data at target coverage 0.95. FID and KID use the original, unprojected features. We use the stan-dard Gaussian-ellipsoid Precision and Recall protocol with-out changing its metric definition. In the retained feature space, we estimate unbiased sample covariances and use a 0.95 chi-square coverage threshold. Precision is the fraction of generated samples inside the real-data ellipsoid, whereas Recall is the fraction of real samples inside the generated-data ellipsoid. The two scores are reported separately for the 2D and 3D spaces; higher values indicate better fidelity and coverage, respectively. 
+
+## C. Supplementary Experiments 
+
+C.1. Reconstruction Results 
+
+Per-class Semantic Reconstruction. Figure 8 visualizes the per-class semantic reconstruction IoU under the frozen 12-class taxonomy. Free and unknown voxels are excluded from semantic mIoU; the rightmost bars report the free-region IoU separately. The class-wise results suggest that reconstruction quality varies with spatial extent and geo-metric complexity. Road and sidewalk are the two highest-scoring semantic classes for every method, and ground 16 Figure 11. Frame-wise temporal consistency. From top to bottom, the panels report BG-Cons., FGSC, and SemFlicker at each frame position. Higher values are better for BG-Cons. and FGSC, whereas lower values are better for SemFlicker. Column 0 is undefined because no preceding frame is available. 
+
+also achieves high IoU for several methods. These cate-gories typically form broad, spatially continuous surfaces with relatively regular geometry. GenieDrive and SemCity both reach 90% IoU or higher on all three, consistent with stronger recovery of large, regular scene surfaces. By comparison, compact objects and thin structures, such as pedestrians and poles, show less consistent recov-ery across methods. For such structures, missing or misla-beling a small number of voxels can affect a large fraction of the represented object. The best pole IoU is only 54.1%. Pedestrian performance is more method-dependent: Sem-City reaches 89.0%, showing that strong recovery is possi-ble, while several other methods obtain much lower scores. Spatial extent alone, however, does not explain all of these differences. Vegetation and buildings can occupy extensive regions while containing more complex three-dimensional structures and boundaries; their best IoUs are 38.0% and 58.0%, respectively. The class-level results therefore point to two complementary challenges: preserving compact ob-jects and thin structures, and recovering complex three-dimensional geometry within large scene elements. 
+
+Geometric Reconstruction Results. Table 6 reveals that similar semantic overlap can conceal substantial differ-ences in geometric fidelity. For example, SemCity and Ge-nieDrive differ by less than 0.5 percentage points in seman-tic mIoU (Table 2), yet their Chamfer– L1 distances differ by more than a factor of two. A high mean semantic IoU can therefore coexist with incomplete or unsupported geometry 17 Table 7. Per-command recognition accuracy (%). Columns report class-conditional recognition accuracy for the planar, vertical, and yaw command axes; higher values indicate better recognition.                                                                                
+
+> Method Planar Vertical Yaw Still Forward Backward Strafe-left Strafe-right Level Ascend Descend Straight Left Right
+> OccSora [21] 45.29 51.64 7.59 74.67 74.61 57.46 50.72 28.19 90.83 25.55 12.50 OccWorld [29] 36.67 92.70 65.37 82.86 89.40 89.46 45.05 66.40 92.21 42.10 35.12 SemCity [13] 60.87 14.98 0.00 21.33 9.49 56.74 32.12 19.06 41.64 55.15 6.10 DynamicCity [1] 30.37 99.34 41.67 84.57 99.56 56.56 80.23 11.17 96.69 56.62 27.38 UniScene [14] 49.28 74.92 29.44 96.76 96.69 62.47 57.59 44.68 94.18 40.07 23.07 GenieDrive [25] 55.31 93.78 83.70 94.29 88.74 88.80 60.22 61.08 97.10 56.07 45.54
+
+Table 8. Reconstruction efficiency. FLOPs and latency are mea-sured on 16-frame clips and include encoding and decoding.                                                     
+
+> Method Params FLOPs Train mem. Infer. mem. Latency Throughput (M) ↓(T) ↓(GB) ↓(GB) ↓(s/clip) ↓(clips/s) ↑
+> OccSora [21] 162.54 3.06 12.49 3.35 0.15 6.566 OccWorld [29] 14.61 1.30 14.96 2.01 0.39 2.556 SemCity [13] 0.50 11.73 9.18 5.83 0.50 1.985 DynamicCity [1] 1.76 8.09 41.99 12.04 0.53 2.052 UniScene [14] 12.40 0.99 14.47 2.57 0.10 10.532
+> GenieDrive [25] 2.26 1.35 5.04 0.47 0.61 1.649
+
+Table 9. Generation efficiency. FLOPs and latency are measured on 16-frame clips and include sampling and voxel decoding.                                                     
+
+> Method Params FLOPs Train mem. Infer. mem. Latency Throughput (M) ↓(T) ↓(GB) ↓(GB) ↓(s/clip) ↓(clips/s) ↑
+> OccSora [21] 113.99 5.06 5.87 2.72 1.51 3.401
+> OccWorld [29] 71.00 4.91 5.68 1.15 1.59 0.629 SemCity [13] 59.43 352.99 1.83 6.01 9.12 0.110 DynamicCity [1] 45.72 72.19 16.18 10.78 1.58 0.863 UniScene [14] 63.19 33.31 10.81 2.79 1.41 0.726 GenieDrive [25] 2.26 1.35 5.04 0.47 0.61 1.649
+
+and imprecise surfaces. The surface scores expose a further limitation: doubling the physical matching tolerance from 
+
+τ to 2τ (F @1 v to F @2 v) improves the F-score by 8.7– 16.0 percentage points across the six methods. The size of these gains suggests that voxel-scale surface mismatch remains part of the residual reconstruction error, including for the leading methods. These results identify precise sur-face recovery as a remaining challenge alongside semantic reconstruction, motivating better preservation of geometric completeness and boundary location. Metric definitions are given in Section B.6. 
+
+C.2. Generation Results 
+
+Per-class Semantic Generation. Figure 9 visualizes per-class semantic generation IoU on the test split under the frozen 12-class taxonomy. Free and unknown voxels are ex-cluded from semantic mIoU, while the rightmost bars report Free IoU separately. The class-wise pattern suggests that current generators match broad, regular scene surfaces more successfully than thin structures and complex spatial detail. Road and sidewalk are the two highest-scoring semantic classes for every method, and the best road, sidewalk, and ground IoUs all exceed 60%. Poles remain more difficult to reproduce accurately, while building and vegetation scores are also lower despite their potentially large spatial extent. This pattern suggests that spatial extent alone is insufficient to explain generation quality: preserving fine structures and complex three-dimensional geometry remains challenging even when the broader scene regions are reproduced more accurately. Beyond these spatial differences, dynamic foreground categories exhibit a particularly pronounced gap between reconstruction and generation. Pedestrians and vehicles show the two largest decreases in class-wise best IoU be-tween Figures 8 and 9, with generation maxima of only 13.77% and 26.22%, respectively. These actors can move independently of the UAV, so generating their occupancy re-quires reproducing their class and shape together with their changing locations over time. The observed shortfall is con-sistent with an additional difficulty in modeling dynamic actors beyond recovering their geometry in reconstruction. These results motivate explicit modeling of actor evolution alongside the surrounding scene geometry, since strong ob-ject reconstruction alone does not ensure accurate genera-tion of dynamic foreground content. 
+
+Per-frame Semantic Generation mIoU. Figure 10 com-pares semantic generation mIoU across the six methods at each of the 16 frame positions, revealing that strong initial semantic fidelity is difficult to sustain throughout genera-tion. The three methods with the highest first-frame scores all decline monotonically and retain only about 23–41% of their initial mIoU at the final position. This pattern indi-cates that agreement with the reference scene deteriorates as the generated sequence progresses, even when its earliest frames match the reference relatively well. Producing an accurate initial scene and maintaining its correct evolution are therefore distinct challenges. The nearly flat trends be-low 1% mIoU reflect persistently poor semantic agreement and should not be interpreted as successful preservation of the reference semantic structure. These results highlight the need to maintain semantic fidelity over the full genera-tion horizon, motivating better modeling of scene evolution 18 alongside the spatial accuracy of individual frames. 
+
+C.3. Temporal Consistency Results 
+
+Per-frame Temporal Consistency. Figure 11 reports the adjacent-frame temporal diagnostics as heatmaps. Column 
+
+t compares frames t − 1 and t; column 0 is undefined be-cause there is no preceding frame. The heatmaps reveal that lower semantic flicker can coexist with weaker structural consistency as generation progresses. Several methods ob-tain lower SemFlicker in the final frame pair than in the first valid pair, while both BG-Cons. and FGSC also decrease, indicating that fewer label changes do not necessarily im-ply better preservation of background regions or foreground shapes. This distinction follows from the scope of Sem-Flicker, which measures label changes within reference-stable static regions rather than agreement with the refer-ence scene itself. For example, OccSora has the lowest SemFlicker at every evaluated pair, yet its semantic mIoU remains below 1% throughout the clip (Figure 10). Label stability can therefore coexist with persistently poor seman-tic fidelity. These results highlight the need to preserve background alignment and foreground shape consistency together with reference fidelity throughout generation, mo-tivating joint modeling of spatial structure and scene evolu-tion. 
+
+C.4. Per-command recognition accuracy 
+
+Table 7 reports class-conditional recognition accuracy for individual planar, vertical, and yaw commands. The results reveal that recognition is strongly direction dependent, with heading changes remaining difficult even when translational motion is recognized well. Five of the six methods exceed 90% accuracy for Straight, yet the highest Left and Right yaw accuracies are only 56.62% and 45.54%, respectively. This gap also appears in methods with high forward and lateral-motion accuracy, suggesting that strong translational recognition does not guarantee reliable heading control. Di-rectional asymmetry extends across opposing commands: all six methods score higher for Forward than Backward and for Left than Right yaw. These patterns show that axis-level summaries can conceal systematic weaknesses in particu-lar motion directions, highlighting the need for more bal-anced command responses and better modeling of heading changes in generated occupancy sequences. 
+
+C.5. Efficiency Comparison 
+
+Tables 8 and 9 compare model size, computation, memory usage, latency, and throughput for reconstruction and gen-eration on 16-frame clips. The results reveal that compact models and low memory usage can still incur substantial computation and long runtimes, making parameter count an incomplete indicator of practical efficiency. During re-construction, the smallest model requires the most FLOPs, while the model with the lowest inference memory also has the longest latency. The latter uses only 0.47 GB of infer-ence memory but takes 0.61 s per clip, compared with 0.10 s for the fastest method. Resource demands also change across stages: for five of the six methods, generation re-quires more FLOPs and longer latency than reconstruction despite lower training memory usage. This pattern shows that the additional computational cost of generation is not captured by its training memory footprint. Together, these results highlight distinct challenges in reducing memory de-mand and accelerating occupancy processing, motivating a joint assessment of computation, memory, latency, and throughput when comparing practical efficiency. 19

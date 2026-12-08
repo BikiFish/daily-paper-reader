@@ -1,0 +1,169 @@
+{
+  "date": "20261208",
+  "date_label": "",
+  "generated_at": "2026-12-08 19:44:51 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.09237v1",
+      "route": "202612/08/2612.09237v1-goal-directed-monocular-navigation-for-a-micro-aerial-vehicle-in-unknown-indoor-clutter",
+      "title": "Goal-Directed Monocular Navigation for a Micro-Aerial Vehicle in Unknown Indoor Clutter",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "单目相机无人机导航，含学习深度、策略与避障",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.06760v1",
+      "route": "202612/08/2612.06760v1-pufo-proximal-utility-guided-flow-optimization-for-high-speed-visual-interception",
+      "title": "PUFO: Proximal Utility-Guided Flow Optimization for High-Speed Visual Interception",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向机载单目视觉空中机器人的流式在线强化学习",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.09062v1",
+      "route": "202612/08/2612.09062v1-high-order-control-barrier-function-adaptation-in-se3",
+      "title": "High-Order Control Barrier Function Adaptation in SE(3)",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "无人机安全导航用SAC策略自适应约束",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.09613v1",
+      "route": "202612/08/2612.09613v1-aeropilot-unifying-aerial-vision-language-navigation-through-skill-composition",
+      "title": "AeroPilot: Unifying Aerial Vision-Language Navigation through Skill Composition",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "通过共享技能库与大模型工具选择统一无人机空中视觉语言导航",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.01147v1",
+      "route": "202612/08/2612.01147v1-regeovln-reliability-guided-geometric-state-learning-for-vision-language-navigation",
+      "title": "ReGeoVLN: Reliability-Guided Geometric State Learning for Vision-Language Navigation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "基于RGB的视觉-语言导航几何感知表示学习",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.03235v1",
+      "route": "202612/08/2612.03235v1-mid-jepa-learning-representations-and-control-through-multiscale-goal-decomposition",
+      "title": "Mid-JEPA: Learning Representations and Control through Multiscale Goal Decomposition",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "视觉目标条件控制与表征、策略联合学习",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.05398v1",
+      "route": "202612/08/2612.05398v1-navbrain-vln-a-self-evolving-and-collaborative-system-for-vision-language-navigation",
+      "title": "NavBrain-VLN: A Self-Evolving and Collaborative System for Vision-Language Navigation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向连续室内环境的视觉-语言导航策略在线强化学习",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.08574v1",
+      "route": "202612/08/2612.08574v1-dynamic-airspace-a-benchmark-for-4d-semantic-occupancy-generation-for-uav",
+      "title": "Dynamic Airspace: A Benchmark for 4D Semantic Occupancy Generation for UAV",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "无人机世界模型预测三维语义占据用于场景理解",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.09481v1",
+      "route": "202612/08/2612.09481v1-rack-to-bin-hierarchical-localization-and-visual-refinement-for-autonomous-uav-warehouse-inspection",
+      "title": "Rack-to-Bin Hierarchical Localization and Visual Refinement for Autonomous UAV Warehouse Inspection",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "无人机结合LiDAR规划与相机视觉伺服修正进行巡检导航",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    },
+    {
+      "paper_id": "2612.10030v1",
+      "route": "202612/08/2612.10030v1-neurosafenav-scene-adaptive-neuro-symbolic-navigation-with-cascade-caching-and-spatial-memory",
+      "title": "NeuroSafeNav: Scene-Adaptive Neuro-Symbolic Navigation with Cascade Caching and Spatial Memory",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "从部分观测估计障碍距离与可通行空间的神经符号安全导航",
+      "first_seen_at": "2026-12-08 19:44:51 UTC",
+      "updated_at": "2026-12-08 19:44:51 UTC"
+    }
+  ]
+}

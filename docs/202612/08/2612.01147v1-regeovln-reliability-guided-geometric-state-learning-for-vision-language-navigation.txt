@@ -1,0 +1,921 @@
+Title: ReGeoVLN: Reliability-Guided Geometric State Learning for Vision-Language Navigation
+
+URL Source: https://arxiv.org/pdf/2612.01147v1
+
+Published Time: Wed, 02 Dec 2026 02:54:29 GMT
+
+Number of Pages: 17
+
+Markdown Content:
+# ReGeoVLN: Reliability-Guided Geometric State Learning for Vision-Language Navigation 
+
+## Ruiqi Zeng * Han Zhou * Lucy Jiao Zhejia Wen Jianya Guo Tengteng Pan † Xiao Song † 
+
+> pantengteng@senseauto.com songxiao@sensetime.com
+
+## SenseTime Research  
+
+> *Equal Contribution †Corresponding Authors
+
+## Abstract 
+
+Existing Vision-Language Navigation (VLN) methods of-ten lack explicit modeling of action-induced geometric state changes. However, learning such transitions from RGB ob-servations is challenging, as estimated geometric states can be unreliable due to occlusions, dynamic objects, and re-construction errors. To this end, we propose ReGeoVLN, a reliability-guided geometric state learning framework for VLN. ReGeoVLN uses Adaptive Feature Fusion to com-bine multi-view geometric features from VGGT with seman-tic features from Qwen2.5-VL, producing geometry-aware representations for navigation. Action-Conditioned Geo-metric State Learning then predicts subsequent geometric states conditioned on navigation actions, providing explicit supervision for action-dependent spatial changes. Since the geometric targets used for this prediction may contain er-rors, Reliability-Guided Transition Supervision estimates cross-frame geometric consistency via depth reprojection using predicted depth and camera motion, and adaptively weights the transition loss accordingly. The transition tar-gets and reliability estimation are used only during train-ing, while inference requires only RGB observations and language instructions. Experiments show that ReGeoVLN achieves substantial improvements in navigation perfor-mance on the R2R-CE and RxR-CE benchmarks, demon-strating the effectiveness of our design. 
+
+## 1. Introduction 
+
+Multimodal large language models (MLLMs) have broad-ened the scope of embodied decision-making by integrating visual perception and language understanding [2, 15, 42]. Vision-language navigation (VLN) requires an agent to fol-low natural-language instructions based on sequential vi-sual observations and navigate to a target in an unseen en-vironment [9, 11, 36, 37, 44]. Recent advances in instruc-tion understanding and temporal context modeling have im-proved navigation policies. However, successful navigation also requires the ability to interpret spatial relationships and anticipate the effects of actions on subsequent observations. As an agent turns, moves forward, or navigates around ob-stacles, it must associate its actions with changes in the sur-rounding environment. This motivates the development of representations that capture both semantic information and action-dependent geometric changes. Geometric information provides spatial context comple-mentary to visual-semantic features. Existing approaches incorporate depth cues, spatial maps, and geometry-aware representations into navigation policies [1, 8, 25, 39]. Ge-ometry foundation models further enable the extraction of scene structure directly from RGB observations [30]. How-ever, using geometric features as policy inputs does not by itself provide supervision for how those features should evolve after an action . In policies trained primarily to pre-dict navigation actions, the relationship between actions and subsequent geometric changes is not explicitly supervised. An action-conditioned geometric prediction objective pro-vides an additional learning signal by associating the cur-rent representation and executed action with the subsequent representation. In this work, we define the geometric state as a compact latent representation of the observed surround-ings, obtained by aggregating geometry-aware features ex-tracted from an observation window. Using the estimated geometric representation as a tran-sition target introduces another challenge: its reliability de-pends on the quality of the estimated geometry . Occlusions, dynamic objects, and reconstruction errors may lead to in-consistent geometric estimates across observations. Under uniform transition supervision, targets derived from unreli-able estimates receive the same weight as those supported by consistent geometric observations. Therefore, an impor-1arXiv:2612.01147v1 [cs.RO] 1 Dec 2026 tant question is how to exploit action-conditioned geometric transitions as an auxiliary learning signal while accounting for variations in target reliability. Depth reprojection pro-vides a means of assessing geometric consistency between consecutive observations. This consistency can serve as a proxy for the reliability of transition supervision and deter-mine the relative contribution of each transition to the learn-ing objective. We propose ReGeoVLN , a Reliability-Guided Geo-metric State Learning framework for VLN. ReGeoVLN extracts semantic features using Qwen2.5-VL [3] and geometry-aware features using VGGT [30], which pro-cesses the current RGB frame together with a bounded window of recent observations. Adaptive Feature Fu-sion integrates these features through a gated fusion mech-anism to construct geometry-aware representations for nav-igation. During training, Action-Conditioned Geomet-ric State Learning predicts the subsequent geometric state conditioned on the current state and executed action, using the geometric representation extracted from the post-action observation as the prediction target. The resulting transition objective is jointly optimized with the navigation objective. To account for inconsistencies in the estimated geometric targets, Reliability-Guided Transition Supervision eval-uates cross-frame geometric consistency through depth re-projection using predicted depth and camera motion, and employs the resulting reliability weights to adaptively mod-ulate the transition loss. During inference, the navigation policy predicts actions using only the language instruction and RGB observations available up to the current step. Fu-ture observations and reprojection-based reliability weights are used exclusively to construct auxiliary transition super-vision during training. Our contributions are as follows: • We propose ReGeoVLN, a VLN framework that com-bines semantic and geometric features with an action-conditioned geometric state learning objective. Consecu-tive RGB observations provide supervision for predicting subsequent latent geometric states. • We introduce a reliability-guided transition objective that uses cross-frame depth-reprojection consistency to weight estimated geometric targets, accounting for vari-ation in the consistency of auxiliary supervision. • Extensive experiments on R2R-CE and RxR-CE demon-strate the effectiveness of ReGeoVLN, while ablation studies validate the complementary benefits of action-conditioned geometric state learning and reliability-guided supervision for navigation performance. 
+
+## 2. Related Work 
+
+Vision-Language Navigation. Vision-language naviga-tion (VLN) requires agents to follow natural-language instructions using sequential visual observations [2]. Continuous-environment VLN extends navigation beyond predefined graphs to executable motion actions [18]. DUET and ETPNav employ topological representations for spa-tial reasoning and planning [1, 8]. Recent methods lever-age vision-language models for instruction grounding and navigation reasoning [9, 21, 43]. StreamVLN models tem-poral context over visual histories [36], while NaVIDA in-troduces inverse-dynamics supervision to enhance action-related learning [44]. These advances motivate learning rep-resentations that explicitly capture action-dependent spatial changes. 
+
+Geometric Representations for Navigation. Explicit spatial representations organize observations into grid memories and bird’s-eye-view scene graphs to support spa-tial reasoning [23, 35]. Reconstruction models such as DUSt3R and VGGT also infer scene geometry from RGB observations, providing transferable geometric representa-tions [30, 31]. Navigation methods use these representa-tions through feature fusion, spatial memory, and struc-tured aggregation. JanusVLN maintains separate spatial-geometric and visual-semantic implicit memories [39]. AdaGeoVLN couples geometric features from multiple net-work depths to policy stages and selects historical geomet-ric states using instruction relevance, geometric confidence, and transition novelty [25]. GA-VLN combines depth-projected visual features with pretrained geometric features in a BEV representation, using RGB-D inputs for explicit projection [37]. Building on geometric feature fusion, Re-GeoVLN studies how observed geometric states can pro-vide action-conditioned transition supervision during train-ing. 
+
+Predictive Modeling and Geometric Consistency. Pre-dictive models relate navigation actions to future observa-tions or latent states. Navigation World Models generate future visual observations conditioned on past observations and actions, while NavMorph models latent environmen-tal dynamics for planning and policy refinement in contin-uous VLN [4, 38]. NaVIDA further incorporates inverse-dynamics supervision into navigation policy learning, es-tablishing action-grounded visual dynamics as an auxil-iary training objective [44]. ReGeoVLN instead predicts the subsequent latent geometric state from the current state and executed action. The target is extracted from the post-action observation, making its reliability dependent on esti-mated geometry. Related work on self-supervised depth and camera-motion estimation uses cross-view geometric con-straints, reprojection objectives, and masking to address in-consistent observations [5, 13, 24]. ReGeoVLN uses cross-frame depth-reprojection agreement as a proxy for auxiliary target reliability and applies the resulting weights to the ge-ometric transition loss. 23. Method 
+
+3.1. Preliminaries 
+
+Navigation Task Formulation. Vision-language naviga-tion requires an agent to follow a natural-language instruc-tion I using sequential visual observations. At step t,the agent receives the current egocentric RGB image It ∈
+
+R3×H×W and a sampled history Ht of preceding observa-tions. The policy predicts an action from the discrete action space 
+
+A = {move forward , turn left , turn right , stop }. (1) Here, at denotes the action executed between observations 
+
+It and It+1 .
+
+Visual Geometry-Grounded Transformer. We adopt VGGT [30] as a pretrained geometric feature extractor to capture scene structure from multi-view RGB observations. At step t, VGGT takes a bounded window of recent obser-vations as input: 
+
+Wt = ( Ibt , . . . , I t), bt = max(0 , t − K + 1) , (2) where K ≥ 2 denotes the maximum number of input frames. By jointly processing these observations, VGGT produces geometric features, depth maps, and camera poses: 
+
+
+
+{Gi}ti=bt , {(D(t) 
+
+> i
+
+, P(t) 
+
+> i
+
+)}ti=bt
+
+
+
+= VGGT( Wt), (3) where Gi denotes the geometric features of frame i, while 
+
+D(t) 
+
+> i
+
+and P(t) 
+
+> i
+
+represent its predicted depth and camera pose, respectively. The superscript (t) indicates that these estimates are obtained from the same observation window 
+
+Wt.
+
+3.2. Overall Framework 
+
+As illustrated in Fig. 1, ReGeoVLN combines visual-semantic representations from Qwen2.5-VL-3B [3] with geometric features from VGGT-1B. Adaptive Feature Fu-sion integrates these representations to provide geomet-ric features for navigation. During training, Action-Conditioned Geometric State Learning predicts subse-quent geometric states conditioned on executed actions, while Reliability-Guided Transition Supervision weights the auxiliary objective according to cross-frame geometric consistency. The navigation and auxiliary objectives are jointly optimized. At inference, the policy requires only language instructions and RGB observations available up to the current step. Future observations and reprojection-based reliability weights are used exclusively for auxiliary supervision during training. 
+
+3.3. Adaptive Feature Fusion 
+
+We extract complementary semantic and geometric features from Qwen2.5-VL and VGGT, respectively. Given the cur-rent RGB observation It, the semantic tokens are obtained from the Qwen visual encoder and vision-language projec-tor: 
+
+St = Projector Q (Encoder Q(It)) . (4) For the geometric representation, we use the current-frame features Gt produced by VGGT from the observa-tion window Wt. We apply 2 × 2 patch merging and an MLP projection to obtain the geometric tokens: 
+
+Rt = MLP  PatchMerge 2×2(Gt) . (5) To align the geometric features with the semantic rep-resentation, we employ a trainable alignment module fol-lowed by adaptive gated residual fusion: 
+
+eRt = Align( Rt), (6) 
+
+gt = σ
+
+
+
+MLP([ St; eRt]) 
+
+
+
+, Ft = St + gt ⊙ eRt, (7) where σ(·) denotes the sigmoid function and ⊙ denotes element-wise multiplication. The gate adaptively controls the contribution of geometric features while preserving the semantic representation through a residual connection. The resulting fused representation provides complementary se-mantic and geometric cues for subsequent navigation deci-sions. 
+
+3.4. Action-Conditioned Geometric State Learning 
+
+The geometric features used for state learning are the current-frame tokens after VGGT has jointly processed the views in Wt. We aggregate these context-conditioned to-kens to obtain a compact representation associated with the current step: 
+
+st = ϕ (AvgPool( Rt)) , (8) where AvgPool averages over the current-frame token di-mension and ϕ maps the pooled feature to a ds-dimensional latent state. This representation captures the geometry as-sociated with the current observation while incorporating context from recent views. Let at denote the action executed after observing It and before receiving It+1 . An action-embedding function ψ
+
+maps the discrete action to a continuous vector. The transi-tion module predicts the subsequent geometric state condi-tioned on the current state and executed action: 
+
+bst+1 = fθ ([ st∥ψ(at)]) . (9) After action execution, the new observation updates the local window to Wt+1 . VGGT processes this window, and 3Current RGB Image 
+
+History RGB Image 
+
+> Semantic Tokens Geometry Tokens 2×2patch merge MLP projection Spatial alignment
+
+(a) Adaptive Feature Fusion    
+
+> �t= � t+ � t⊙ � t
+
+MLLM 
+
+Action prediction 
+
+Action: 
+
+> Language
+
+Encoder 
+
+> Visual Encoder Qwen Visual Encoder VGGT Encoder
+
+Visual Features 3D Scene Features 
+
+(b) Action-Conditioned Geometric State Learning (c) Reliability-Guided Transition Supervision 
+
+Step t: 
+
+Current Observasion 
+
+Step t+1: 
+
+Next Observasion Smooth L1 Loss Target state Predicted state  
+
+> Trainning Only
+> Shared VGGT
+> ��, � �+1
+> Paired depths Camera geometry
+
+Mask depth reprojection 
+
+> Cross-frame consistency error
+
+Reliablity-weight transition loss 
+
+> Trainning Only
+
+2D Visual Encoder 3D Geometry Encoder 
+
+Instruction: 
+
+> Turn right and walk towards the door...
+> �t�t
+
+ReGeoVLN: Reliability-Guided Geometric State Learning for Vision-Language Navigation Figure 1. Overview of the proposed ReGeoVLN framework. 
+
+the same pooling and projection operations produce the tar-get state: 
+
+st+1 = ϕ (AvgPool( Rt+1 )) . (10) For a transition sample i, the discrepancy between the predicted and target next latent states is measured using Smooth L1 loss [12]: 
+
+ℓ(i)trans = SmoothL1 
+
+bs(i)
+
+> t+1
+
+, s(i)
+
+> t+1
+
+
+
+. (11) The target is extracted from the post-action RGB observa-tion using the updated geometric window. This objective provides an auxiliary learning signal for relating executed actions to subsequent changes in the geometry-aware repre-sentation. 
+
+3.5. Reliability-Guided Transition Supervision 
+
+The geometric state obtained after action execution is es-timated from RGB observations and may be affected by occlusions, dynamic objects, and reconstruction errors. Uniform transition supervision treats all estimated targets equally, regardless of their geometric consistency. We therefore use cross-frame depth reprojection to estimate ge-ometric consistency and derive a reliability weight for each transition. This consistency score serves as a proxy for tar-get reliability rather than a direct measurement of geometric accuracy. Surface Alignment   
+
+> Frame t
+> Frame t+ 1
+
+(a) Surface Alignment Surface Misalignment   
+
+> Frame t
+> Frame t+ 1
+
+(b) Surface Misalignment Figure 2. Cross-frame depth-reprojection consistency under surface alignment and misalignment. 
+
+For each training pair (It, I t+1 ), reprojection uses 
+
+D(t+1)  
+
+> t
+
+, D(t+1)  
+
+> t+1
+
+, P(t+1)  
+
+> t
+
+, and P(t+1)  
+
+> t+1
+
+, jointly estimated from 
+
+Wt+1 . These estimates belong to the same local recon-struction. For simplicity, we omit the window superscript 4in the following derivation. Let Pt and Pt+1 denote homo-geneous world-to-camera poses, Kt and Kt+1 the intrinsic matrices at the depth-map resolutions, and Dt and Dt+1 the predicted depths measured along the camera axes. The rel-ative transformation and depth reprojection are defined as 
+
+Tt→t+1 = Pt+1 P−1 
+
+> t
+
+,
+
+Xt(u) = Dt(u)K−1 
+
+> t
+
+¯u,
+
+X′
+
+> t+1
+
+(u) = Rrel Xt(u) + trel ,
+
+ˆut+1 = π  Kt+1 X′
+
+> t+1
+
+(u) ,
+
+ˆzt→t+1 (u) = [ X′
+
+> t+1
+
+(u)] 3,
+
+(12) where Rrel and trel are the rotation and translation com-ponents of Tt→t+1 , ¯u = ( u, v, 1) T denotes the homoge-neous source pixel, and π(( x, y, z )T) = ( x/z, y/z )T per-forms perspective division. The transformed depth ˆzt→t+1 
+
+is resampled at ˆut+1 onto the target image grid, producing 
+
+ˆDt→t+1 .We compute the mean absolute depth discrepancy over valid reprojected pixels: 
+
+egeo = 1
+
+|X | 
+
+X
+
+> x∈X
+
+Dt+1 (x) − ˆDt→t+1 (x) . (13) Here, X denotes the nonempty set of reprojected pixels that lie within the target image and pass the outlier filter. Asmaller discrepancy indicates stronger agreement between the transformed source depth and the target depth, as illus-trated in Fig. 2. We convert the reprojection error into a reliability weight for each transition: 
+
+wr = exp ( −τ sg( egeo )) , (14) where τ > 0 controls the sensitivity to geometric incon-sistency and sg denotes the stop-gradient operation. Lower reprojection errors yield higher reliability weights. Each weight is a scalar associated with a transition rather than a per-pixel weight for state regression. The reliability-weighted auxiliary objective is defined as 
+
+Lreg =
+
+P 
+
+> i∈B
+
+w(i) 
+
+> r
+
+ℓ(i)trans 
+
+P 
+
+> i∈B
+
+w(i) 
+
+> r
+
++ ε , (15) where B denotes a training batch and ε is a numerical stabi-lizer. The navigation and auxiliary transition objectives are optimized jointly: 
+
+L = Lnav + λreg Lreg , (16) where λreg controls the contribution of auxiliary transition supervision. The resulting objective allows geometric state transitions to contribute according to the consistency of their estimated targets. 
+
+## 4. Experiments 
+
+4.1. Experimental Setup 
+
+Implementation Details. ReGeoVLN uses Qwen2.5-VL-3B [3] as its navigation backbone, together with a frozen VGGT encoder [30] for geometric feature extraction. The Qwen visual encoder and VGGT remain frozen dur-ing training, while the vision-language projector, language model, and additional geometric alignment, fusion, state-projection, and transition modules are trainable. Following the training setup of NaVIDA [44], we train the model for one epoch using AdamW with a learning rate of 2 × 10 −5,linear decay, a global batch size of 64, and four gradient accumulation steps. The policy receives the current RGB image separately from up to eight historical observations, which are uniformly subsampled when necessary. VGGT processes the current frame together with at most K − 1 re-cent consecutive frames, according to the local observation window defined in Sec. 3. At inference, ReGeoVLN uses only language instructions and available RGB observations, without requiring measured depth or external odometry. 
+
+Benchmarks and Metrics. We evaluate ReGeoVLN us-ing the Habitat simulator [28] on the validation-unseen splits of R2R-CE [2] and RxR-CE [20]. Following stan-dard evaluation protocols, we report Navigation Error (NE), Oracle Success Rate (OSR), Success Rate (SR), and Suc-cess weighted by Path Length (SPL) on R2R-CE, and NE, SR, and SPL on RxR-CE. We also report nDTW scores on RxR-CE when available to facilitate comparison with exist-ing methods. 
+
+Training Data. We follow the training data configuration adopted by recent VLN methods [36, 39, 44]. The train-ing data are collected from Matterport3D [6] and Habitat-Matterport 3D [26], including R2R-CE (10,819 trajecto-ries), RxR-CE (19,990 trajectories), ScaleVLN [34], and DAgger [27]. Following NaVIDA [44], we use hierarchical probabilistic action chunking (HPAC) to divide trajectories into non-overlapping subsequences, yielding approximately 2.4M IDS triplets and 2.8M chunked VLN samples. For ge-ometric state learning, we additionally construct transition pairs from consecutive RGB observations and the actions executed between them. These pairs supervise the predic-tion of subsequent latent geometric states, with reliability weights estimated from the consistency of depth reprojec-tion between consecutive frames. 
+
+4.2. Main Results 
+
+Performance Comparison. Table 1 compares Re-GeoVLN with existing methods on the R2R-CE and RxR-CE Val-Unseen splits. ReGeoVLN achieves compet-itive results on both benchmarks using monocular RGB 5Table 1. Comparison on R2R-CE and RxR-CE Val-Unseen. Pano., Odo., Depth, and S.RGB denote panoramic observations, external odometry, measured depth, and monocular RGB observations, respectively. NE is measured in meters; all other metrics are percentages. Best and second-best results among the listed methods are highlighted in bold and underlined. A dash indicates an unreported result. Method Observation R2R-CE RxR-CE Pano. Odo. Depth S.RGB NE ↓ OSR ↑ SR ↑ SPL ↑ NE ↓ SR ↑ SPL ↑ nDTW ↑
+
+HPN+DN [19] ✓ ✓ ✓ × 6.31 40.0 36.0 34.0 – – – –Sim2Sim [14] ✓ ✓ ✓ × 6.07 52.0 43.0 36.0 – – – –VLN ⟳BERT [16] ✓ ✓ ✓ × 5.74 53.0 44.0 39.0 8.98 27.0 22.6 46.7 Ego2-Map [17] ✓ ✓ ✓ × 5.54 56.0 47.0 41.0 – – – –DreamWalker [29] ✓ ✓ ✓ × 5.53 59.0 49.0 44.0 – – – –AO-Planner [7] ✓ × ✓ × 5.55 59.0 47.0 33.0 7.06 43.3 30.5 50.1 g3D-LF [33] × ✓ ✓ ✓ 5.70 59.5 47.2 34.6 – – – –Seq2Seq [18] × × ✓ ✓ 7.77 37.0 25.0 22.0 12.10 13.9 11.9 30.8 NaVid-4D [22] × × ✓ ✓ 5.99 55.7 43.8 37.1 – – – –NavMorph [38] × × ✓ ✓ 5.75 56.9 47.9 33.2 8.85 30.8 22.8 44.2 InternVLA-N1-S1+S2 [10] × ✓ × ✓ – – – – 5.91 53.5 46.1 65.3 NaVid [40] × × × ✓ 5.47 49.1 37.4 35.9 – – – –NaVILA [9] × × × ✓ 5.22 62.5 54.0 49.0 6.77 49.3 44.0 58.8 Uni-NaVid [41] × × × ✓ 5.58 53.3 47.0 42.7 6.24 48.7 40.9 –StreamVLN [36] × × × ✓ 4.98 64.2 56.9 51.9 6.22 52.9 46.0 61.9 JanusVLN [39] × × × ✓ 4.78 65.2 60.5 56.8 6.06 56.2 47.5 62.1 NaVIDA [44] × × × ✓ 4.32 69.5 61.4 54.7 5.23 57.4 49.6 67.0 
+
+AdaGeoVLN [25] × × × ✓ 5.27 60.7 55.7 51.4 5.64 54.1 44.7 61.8 MonoDream [32] × × × ✓ 5.45 61.5 55.8 49.1 6.38 49.4 40.9 –InternVLA-N1-S2 [10] × × × ✓ 4.89 60.6 55.4 52.1 6.41 49.5 41.8 62.6 NavFoM [42] × × × ✓ – – – – 5.51 57.4 49.4 60.2 ReGeoVLN × × × ✓ 4.63 67.40 62.00 56.70 5.13 58.00 49.50 66.7 
+
+observations, without external depth sensors or odometry inputs. On R2R-CE, ReGeoVLN achieves an NE of 4.63 m, an OSR of 67.40%, an SR of 62.00%, and an SPL of 56.70%. It ranks first in SR and second in NE, OSR, and SPL among the listed methods. Compared with NaVIDA, ReGeoVLN improves SR and SPL by 0.60 and 2.00 percentage points, respectively, although its NE and OSR are less favorable. Compared with JanusVLN, it improves SR by 1.50 percent-age points and achieves a comparable SPL, with a differ-ence of only 0.10 percentage points. On RxR-CE, ReGeoVLN obtains an NE of 5.13 m, an SR of 58.00%, an SPL of 49.50%, and an nDTW of 66.7%. It achieves the best NE and SR among the listed methods. Compared with NaVIDA, it reduces NE by 0.10 m and im-proves SR by 0.60 percentage points, while its SPL and nDTW are lower by only 0.10 and 0.30 percentage points, respectively. The results on both benchmarks show that Re-GeoVLN improves navigation success while maintaining competitive path efficiency. 
+
+Qualitative Results. Fig. 3 shows representative naviga-tion episodes from the R2R-CE Val-Unseen split. The ex-amples illustrate how ReGeoVLN follows language instruc-tions through successive forward movements and heading adjustments across different indoor layouts, including cor-ridors, doorways, and interconnected rooms. Fig. 4 further compares the navigation trajectories and corresponding distances to the goal for ReGeoVLN and the baseline in two representative episodes. Although the two methods initially follow similar routes, their decisions differ at intermediate steps. In the first episode, the baseline stops 9.53 m from the goal, whereas ReGeoVLN continues to-ward the target and terminates 1.78 m away. The second episode shows a similar difference: ReGeoVLN reduces 6Ours | Episode 14 | R2R-CE Val-Unseen 
+
+Instruction Move to the far left corner of the table Proceed to the doorway to your right walk into the kitchen with the stove on your right proceed forward until the fridge is on your left proceed forward once more until there is a small sink on your left and shelves on your right.        
+
+> t=0 t=10 t=20 t=31 t=41 t=52 t=62 t=73
+
+Third-Person View        
+
+> Turn left 15° Turn left 15° Forward 25 cm Forward 25 cm Forward 25 cm Forward 25 cm Forward 25 cm STOP
+
+First-Person View / Action        
+
+> Turn left 15° Turn left 15° Forward 25 cm Forward 25 cm Forward 25 cm Forward 25 cm Forward 25 cm STOP
+
+Ours | Episode 141 | R2R-CE Val-Unseen 
+
+Instruction Turn right. Go forward. Turn right at doorway. Go forward. Turn right again. Go forward and stop.        
+
+> t=0 t=11 t=22 t=33 t=44 t=55 t=66 t=78
+
+Third-Person View        
+
+> Turn right 15° Turn right 15° Forward 25 cm Forward 25 cm Forward 25 cm Turn left 15° Turn left 15° STOP
+
+First-Person View / Action        
+
+> Turn right 15° Turn right 15° Forward 25 cm Forward 25 cm Forward 25 cm Turn left 15° Turn left 15° STOP
+> Habitat replay of recorded Ours rollouts. Third-person views use a trailing camera; no agent mesh is rendered.
+
+Figure 3. Qualitative Navigation Results of ReGeoVLN. Representative navigation episodes on R2R-CE Val-Unseen, showing third-person views, first-person observations, and corresponding actions. 
+
+the final goal distance from 5.34 m to 0.16 m. These ex-amples are consistent with the potential benefits of action-conditioned geometric state learning and reliability-guided supervision in maintaining progress toward the goal and re-ducing premature stopping or unnecessary deviations. 
+
+4.3. Ablation Study 
+
+We conduct ablation studies on R2R-CE Val-Unseen to ex-amine the contributions of Adaptive Feature Fusion (F), Action-Conditioned Geometric State Learning (S), and Reliability-Guided Transition Supervision (R). 
+
+Component Ablation. Table 2 reports the results of adding the three components. Introducing adaptive feature fusion reduces NE from 5.42 m to 5.20 m and improves OSR, SR, and SPL by 1.48, 1.46, and 3.23 percentage points, respectively. Adding action-conditioned geometric state learning further reduces NE to 4.71 m, while SR and SPL increase only slightly and OSR decreases by 3.86 per-centage points. This result shows that action-conditioned geometric state learning alone does not improve all navi-gation metrics consistently. With reliability-guided transi-tion supervision, the complete model reaches 62.00% SR and 56.70% SPL, improving over the baseline by 5.28 and 5.17 percentage points, respectively. NE also decreases by 0.79 m, while OSR increases by 2.21 percentage points. These results indicate that reliability-guided supervision helps the model make better use of geometric state tran-sitions for navigation. 
+
+Adaptive Feature Fusion. We compare addition, con-catenation, and adaptive fusion to evaluate different ways of combining VGGT geometric features with Qwen2.5-VL semantic representations. All three variants use the same backbone and geometric features, without auxiliary geo-metric state supervision. As reported in Table 3, adaptive fusion achieves the highest OSR, SR, and SPL, at 66.67%, 58.18%, and 54.76%, respectively. Compared with concate-7Distance(m)  Distance(m) Figure 4. Comparison of Navigation Trajectories and Dis-tances to the Goal.                                                         
+
+> Table 2. Component ablation. F: adaptive feature fusion; S: action-conditioned geometric state learning; R: reliability-guided transition supervision. ×indicates that a component is disabled. Model FSRNE ↓OSR ↑SR ↑SPL ↑
+> Base ×××5.42 65.19 56.72 51.53 +F ✓××5.20 66.67 58.18 54.76 +F+S ✓✓×4.71 62.81 58.35 54.88 Ours ✓✓✓4.63 67.40 62.00 56.70
+> Table 3. Ablation of feature fusion strategies.
+> Fusion Strategy NE ↓OSR ↑SR ↑SPL ↑
+> Addition 5.14 62.10 57.69 51.59 Concatenation 4.97 62.51 58.08 54.45 Adaptive Fusion 5.20 66.67 58.18 54.76
+
+nation, it improves OSR, SR, and SPL by 4.16, 0.10, and 0.31 percentage points, respectively, although NE increases by 0.23 m. These results suggest that adaptive fusion im-proves navigation success and path efficiency, although it does not yield the lowest NE. 
+
+Geometric State Learning and Transition Supervision. 
+
+Table 4 examines the effects of action conditioning and reliability-guided transition supervision. For geometric state learning, action-conditioned prediction achieves the lowest NE and the highest SR and SPL among the three configurations. Compared with prediction without action                              
+
+> Table 4. Ablation of geometric state learning and reliability-guided transition supervision.
+> Configuration NE ↓OSR ↑SR ↑SPL ↑
+> Geometric State Learning
+> Static Supervision 5.16 64.23 57.24 53.11 Action-Free Prediction 4.92 63.55 57.71 53.94 Action-Conditioned Prediction 4.71 62.81 58.35 54.88
+> Transition Supervision
+> Uniform Weighting 4.71 62.81 58.35 54.88 Hard Consistency Mask 4.68 64.92 59.74 55.61 Reprojection-Based Weighting 4.63 67.40 62.00 56.70
+
+inputs, it reduces NE from 4.92 m to 4.71 m and improves SR and SPL by 0.64 and 0.94 percentage points, respec-tively, although OSR decreases from 63.55% to 62.81%. This comparison suggests that conditioning state prediction on executed actions provides a more informative learning signal for subsequent geometric representations, although the gains are not uniform across navigation metrics. For transition supervision, we compare uniform weight-ing, hard consistency masking, and the proposed reliabil-ity weighting derived from depth reprojection. The latter estimates geometric consistency across frames using pre-dicted depth and camera motion. The resulting consistency scores are then used to assign continuous weights to the losses for geometric state prediction. Compared with uni-form weighting, it improves OSR, SR, and SPL by 4.59, 3.65, and 1.82 percentage points, respectively, while re-ducing NE by 0.08 m. Compared with hard consistency masking, it improves OSR, SR, and SPL by 2.48, 2.26, and 1.09 percentage points, respectively, and reduces NE by 0.05 m. These results support the use of continuous re-liability weights to account for differences in geometric tar-get consistency, rather than treating all transitions equally or relying only on hard filtering. 
+
+## 5. Conclusion 
+
+In this paper, we presented ReGeoVLN, a geometry-aware vision-language navigation framework that explicitly learns latent geometric state transitions induced by navigation ac-tions. ReGeoVLN integrates visual-semantic and geomet-ric representations through gated feature fusion, providing complementary spatial cues for navigation. We further in-troduced action-conditioned geometric state learning to pre-dict subsequent latent geometric states from the current state and executed action, establishing an explicit learning objective for action-dependent spatial changes. To address the varying reliability of geometric targets, we developed a reliability-guided supervision strategy that uses depth reprojection consistency to adaptively weight the transi-8tion loss. Experiments on R2R-CE and RxR-CE demon-strate the effectiveness of ReGeoVLN, achieving competi-tive navigation performance using only monocular RGB ob-servations and language instructions. Ablation studies fur-ther validate the contributions of geometric feature fusion, action-conditioned state learning, and reliability-guided transition supervision. These results highlight the value of explicitly modeling action-induced geometric changes as an additional learning signal for spatial reasoning in vision-language navigation. 
+
+## LLM Usage Statement 
+
+No LLMs or generative Al tools were used in this work. 
+
+## References 
+
+[1] Dong An, Hanqing Wang, Wenguan Wang, Zun Wang, Yan Huang, Keji He, and Liang Wang. Etpnav: Evolving topo-logical planning for vision-language navigation in continu-ous environments. IEEE Trans. Pattern Anal. Mach. Intell. ,47(7):5130–5145, 2025. 1, 2 [2] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark Johnson, Niko Sunderhauf, Ian Reid, Stephen Gould, and Anton van den Hengel. Vision-and-language navigation: In-terpreting visually-grounded navigation instructions in real environments. In IEEE Conf. Comput. Vis. Pattern Recog. ,pages 3674–3683, 2018. 1, 2, 5 [3] Shuai Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Sibo Song, Kai Dang, Peng Wang, Shijie Wang, Jun Tang, Humen Zhong, Yuanzhi Zhu, Mingkun Yang, Zhao-hai Li, Jianqiang Wan, Pengfei Wang, Wei Ding, Zheren Fu, Yiheng Xu, Jiabo Ye, Xi Zhang, Tianbao Xie, Zesen Cheng, Hang Zhang, Zhibo Yang, Haiyang Xu, and Junyang Lin. Qwen2.5-vl technical report, 2025. 2, 3, 5 [4] Amir Bar, Gaoyue Zhou, Danny Tran, Trevor Darrell, and Yann LeCun. Navigation world models. In IEEE Conf. Com-put. Vis. Pattern Recog. , pages 15791–15801, 2025. 2 [5] Jia-Wang Bian, Huangying Zhan, Naiyan Wang, Zhichao Li, Le Zhang, Chunhua Shen, Ming-Ming Cheng, and Ian Reid. Unsupervised scale-consistent depth learning from video. Int. J. Comput. Vis. , 129(9):2548–2564, 2021. 2 [6] Angel Chang, Angela Dai, Thomas Funkhouser, et al. Mat-terport3d: Learning from rgb-d data in indoor environments. 
+
+arXiv preprint arXiv:1709.06158 , 2017. 5 [7] J. Chen, B. Lin, X. Liu, et al. Affordances-oriented planning using foundation models for continuous vision-language navigation. In AAAI , pages 23568–23576, 2025. 6 [8] Shizhe Chen, Pierre-Louis Guhur, Makarand Tapaswi, Cordelia Schmid, and Ivan Laptev. Think global, act local: Dual-scale graph transformer for vision-and-language navi-gation. In IEEE Conf. Comput. Vis. Pattern Recog. , pages 16516–16526, 2022. 1, 2 [9] An-Chieh Cheng, Yongyuan Ji, Zhengyi Yang, et al. Navila: Legged robot vision-language-action model for navigation. 
+
+arXiv preprint arXiv:2412.04453 , 2024. 1, 2, 6 [10] InternRobotics Contributors. Internnav: Internrobotics’ open platform for building generalized navigation foundation models. https://github.com/InternRobotics/ InternNav , 2025. 6 [11] Can Cui, Yunsheng Ma, Xu Cao, and et al. A survey on multimodal large language models for autonomous driving. In Proceedings of the IEEE/CVF Winter Conference on Ap-plications of Computer Vision Workshops (WACVW) , pages 958–979, 2024. 1 [12] Ross Girshick. Fast r-cnn. In Proceedings of the IEEE Inter-national Conference on Computer Vision , pages 1440–1448, 2015. 4 [13] Clement Godard, Oisin Mac Aodha, Michael Firman, and Gabriel J. Brostow. Digging into self-supervised monocular depth estimation. In Int. Conf. Comput. Vis. , pages 3828– 3838, 2019. 2 [14] Daniel Gordon, Abhishek Kadian, Devi Parikh, et al. Split-Net: Sim2sim and task2task transfer for embodied visual navigation. In Int. Conf. Comput. Vis. , pages 1022–1031, 2019. 6 [15] Jing Gu, Eliana Stefani, Qi Wu, Jesse Thomason, and Xin Wang. Vision-and-language navigation: A survey of tasks, methods, and future directions. In Proceedings of the 60th Annual Meeting of the Association for Computational Lin-guistics (Volume 1: Long Papers) , pages 7606–7623, 2022. 1[16] Yicong Hong, Zun Wang, Qi Wu, et al. Bridging the gap between learning in discrete and continuous environments for vision-and-language navigation. In IEEE Conf. Comput. Vis. Pattern Recog. , pages 15418–15428, 2022. 6 [17] Yicong Hong, Yang Zhou, Rui Zhang, et al. Learning naviga-tional visual representations with semantic map supervision. In Int. Conf. Comput. Vis. , pages 3032–3044, 2023. 6 [18] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Batra, and Stefan Lee. Beyond the nav-graph: Vision-and-language navigation in continuous environments. In Eur. Conf. Com-put. Vis. , pages 104–120. Springer International Publishing, 2020. 2, 6 [19] Jacob Krantz, Aaron Gokaslan, Dhruv Batra, et al. Waypoint models for instruction-guided navigation in continuous envi-ronments. In Int. Conf. Comput. Vis. , pages 15142–15151, 2021. 6 [20] Alexander Ku, Peter Anderson, Roma Patel, et al. Room-across-room: Multilingual vision-and-language navigation with dense spatiotemporal grounding. In Proceedings of the 2020 Conference on Empirical Methods in Natural Lan-guage Processing (EMNLP) , pages 4392–4412, 2020. 5 [21] Bingqian Lin, Yunshuang Nie, Ziming Wei, Jiaqi Chen, Shikui Ma, Jianhua Han, Hang Xu, Xiaojun Chang, and Xi-aodan Liang. Navcot: Boosting LLM-Based vision-and-language navigation via learning disentangled reasoning. 
+
+IEEE Trans. Pattern Anal. Mach. Intell. , 47(7):5945–5957, 2025. 2 [22] H. Liu, W. Wan, X. Yu, et al. NaVid-4D: Unleashing spatial intelligence in egocentric RGB-D videos for vision-and-language navigation. In IEEE International Conference on Robotics and Automation (ICRA) , pages 10607–10615, 2025. 6 
+
+9[23] Rui Liu, Xiaohan Wang, Wenguan Wang, and Yi Yang. Bird’s-eye-view scene graph for vision-language navigation. In Int. Conf. Comput. Vis. , pages 10968–10980, 2023. 2 [24] Reza Mahjourian, Martin Wicke, and Anelia Angelova. Un-supervised learning of depth and ego-motion from monoc-ular video using 3D geometric constraints. In IEEE Conf. Comput. Vis. Pattern Recog. , pages 5667–5675, 2018. 2 [25] Quoc-Dinh Pham, Anh Dao, Duc V. Le, et al. Adageovln: Selective geometry across representation depth and naviga-tion time for vision-language navigation. arXiv preprint arXiv:2609.18789 , 2026. 1, 2, 6 [26] Santhosh Kumar Ramakrishnan, Aaron Gokaslan, Erik Wi-jmans, et al. Habitat-matterport 3d dataset (hm3d): 1000 large-scale 3d environments for embodied ai. arXiv preprint arXiv:2109.08238 , 2021. 5 [27] St´ ephane Ross, Geoffrey J. Gordon, and J. Andrew Bagnell. A reduction of imitation learning and structured prediction to no-regret online learning. In International Conference on Artificial Intelligence and Statistics (AISTATS) , pages 627– 635. PMLR, 2011. 5 [28] Manolis Savva, Abhishek Kadian, Oleksandr Maksymets, et al. Habitat: A platform for embodied ai research. In Int. Conf. Comput. Vis. , pages 9338–9346, 2019. 5 [29] Hanqing Wang, Wei Liang, Luc Van Gool, et al. DreamWalker: Mental planning for continuous vision-language navigation. In Int. Conf. Comput. Vis. , pages 10839–10849, 2023. 6 [30] Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny. Vggt: Vi-sual geometry grounded transformer. In IEEE Conf. Comput. Vis. Pattern Recog. , pages 5294–5306, 2025. 1, 2, 3, 5 [31] Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris Chidlovskii, and Jerome Revaud. Dust3r: Geometric 3D vi-sion made easy. In IEEE Conf. Comput. Vis. Pattern Recog. ,pages 20697–20709, 2024. 2 [32] S. Wang, Y. Wang, Z. Fan, et al. Monodream: Monocu-lar vision-language navigation with panoramic dreaming. In 
+
+AAAI , pages 10074–10082, 2026. 6 [33] Z. Wang and G. H. Lee. G3D-LF: Generalizable 3D-language feature fields for embodied tasks. In IEEE Conf. Comput. Vis. Pattern Recog. , pages 14191–14202, 2025. 6 [34] Zun Wang, Jialu Li, Yicong Hong, Yi Wang, Qi Wu, Mohit Bansal, Stephen Gould, Hao Tan, and Yu Qiao. Scaling data generation in vision-and-language navigation. In Int. Conf. Comput. Vis. , pages 12009–12020, 2023. 5 [35] Zihan Wang, Xiangyang Li, Jiahao Yang, Yeqi Liu, and Shuqiang Jiang. Gridmm: Grid memory map for vision-and-language navigation. In Int. Conf. Comput. Vis. , pages 15625–15636, 2023. 2 [36] Meng Wei, Chenyang Wan, Xiqian Yu, Tai Wang, Xiaohan Mao, Chenming Zhu, Wenzhe Cai, Hanqing Wang, Yilun Chen, Xihui Liu, and Jiangmiao Pang. Streamvln: Streaming vision-and-language navigation via SlowFast context model-ing. In 2026 IEEE International Conference on Robotics and Automation (ICRA) , pages 22174–22181, 2026. 1, 2, 5, 6 [37] J. Yang, Z. Wang, X. Li, et al. Ga-vln: Geometry-aware bev representation for efficient vision-language navigation. 
+
+arXiv preprint arXiv:2605.22036 , 2026. 1, 2 [38] Xuan Yao, Junyu Gao, and Changsheng Xu. Navmorph: A self-evolving world model for vision-and-language naviga-tion in continuous environments. In Int. Conf. Comput. Vis. ,pages 5536–5546, 2025. 2, 6 [39] S. Zeng, D. Qi, X. Chang, et al. Janusvln: Decoupling se-mantics and spatiality with dual implicit memory for vision-language navigation. In Int. Conf. Learn. Represent. , pages 33001–33026, 2026. 1, 2, 5, 6 [40] J. Zhang, K. Wang, R. Xu, et al. NaVid: Video-based VLM plans the next step for vision-and-language navigation. arXiv preprint arXiv:2402.15852 , 2024. 6 [41] J. Zhang, K. Wang, S. Wang, et al. Uni-navid: A video-based vision-language-action model for unifying embodied navigation tasks. In Proceedings of Robotics: Science and Systems (RSS) , 2025. 6 [42] J. Zhang, A. Li, Y. Qi, et al. Embodied navigation foundation model. In International Conference on Learning Represen-tations (ICLR) , pages 127293–127322, 2026. 1, 6 [43] Gengze Zhou, Yicong Hong, and Qi Wu. Navgpt: Explicit reasoning in vision-and-language navigation with large lan-guage models. In AAAI , pages 7641–7649, 2024. 2 [44] Weiye Zhu, Zekai Zhang, Xiangchen Wang, Hewei Pan, Teng Wang, Tiantian Geng, Rongtao Xu, and Feng Zheng. NaVIDA: Vision-language navigation with inverse dynam-ics augmentation, 2026. 1, 2, 5, 6 
+
+10 ReGeoVLN: Reliability-Guided Geometric State Learning for Vision-Language Navigation 
+
+## Supplementary Material A. Additional Implementation Details 
+
+Backbone and Trainable Components. ReGeoVLN adopts Qwen2.5-VL-3B-Instruct as its navigation backbone and uses a frozen VGGT-1B model to extract geometric fea-tures. In the full model, the Qwen visual backbone, original LLM weights, language modeling head, and VGGT aggre-gator are frozen. The Qwen visual merger, VGGT adapter, and LoRA parameters in the language model are trainable. The geometric state readout, action embedding, and transi-tion predictor are also trained for auxiliary geometric state learning. The trainable components of the full model are summa-rized in Table S1. 
+
+> Table S1. Parameter configuration of the full ReGeoVLN model.
+
+Component Configuration Qwen visual backbone Frozen Qwen visual merger Trainable Qwen LLM original weights Frozen Qwen LLM LoRA Trainable Language modeling head Frozen VGGT-1B aggregator Frozen VGGT adapter Trainable Geometric state readout Trainable Action embedding Trainable Transition predictor Trainable 
+
+VGGT Feature Extraction and Fusion Implementation. 
+
+We use spatial patch tokens from the penultimate layer of the VGGT aggregator and exclude camera and register tokens from the fusion branch. Neighboring patches are grouped into 2×2 blocks and concatenated along the feature dimension, followed by an MLP projection. The resulting feature dimensions are listed in Table S2. The projection MLP maps the concatenated features through dimensions 8192 → 1024 → 2048 . The projected features are then normalized and aligned with the current image tokens from the Qwen visual merger. In the gated residual fusion module, each token has a single scalar gate that is shared across its 2048 feature channels. 
+
+Training Configuration. We use a fusion-only ablation to isolate the effect of geometric feature integration. In 
+
+> Table S2. Feature dimensions in the VGGT fusion branch.
+
+Processing stage Feature dimensions VGGT patch features 18 × 22 × 2048 2 × 2 patch concatenation 9 × 11 × 8192 
+
+MLP projection 9 × 11 × 2048 
+
+this setting, the pretrained Qwen visual backbone, language model, output head, and VGGT aggregator remain frozen. Only the Qwen visual merger and the geometric normal-ization, projection, and gating modules are optimized. The geometric transition and reliability supervision losses are disabled. We train the model using AdamW with (β1, β 2) =(0 .9, 0.95) , ϵ = 10 −8, and weight decay 0.01 . The learning rates are 2 × 10 −6 for the visual merger, 1 × 10 −5 for the geometric projection modules, and 5 × 10 −6 for the gating module. A cosine learning rate schedule with 5% warmup is used, together with gradient clipping at 1.0.Training runs for one epoch, with approximately 121,737 supervision samples and 7,609 optimizer updates. The per-device batch size is 1, and 16 gradient accumulation steps give an effective batch size of 16. Forward compu-tation uses BF16 precision, while trainable parameters are maintained in FP32. All fusion configurations use the same training data and sample order to ensure a controlled com-parison. The training objective combines action cross-entropy with an auxiliary STOP loss weighted by 0.2. These settings describe the fusion-only ablation. The full ReGeoVLN model additionally uses LoRA adaptation and geometric transition supervision. 
+
+## B. Additional Method Details 
+
+Geometric Target State Construction. The target ge-ometric state is derived from the VGGT features of the observation following the executed action. We use 2048-dimensional features from the penultimate aggregator layer. Register tokens are average-pooled into one 2048-dimensional vector, while spatial patch tokens are adap-tively pooled into a 2 × 2 grid, producing four additional 2048-dimensional vectors. We apply LayerNorm to each of the five vectors indi-vidually and concatenate them into a 10,240-dimensional 11 descriptor. A fixed random projection then maps this de-scriptor to 256 dimensions, followed by normalization to obtain the geometric target state: 
+
+sgeo  
+
+> t+1
+
+= Normalize ( Wrand ht+1 ) , (17) where ht+1 ∈ R10240 and Wrand ∈ R256 ×10240 . The pro-jection matrix remains fixed during training. This target provides a compact latent description of the subsequent observation rather than an explicit 3D represen-tation. 
+
+Action-Conditioned Transition Predictor. We obtain the current policy state by mean-pooling the fused vi-sual tokens, applying LayerNorm, and passing the result through a two-layer readout MLP. The MLP maps the 2048-dimensional pooled feature through a 512-dimensional hid-den layer to a 256-dimensional policy state, with GELU ac-tivation. Each executed action is represented by a discrete Habitat primitive action ID and mapped to a 32-dimensional em-bedding using nn.Embedding(4, 32) . We concate-nate this embedding with the 256-dimensional policy state to form a 288-dimensional input. The transition predictor consists of two linear layers with dimensions 288 → 512 → 256 and a GELU activation. It predicts the geometric state of the next observation and is trained against the corresponding target using Smooth L1 loss. The primitive actions are listed in Table S3.  
+
+> Table S3. Primitive actions used for geometric state transition learning.
+
+Action ID Primitive action 0 STOP 1 Move forward by 0.25 m 2 Turn left by 15 ◦
+
+3 Turn right by 15 ◦
+
+Depth Reprojection and Validity Handling. For each transition (It, a t, I t+1 ), VGGT processes the corresponding RGB observation window jointly to estimate depth maps, camera intrinsics, and camera poses. We assume camera 
+
+z-depth and use the world-to-camera pose convention. The relative transformation from the source camera to the target camera is computed as 
+
+Tt+1 ←t = Tcw (t + 1) Tcw (t)−1. (18) Source pixels are back-projected into 3D, transformed into the target camera frame, and projected onto the target im-age. The projected depth is then compared with the sampled target depth using the relative depth discrepancy defined in the main paper. Before computing the transition-level error, we filter in-valid and occluded projections. Source pixels with invalid depth or camera pose estimates are discarded. Transformed points must also have positive depth, fall within the tar-get image boundaries, and map to valid target depth val-ues. When multiple source points project to the same target pixel, z-buffering retains only the nearest surface. We also exclude points for which the target depth in-dicates that a closer surface occludes the projected source point. However, points with substantially larger target depths are retained, as these differences may reflect genuine geometric inconsistencies. The remaining pixel-wise discrepancies are aggregated into a transition-level error using a robust aggregation oper-ator. We also calculate the valid coverage ratio: 
+
+qi = N (i)valid 
+
+N (i)projected 
+
+. (19) Transitions with too few valid correspondences or insuffi-cient coverage are excluded from auxiliary supervision. An empty correspondence set is not assigned zero reprojection error, which would otherwise incorrectly indicate perfect geometric consistency and treat missing correspondences as reliable geometric evidence. The transition-level discrepancy is used to calculate the reliability weight defined in the main paper. Invalid tran-sitions are excluded from the reliability-guided loss, and the auxiliary loss is skipped when a batch contains no valid transitions. All reliability calculations are performed during training only. 
+
+## C. Qualitative Ablation Analysis 
+
+We compare four model configurations to examine the ef-fects of the proposed components: Baseline, Baseline + F, Baseline + F + S, and the full ReGeoVLN model. Three rep-resentative episodes from R2R-CE Val-Unseen are selected. We examine their navigation outcomes, goal-distance pro-files, trajectories in world coordinates, and intermediate vi-sual observations with the corresponding actions. Table S4 summarizes the final goal distances and nav-igation outcomes for the four configurations. ReGeoVLN reaches the success region in all three episodes, while the other configurations show different failure cases. The fol-lowing comparisons provide examples of how the three components affect navigation under different conditions. 
+
+Goal-Distance Progression. Figure S1 shows how the distance to the goal changes during navigation. The shaded region marks distances within 3 m of the goal, and cir-cles and crosses indicate successful and failed outcomes, 12 0 20 40 60 80 100 120 140 160 0.0 2.5 5.0 7.5 10.0 12.5 15.0                                   
+
+> Distance to goal (m) Episode 20 |Baseline: failure |Baseline + F: failure |Baseline + F + S: success |ReGeoVLN (Ours): success
+> 020 40 60 80 100 120 0.0 2.5 5.0 7.5 10.0 12.5
+> Distance to goal (m) Episode 473 |Baseline: failure |Baseline + F: failure |Baseline + F + S: failure |ReGeoVLN (Ours): success
+> 020 40 60 80
+> Navigation decision
+> 0.0 2.5 5.0 7.5 10.0 12.5 15.0
+> Distance to goal (m) Episode 1181 |Baseline: failure |Baseline + F: success |Baseline + F + S: success |ReGeoVLN (Ours): success
+> Shaded band: 3 m success radius. Circle: success; X: failure.
+
+Baseline Baseline + F Baseline + F + S ReGeoVLN (Ours) Figure S1. Goal-distance profiles of four ablation configurations on three representative episodes from R2R-CE Val-Unseen. The shaded region marks distances within 3 m of the goal. Circles and crosses denote successful and failed outcomes, respectively. Table S4. Navigation outcomes and final goal distances of four ablation configurations on three representative R2R-CE Val-Unseen episodes. An episode is considered successful if the agent issues STOP at a geodesic distance of less than 3 m from the goal. Episode Baseline Baseline + F Baseline + F + S ReGeoVLN 20 Failure (9.60 m) Failure (10.53 m) Success (0.25 m) Success (0.21 m) 473 Failure (13.65 m) Failure (10.32 m) Failure (10.35 m) Success (2.41 m) 1181 Failure (4.09 m) Success (1.09 m) Success (2.14 m) Success (2.33 m) Successful episodes 0/3 1/3 2/3 3/3 
+
+13 10 8 6 4 2 0              
+
+> World X (m)
+> 22
+> 20
+> 18
+> 16
+> 14
+> 12
+> World Z (m)
+> Episode 20 5.0 2.5 0.0 2.5 5.0 7.5
+> World X (m)
+> 8
+> 6
+> 4
+> 2
+> Episode 473 0.0 2.5 5.0 7.5 10.0
+> World X (m)
+> 14
+> 12
+> 10
+> 8
+> 6
+> 4
+> Episode 1181 Baseline Baseline + F Baseline + F + S ReGeoVLN (Ours) Start Goal
+
+Figure S2. Navigation trajectories of four ablation configurations in world coordinates on three representative R2R-CE Val-Unseen episodes. Open circles indicate starting positions, and stars indicate goal locations. 
+
+respectively. In Episode 20, Baseline and Baseline + F move closer to the goal at first but later move away. By comparison, Baseline + F + S and ReGeoVLN continue to reduce their goal distances and enter the success region. This case suggests that geometric feature fusion alone does not prevent navigation failure, while action-conditioned ge-ometric state learning provides an additional training sig-nal. Episode 473 is more challenging. Although the first three configurations reduce their distances to the goal dur-ing part of the episode, none enters the success region. Re-GeoVLN, however, reaches the goal region. This example illustrates the benefit of adding reliability-guided transition supervision to geometric feature fusion and state learning. In Episode 1181, all three geometry-enhanced configura-tions reach the success region, whereas the Baseline does not. Baseline + F achieves a smaller final goal distance than ReGeoVLN. Thus, the full model does not produce the smallest final distance in every episode. 
+
+Navigation Trajectories in World Coordinates. Fig-ure S2 shows the corresponding navigation trajectories in world coordinates. Open circles mark the starting posi-tions, and stars indicate the goal locations. In Episode 20, the Baseline and Baseline + F trajectories move away from the goal region, whereas Baseline + F + S and ReGeoVLN follow similar paths and reach the target. In Episode 473, the first three configurations end outside the success region, while ReGeoVLN takes a different route and reaches the goal. In Episode 1181, all three geometry-enhanced con-figurations reach the goal region, although their final posi-tions differ. The Baseline remains outside the region. These trajectories show the spatial differences behind the goal-distance profiles and provide a closer view of how the con-figurations behave across the three episodes. 
+
+Visual Observations and Action Sequences. Figs. S3, S4, and S5 pair first-person and third-person views with the actions executed at selected navigation steps. These views show how the four configurations adjust their head-ing, move through the scene, and decide when to stop. In Episode 20 (Fig. S3), Baseline and Baseline + F make sev-eral turns before stopping outside the success region. Base-line + F + S and ReGeoVLN follow a similar sequence: both turn left at the start and then take consecutive forward steps that bring them into the success region. In Episode 473 (Fig. S4), all three ablated configurations stop outside the success region. Baseline and Baseline + F make sev-eral turns along their routes, while Baseline + F + S moves mostly forward before a late left turn. ReGeoVLN adjusts its heading several times early in the episode and is the only configuration to stop within the success region. In Episode 1181 (Fig. S5), Baseline turns left and proceeds forward but stops outside the success region. The three configura-tions with geometric features take different sequences of turns and forward steps, and all three stop within the suc-cess region. Among them, Baseline + F finishes closest to the goal. 14 R2R-CE Val-Unseen | Episode 20 
+
+Instruction Walk behind the couch towards the kitchen. Enter the kitchen. Walk towards the doors that go outside. Turn left when you reach the doors. Walk down the hallway past the kitchen. Stop where the four hallways intersect. 
+
+Baseline | failure | Final distance: 9.60 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=23 
+
+Turn left 15° Turn left 15° 
+
+t=46 
+
+Forward 25 cm Forward 25 cm 
+
+t=69 
+
+Turn left 15° Turn left 15° 
+
+t=91 
+
+Turn right 15° Turn right 15° 
+
+t=114 
+
+Forward 25 cm Forward 25 cm 
+
+t=137 
+
+Turn left 15° Turn left 15° 
+
+t=160 
+
+STOP STOP 
+
+Baseline + F | failure | Final distance: 10.53 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=12 
+
+Turn right 15° Turn right 15° 
+
+t=25 
+
+Turn left 15° Turn left 15° 
+
+t=37 
+
+Turn left 15° Turn left 15° 
+
+t=49 
+
+Forward 25 cm Forward 25 cm 
+
+t=61 
+
+Forward 25 cm Forward 25 cm 
+
+t=74 
+
+Forward 25 cm Forward 25 cm 
+
+t=86 
+
+STOP STOP 
+
+Baseline + F + S | success | Final distance: 0.25 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=13 
+
+Forward 25 cm Forward 25 cm 
+
+t=25 
+
+Forward 25 cm Forward 25 cm 
+
+t=38 
+
+Forward 25 cm Forward 25 cm 
+
+t=51 
+
+Forward 25 cm Forward 25 cm 
+
+t=64 
+
+Forward 25 cm Forward 25 cm 
+
+t=76 
+
+Forward 25 cm Forward 25 cm 
+
+t=89 
+
+STOP STOP 
+
+ReGeoVLN(Ours) | success | Final distance: 0.21 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=12 
+
+Forward 25 cm Forward 25 cm 
+
+t=24 
+
+Forward 25 cm Forward 25 cm 
+
+t=36 
+
+Forward 25 cm Forward 25 cm 
+
+t=48 
+
+Forward 25 cm Forward 25 cm 
+
+t=60 
+
+Forward 25 cm Forward 25 cm 
+
+t=72 
+
+Forward 25 cm Forward 25 cm 
+
+t=84 
+
+STOP STOP Figure S3. Visual observations and corresponding actions of four ablation configurations on Episode 20 from R2R-CE Val-Unseen. Third-person and first-person views are shown at selected navigation steps. Each frame precedes its corresponding labeled action. 
+
+15 R2R-CE Val-Unseen | Episode 473 
+
+Instruction Make a left at the doorway leading to the stairs. Walk around the right side of the rail. Make a left into the room with the French doors. 
+
+Baseline | failure | Final distance: 13.65 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=16 
+
+Forward 25 cm Forward 25 cm 
+
+t=33 
+
+Forward 25 cm Forward 25 cm 
+
+t=49 
+
+Turn right 15° Turn right 15° 
+
+t=66 
+
+Forward 25 cm Forward 25 cm 
+
+t=82 
+
+Turn left 15° Turn left 15° 
+
+t=99 
+
+Forward 25 cm Forward 25 cm 
+
+t=115 
+
+STOP STOP 
+
+Baseline + F | failure | Final distance: 10.32 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=9 
+
+Turn left 15° Turn left 15° 
+
+t=18 
+
+Forward 25 cm Forward 25 cm 
+
+t=27 
+
+Turn left 15° Turn left 15° 
+
+t=36 
+
+Turn left 15° Turn left 15° 
+
+t=45 
+
+Forward 25 cm Forward 25 cm 
+
+t=54 
+
+Forward 25 cm Forward 25 cm 
+
+t=63 
+
+STOP STOP 
+
+Baseline + F + S | failure | Final distance: 10.35 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=9 
+
+Forward 25 cm Forward 25 cm 
+
+t=17 
+
+Forward 25 cm Forward 25 cm 
+
+t=26 
+
+Forward 25 cm Forward 25 cm 
+
+t=35 
+
+Forward 25 cm Forward 25 cm 
+
+t=44 
+
+Forward 25 cm Forward 25 cm 
+
+t=52 
+
+Turn left 15° Turn left 15° 
+
+t=61 
+
+STOP STOP 
+
+ReGeoVLN(Ours) | success | Final distance: 2.41 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=9 
+
+Turn right 15° Turn right 15° 
+
+t=18 
+
+Turn left 15° Turn left 15° 
+
+t=27 
+
+Turn left 15° Turn left 15° 
+
+t=37 
+
+Forward 25 cm Forward 25 cm 
+
+t=46 
+
+Turn left 15° Turn left 15° 
+
+t=55 
+
+Forward 25 cm Forward 25 cm 
+
+t=64 
+
+STOP STOP Figure S4. Visual observations and corresponding actions of four ablation configurations on Episode 473 from R2R-CE Val-Unseen. Third-person and first-person views are shown at selected navigation steps. Each frame precedes its corresponding labeled action. 
+
+16 R2R-CE Val-Unseen | Episode 1181 
+
+Instruction Turn left and exit the bedroom. Walk down the hallway then turn left and enter the sitting room on your left. Wait by the chair. 
+
+Baseline | failure | Final distance: 4.09 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=9 
+
+Forward 25 cm Forward 25 cm 
+
+t=18 
+
+Forward 25 cm Forward 25 cm 
+
+t=27 
+
+Forward 25 cm Forward 25 cm 
+
+t=37 
+
+Forward 25 cm Forward 25 cm 
+
+t=46 
+
+Forward 25 cm Forward 25 cm 
+
+t=55 
+
+Forward 25 cm Forward 25 cm 
+
+t=64 
+
+STOP STOP 
+
+Baseline + F | success | Final distance: 1.09 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=13 
+
+Forward 25 cm Forward 25 cm 
+
+t=27 
+
+Forward 25 cm Forward 25 cm 
+
+t=40 
+
+Forward 25 cm Forward 25 cm 
+
+t=53 
+
+Forward 25 cm Forward 25 cm 
+
+t=66 
+
+Turn left 15° Turn left 15° 
+
+t=80 
+
+Forward 25 cm Forward 25 cm 
+
+t=93 
+
+STOP STOP 
+
+Baseline + F + S | success | Final distance: 2.14 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=11 
+
+Forward 25 cm Forward 25 cm 
+
+t=23 
+
+Turn left 15° Turn left 15° 
+
+t=34 
+
+Forward 25 cm Forward 25 cm 
+
+t=45 
+
+Forward 25 cm Forward 25 cm 
+
+t=56 
+
+Forward 25 cm Forward 25 cm 
+
+t=68 
+
+Turn left 15° Turn left 15° 
+
+t=79 
+
+STOP STOP 
+
+ReGeoVLN(Ours) | success | Final distance: 2.33 m Third-Person View First-Person View / Action 
+
+t=0 
+
+Turn left 15° Turn left 15° 
+
+t=13 
+
+Forward 25 cm Forward 25 cm 
+
+t=26 
+
+Turn left 15° Turn left 15° 
+
+t=39 
+
+Forward 25 cm Forward 25 cm 
+
+t=51 
+
+Forward 25 cm Forward 25 cm 
+
+t=64 
+
+Turn left 15° Turn left 15° 
+
+t=77 
+
+Forward 25 cm Forward 25 cm 
+
+t=90 
+
+STOP STOP Figure S5. Visual observations and corresponding actions of four ablation configurations on Episode 1181 from R2R-CE Val-Unseen. Third-person and first-person views are shown at selected navigation steps. Each frame precedes its corresponding labeled action. 
+
+17

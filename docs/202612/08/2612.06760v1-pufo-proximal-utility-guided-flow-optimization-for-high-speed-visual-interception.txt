@@ -1,0 +1,1575 @@
+Title: PUFO: Proximal Utility-Guided Flow Optimization for High-Speed Visual Interception
+
+URL Source: https://arxiv.org/pdf/2612.06760v1
+
+Published Time: Mon, 07 Dec 2026 01:45:02 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+> 1
+
+# PUFO: Proximal Utility-Guided Flow Optimization for High-Speed Visual Interception 
+
+Zhongkai Chen, Xiaojia Xiang, Jiali Liu, Chao Yan, Han Zhou, Jie Jiang 
+
+Abstract —Autonomous high-speed interception with aerial robots is vital for security-critical applications. However, achiev-ing fast and reliable interception with onboard monocular vi-sion remains challenging, as it requires coordinating perception and high-speed control under partial observability and target uncertainty. In this article, we propose Proximal Utility-Guided Flow Optimization (PUFO), a flow-based online reinforcement learning framework for high-speed visual interception. PUFO models the action distribution using a conditional continuous normalizing flow that transforms Gaussian noise into actions conditioned on onboard observations, and updates the policy through a velocity-field proximal surrogate. To further shape the flow policy toward desirable behavior, we introduce a utility-guided matching mechanism to prioritize actions sampled from a reference policy using a utility critic and a behavioral proximity penalty. This mechanism guides policy improvement during train-ing without adding deployment overhead. Extensive simulations demonstrate that PUFO outperforms state-of-the-art baselines in interception success, efficiency, and generalization under both in-distribution and out-of-distribution target motions. Outdoor flight experiments further validate zero-shot deployment on a physical quadrotor against moving ground and aerial targets, including interception of a cruising aerial target at 17 .63 m /s.
+
+Index Terms —Autonomous interception, vision-based control, online reinforcement learning, flow-based policy, robot learning 
+
+I. INTRODUCTION Over the past decade, autonomous aerial robots have found widespread applications in both civilian and military domains, owing to characteristics such as three-dimensional mobility and deployment flexibility [1], [2]. Advances in aerial auton-omy have further enabled agile flight across a range of time-critical tasks, as demonstrated in drone racing [3], autonomous navigation [4], and aerobatic control [5]. Driven by growing security needs, autonomous interception using aerial robots has attracted increasing research interest [6], [7]. Monocular vision offers a lightweight sensing solution for high-speed interception without external target localization, 
+
+This work was supported in part by the National Natural Science Foundation of China under Grant 62403240, Grant 62533012, and Grant T2521006; in part by the Natural Science Foundation of Jiangsu Province under Grant BK20241396. (Corresponding author: Han Zhou; Chao Yan.) 
+
+Zhongkai Chen, Xiaojia Xiang, Jiali Liu and Han Zhou are with College of Intelligence Science and Technology, National University of Defense Technol-ogy, Changsha 410073, Hunan, China (e-mail: chenzhongkai@nudt.edu.cn, xi-angxiaojia@nudt.edu.cn, liujiali ljl@nudt.edu.cn and zhouhan@nudt.edu.cn). Chao Yan is with College of Automation Engineering, Nanjing University of Aeronautics and Astronautics, Nanjing 211106, Jiangsu, China (e-mail: yanchao@nuaa.edu.cn). Jie Jiang is with China Academy of Launch Vehicle Technology, Beijing 100076, China (e-mail: clanbo@sina.com). Project materials and supplementary information are available at: https://kxzxs.github.io/PUFO-WEB/ This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which this version may no longer be accessible. FPV View  
+
+> V= 0.11m/s
+> V= 9.05m/s V= 13.47m/s
+> Intercept !
+> V=17.47 m/s
+
+Fig. 1. Outdoor visual interception experiments with zero-shot deployment of PUFO. The quadrotor autonomously intercepts an aerial target at 17 .47 m /s.The upper panel shows the interception trajectory with speed annotations, while the lower panels show onboard camera views. 
+
+making it well suited to aerial platforms with limited pay-load capacity [8]. However, monocular images provide partial information about target motion, complicating interception when the target maneuvers unpredictably. With a camera rigidly mounted on the vehicle, aggressive maneuvers alter the viewing direction, making rapid closing difficult to reconcile with continuous target visibility. Achieving fast and reliable interception under these perception and control constraints remains an open challenge. Existing work on visual interception has explored location estimation-based methods [9]–[12] and image-based visual servoing (IBVS) [6], [13], [14]. The former reconstructs the target state from visual measurements before guidance synthesis, whereas the latter generates control commands by regulating image-plane errors. However, both approaches pre-scribe the interception strategy through hand-crafted interme-diate representations and feedback laws, leaving system-level behavior to emerge indirectly from interactions among mul-tiple designed components. Coordinating coupled objectives through such a structure leads to increasingly complex and task-specific control design as engagement conditions vary. Online reinforcement learning (RL) avoids such hand-crafted decompositions and directly optimizes closed-loop be-havior from cumulative interaction outcomes [15]. By jointly balancing multiple objectives, RL has demonstrated strong performance in complex robotic control [16], [17]. Recent arXiv:2612.06760v1 [cs.RO] 4 Dec 2026 2
+
+studies have explored RL for autonomous interception [18]– [20]. However, these efforts remain confined to simulation and rely on idealized target observations without accounting for onboard visual constraints or physical deployment. Moreover, online continuous-control RL commonly parameterizes poli-cies as unimodal Gaussian action distributions [21], limiting their ability to represent multiple action modes. In recent years, generative policies have been increasingly adopted for robot policy learning. By modeling non-Gaussian and multimodal action distributions [22]–[24], these policies provide a more expressive policy representation, with action samples generated through iterative denoising or flow integra-tion [25], [26]. Unlike Gaussian policies with closed-form ac-tion densities, generative policies require likelihood evaluation over the iterative generation process, complicating their direct integration into standard on-policy optimization [27], [28]. Existing methods address this difficulty by either recovering tractable likelihoods or replacing exact likelihood ratios with proxy objectives [29]–[31]. However, these approaches focus primarily on enabling optimization within established learn-ing frameworks, leaving the expressive power of generative policies as a passive representational property rather than an active mechanism for policy improvement. In this work, we propose Proximal Utility-Guided Flow Optimization (PUFO), a flow-based online RL framework for high-speed visual interception. PUFO adopts a flow-based policy representation parameterized by a conditional contin-uous normalizing flow (CNF) that transforms Gaussian noise into actions conditioned on onboard observations. To turn the expressive capacity of this policy into an active mechanism for policy improvement, we introduce utility-guided matching. Actions sampled from a reference policy are evaluated by an action-conditioned utility critic with a behavioral prox-imity penalty, and prioritized by their regularized utility to construct matching targets. During training, this utility-guided matching objective is jointly optimized with a velocity-field proximal surrogate using rollout trajectories, while incurring no additional evaluation or selection overhead at deployment. Extensive simulations demonstrate improved interception per-formance over state-of-the-art baselines. Incorporating system identification, asynchronous perception modeling, and domain randomization during training further enables zero-shot out-door deployment on a physical quadrotor (see Fig. 1) against both ground and aerial targets, achieving interception of a cruising aerial target at 17 .63 m /s.To the best of our knowledge, this is the first flow-based online RL framework for high-speed visual interception. The main contributions of this work are summarized as follows: 1) We propose PUFO, a flow-based online RL framework for high-speed visual interception. By combining a con-ditional CNF policy with a velocity-field proximal surro-gate, PUFO captures multimodal maneuver distributions and directly learns agile closed-loop interception policies from onboard observations. 2) We develop a utility-guided matching mechanism that turns the expressiveness of the flow policy into an active policy-improvement signal. Using an action-conditioned utility critic and a behavioral proximity penalty over actions sampled from a reference policy, it constructs regularized utility-weighted matching targets that im-prove interception efficiency and generalization. 3) We validate PUFO through comprehensive simulation evaluations and outdoor flight experiments. The re-sults demonstrate that PUFO outperforms state-of-the-art baselines in interception performance and general-ization, and achieves reliable zero-shot deployment on a physical quadrotor. The remainder of this paper is organized as follows. Sec-tion II reviews related work. Section III introduces the system model. Section IV presents PUFO. Section V reports simula-tion results, and Section VI details outdoor flight experiments. Finally, Section VII concludes this work. II. RELATED WORK In this section, we review related work across three areas: autonomous target interception, RL for agile flight, and gen-erative policies in RL. 
+
+A. Autonomous Target Interception 
+
+Location estimation-based methods reconstruct the target state from visual measurements before generating interception commands. Representative systems combine visual detection, stereo sensing, and marker-less localization to recover the relative target state [9], [10]. Subsequent work incorporates multi-rate filtering and terminal-velocity guidance, using es-timated target velocity and acceleration to reduce the ma-neuvering demand on the interceptor [11]. For bearing-only sensing, observability-aware guidance improves target-motion estimation through helical excitation [12], while cooperative spatial–temporal triangulation uses multiple bearing observers to recover target motion [32]. The performance of these methods depends on the accuracy, latency, and observability of the reconstructed target state. IBVS methods instead close the control loop directly on vi-sual errors. Early monocular systems demonstrated that image features can be mapped to thrust and angular-rate commands for autonomous interception [13]. Subsequent developments incorporate quadrotor dynamics, image-plane geometry, delay compensation, and field-of-view (FOV) constraints into the control design [6], [14], [33]. Other studies extend the sensing and maneuvering capabilities through camera-network visual servoing and line-of-sight-constrained guidance [7], [34], [35]. Despite these advances, interception behavior remains gov-erned by predefined visual errors and feedback laws. RL-based methods have also been investigated to learn inter-ception policies directly from interaction. Recent works apply recurrent RL to compensate guidance laws using line-of-sight rate measurements [18], train model-based and model-free agents against maneuvering targets [19], and optimize agile interception via analytical policy gradients [20]. Nevertheless, these studies are validated only in simulation and omit onboard sensing, limiting their sim-to-real (S2R) transfer. In contrast, our approach learns a vision-based interception policy via RL directly from onboard monocular observations and proprioceptive measurements, explicitly addressing visual 3
+
+constraints for zero-shot deployment rather than relying on fixed feedback laws or idealized target states. 
+
+B. Reinforcement Learning for Agile Flight 
+
+RL has been increasingly used for agile quadrotor flight, where the learned controllers map onboard observations di-rectly to high-frequency control commands. In cluttered flight, early studies train RL policies for fast obstacle avoidance un-der disturbances and partial observability [4], [36]. Subsequent work then extends this setting to perception-aware and speed-adaptive flight in clutter [37]–[39], and to safe flight among moving obstacles [40]. RL has also been applied to drone racing and aerobatic control, which require control decisions near the physical limits of the vehicle [5], [15], [21], [41]. These studies show that RL can capture agile flight behaviors beyond fixed tracking or guidance laws. Despite this progress, high-speed visual interception im-poses different requirements from these agile-flight tasks. Navigation and obstacle avoidance emphasize collision-free progress, drone racing requires traversal through prescribed gates, and aerobatic control focuses on executing specified maneuvers. Visual interception requires the quadrotor to close on a moving target while maintaining visual contact and accommodating changes in target motion. Our work extends flow-based RL to this setting, learning an interception policy that jointly considers interception efficiency, target visibility, and maneuver feasibility. 
+
+C. Generative Policies in Reinforcement Learning 
+
+Diffusion and flow matching models have been adopted as policy representations for robot learning. Diffusion policies generate actions through iterative denoising [22], while flow-based policies transform source noise into actions through learned continuous dynamics [26], [42]. Recent studies extend these representations to RL, enabling policy optimization through interaction [31], [43]. A central challenge is incorporating the iterative action-generation process into policy optimization. Existing methods address this challenge through different formulations. Some recover tractable likelihoods by reformulating the generative process into Gaussian transition steps or constructing invert-ible diffusion mappings [29], [30]. Others optimize diffusion policies through actor–critic objectives without explicitly com-puting proximal likelihood ratios [43]. For flow policies, flow-based methods construct surrogate objectives from conditional flow-matching loss differences [31], [44]. Our work adopts a proximal surrogate based on velocity-field discrepancy for flow-policy updates [45]. To further exploit the representational capacity of the flow policy, we introduce a utility-guided matching objective that shapes pol-icy learning through guidance weights over sampled actions based on estimated utility and behavioral proximity. III. S YSTEM MODEL AND PROBLEM FORMULATION 
+
+In this section, we present the quadrotor dynamics and vi-sual measurement model, followed by the problem formulation for learning a high-speed visual interception policy. 
+
+A. Quadrotor Dynamics 
+
+The quadrotor is modeled as a six-degree-of-freedom rigid body with aerodynamic drag and first-order motor dynamics. The coupled translational, rotational, and rotor-thrust dynamics are expressed as [15], [46] 
+
+˙x =
+
+
+
+˙pW
+
+˙q
+
+˙vW
+
+˙ωB
+
+˙f
+
+ =
+
+
+
+vW 
+
+> 12
+
+q ⊗ [ωB , 0] ⊤
+
+Qq(e3)T /m + gW + Qq(DBa )/m 
+
+J−1  M − ωB × JωB − Dr ωB 
+
+(fcmd − f )/τ m
+
+ , (1) where pW and vW denote the world-frame position and velocity, q is the attitude quaternion, and ωB is the body-frame angular velocity. The total thrust and torque are denoted by T and M, respectively, and f = [ f1, f 2, f 3, f 4]⊤ is the rotor-thrust state. The operator Qq(·) rotates a body-frame vector to the world frame using q, and ⊗ denotes quaternion multiplication. The vector e3 = [0 , 0, 1] ⊤ specifies the body-frame thrust axis, and gW = [0 , 0, −g]⊤ is the gravity vector, where g denotes the gravitational acceleration. The parameters 
+
+m, J, Dr , and τm denote the mass, inertia matrix, rotational damping matrix, and motor time constant, respectively. The aerodynamic drag is modeled using linear and quadratic terms in the body-frame relative air velocity [47]: 
+
+DBa = −  Dℓ ⊙ vBa + Dq ⊙ vBa ⊙ | vBa | ,
+
+vBa = Q−1
+
+> q
+
+ vW − vW
+
+> wind
+
+ , (2) where vW 
+
+> wind
+
+is the world-frame wind velocity, Dℓ and Dq
+
+are the linear and quadratic drag coefficient vectors, and ⊙
+
+denotes element-wise multiplication. The quadrotor receives a desired normalized collective thrust command uT and a body-rate vector ωB
+
+> cmd
+
+, with uT
+
+mapped to the commanded collective thrust as 
+
+Tcmd = sT (k2u2 
+
+> T
+
++ k1uT ) + bT , (3) where k1, k2, sT , and bT are thrust-map coefficients. A PID rate controller tracks the desired body rates and generates the torque command Mcmd . The commanded collective thrust and torque are allocated to the four rotors as 
+
+fcmd = A−1
+
+ Tcmd 
+
+Mcmd 
+
+
+
+, (4) with the allocation matrix 
+
+A =
+
+
+
+1 1 1 1
+
+d −d −d d
+
+−d d −d dcτ cτ −cτ −cτ
+
+ , d = l
+
+√2 , (5) where l is the arm length and cτ is the torque coefficient. The rotor-thrust state f evolves according to the motor dynamics in (1) and determines the realized thrust and torque: 
+
+ T
+
+M
+
+
+
+= Af . (6) 4
+
+B. Visual Measurement Model 
+
+The visual measurement model describes the image-plane measurements available to the interceptor through calibrated geometric projection using a pinhole camera model. The target is represented by a geometric envelope whose projection is determined by the camera intrinsics and extrinsics. For the 
+
+kth captured frame, the nominal measurement is defined as 
+
+cgeo  
+
+> k
+
+= [ ugeo  
+
+> k
+
+, v geo  
+
+> k
+
+]⊤,
+
+bgeo  
+
+> k
+
+= [ wgeo  
+
+> k
+
+, h geo  
+
+> k
+
+]⊤,mgeo  
+
+> k
+
+∈ { 0, 1},
+
+(7) where cgeo  
+
+> k
+
+and bgeo  
+
+> k
+
+denote the projected target center and bounding-box size, respectively. The geometric visibility mgeo 
+
+> k
+
+indicates whether the projected target lies within the FOV. Detection uncertainty is represented by perturbations to the nominal target center and bounding-box size: 
+
+cdet  
+
+> k
+
+= cgeo  
+
+> k
+
++ ζc,k ,
+
+bdet  
+
+> k
+
+= bgeo  
+
+> k
+
+⊙ exp  ζb,k 
+
+ , (8) where ζc,k and ζb,k represent temporally correlated errors in target localization and bounding-box scale, respectively. Inter-mittent perception failures are modeled as missed and spurious detections. A missed detection invalidates the measurement despite geometric visibility, whereas a spurious detection replaces the target measurement with a spatially inconsistent bounding box. Visual measurements are acquired asynchronously with respect to the control steps and become available after a detection latency: 
+
+tavail  
+
+> k
+
+= tcap  
+
+> k
+
++ δdet  
+
+> k
+
+, (9) where tcap  
+
+> k
+
+and tavail  
+
+> k
+
+denote the capture and availability times, respectively, and δdet  
+
+> k
+
+is the detection latency. 
+
+C. POMDP Formulation 
+
+The interceptor relies solely on onboard measurements, without access to the ground-truth target position. Visual feedback from the onboard monocular camera is limited by the camera FOV and detection latency. Under this sensing config-uration, we model high-speed visual interception as a partially observable Markov decision process (POMDP), represented by 
+
+(S, A, P, R, O, Z, γ ), where S, A, and O denote the state, action, and observation spaces, respectively. The transition model P governs the system dynamics, Z maps the underlying state to available observations, R defines the reward, and 
+
+γ ∈ (0 , 1) is the discount factor. At step t, the policy selects an action ut ∼ πθ (· | ot) from the onboard observation ot. The system transitions to st+1 according to P(st+1 | st, ut) and provides a reward Rt. The policy is optimized to maximize the expected discounted return J(θ) = Eπθ [PT − 1 
+
+> t=0
+
+γtRt], where 
+
+T denotes the episode length. 
+
+1) Observation Space: The policy observation ot consists of a proprioceptive component oprop  
+
+> t
+
+and a visual component 
+
+ovis  
+
+> t
+
+. The proprioceptive component is defined as 
+
+oprop  
+
+> t
+
+= [( zBt )⊤, (vBt )⊤, (ωBt )⊤, u⊤
+
+> t−1
+
+]⊤, (10) History block  
+
+> Current detection Target
+> Interceptor
+> Fig. 2. Image-plane detection and line-of-sight (LOS) geometry used in the visual observation. Current and previous detections provide the image-plane cues and temporal history, while the target bearing and camera optical axis define the body-frame LOS alignment error used by the policy.
+
+where zBt = Q−1 
+
+> qt
+
+([0 , 0, 1] ⊤) denotes the world-up direction in the body frame, and ut−1 is the previous action. The visual component maps the target detections (ct, bt, m t) to geometric observations: 
+
+ovis  
+
+> t
+
+= [( eBn,t )⊤, b⊤ 
+
+> t
+
+, m t, h⊤ 
+
+> t
+
+]⊤, (11) where bt = bαb 
+
+> t
+
+with 0 < α b < 1 rescales the normalized bounding-box size to emphasize distance cues. The term 
+
+eBn,t denotes the line-of-sight (LOS) error vector in the body frame [6]. It is defined as the difference between the target bearing corresponding to the detected image center and the camera optical axis nBc = [1 , 0, 0] ⊤, as illustrated in Fig. 2. Unlike raw image-plane errors, the LOS error incorporates the camera intrinsic matrix K and the camera-to-body calibration quaternion qBC :
+
+eBn,t = ˆ nBt − nBc , (12) 
+
+ˆnBt = QqBC 
+
+ K−1pt
+
+
+
+∥Q qBC (K−1pt)∥2
+
+, (13) where pt = [ ut, v t, 1] ⊤ is the homogeneous pixel coordinate of the detected image center, and QqBC (·) denotes the vector rotation from the camera frame to the body frame using quaternion qBC .To capture short-term visual changes, we further augment the visual observation with history information: 
+
+ht = [ h⊤ 
+
+> t,j 1
+
+, . . . , h⊤
+
+> t,j Lh
+
+]⊤,
+
+ht,j = [∆ c⊤ 
+
+> t,j
+
+, ∆b⊤ 
+
+> t,j
+
+, m t−j , m tmt−j ]⊤, (14) where Lh denotes the number of history entries and {jℓ}Lh
+
+> ℓ=1
+
+specifies the selected temporal lags. ∆ct,j = ct − ct−j and 
+
+∆bt,j = bt − bt−j represent temporal differences in the normalized target center and bounding box size, respectively. The binary terms mt−j and mtmt−j indicate the validity of the historical detection and temporal differences, respectively. 
+
+2) Action Space: The policy outputs collective thrust and body rates (CTBR) commands: 
+
+ut = uT,t , (ωB
+
+> cmd ,t
+
+)⊤⊤ , (15) 5
+
+where uT,t is the normalized collective thrust command and 
+
+ωB 
+
+> cmd ,t
+
+= [ωcmd ,t,x , ω cmd ,t,y , ω cmd ,t,z ]⊤ specifies the com-manded body angular velocities associated with roll, pitch, and yaw, respectively. The commands satisfy 
+
+umin  
+
+> T
+
+≤ uT,t ≤ umax  
+
+> T
+
+,ωmin  
+
+> i
+
+≤ ωcmd ,t,i ≤ ωmax  
+
+> i
+
+, i ∈ { x, y, z }, (16) where the superscripts min and max denote the lower and upper command bounds, respectively. 
+
+3) Reward Function: The objective of high-speed visual interception is to strike the target as rapidly as possible. In our task setting, the interceptor is equipped with a rigidly mounted onboard camera with a finite FOV and operates without external target localization information. The target should therefore remain observable throughout the approach, since target loss in the image plane directly breaks the visual feedback loop required for interception. Excessively aggres-sive terminal maneuvers can also exceed the multicopter’s dynamic limits, reducing terminal stability and interception accuracy [14]. Accordingly, we define the overall reward as 
+
+Rt =Rdist ,t + Rvis ,t + Rvel ,t + Rreg ,t + Rterm ,t . (17) The distance reward Rdist ,t combines immediate progress toward the target with a penalty on the remaining separation: 
+
+Rdist ,t = w∆d ∆dt − wd (1 − exp( −dt)) , (18) where dt = ∥pWT,t − pWI,t ∥2 denotes the Euclidean distance between the target and the interceptor in the world frame, and 
+
+∆dt = dt−1 − dt denotes the closing progress toward the target. Here, w(·) denotes a scalar weighting coefficient for each reward term. The visual reward Rvis ,t accounts for target visibility, LOS-alignment improvement, and LOS alignment error: 
+
+Rvis ,t = wm (2 mt − 1) + w∆e ∆en,t − ween,t , (19) where en,t = ∥eBn,t ∥2 is the LOS alignment error magnitude, with eBn,t defined in (12), and ∆en,t = en,t −1 − en,t captures the improvement in LOS alignment. The velocity reward Rvel ,t incentivizes high-speed approach flight toward the target: 
+
+Rvel ,t = wcvapp ,t − wl vB 
+
+> lat ,t
+> 22
+
+, (20) where vapp ,t = ( vBt )⊤ˆrBt is the approach speed projected along the body-frame target direction, with ˆrBt the unit vector pointing from the interceptor to the target, and vB 
+
+> lat ,t
+
+=
+
+vBt − vapp ,t ˆrBt represents the residual lateral component. The regularization reward Rreg ,t encourages dynamic fea-sibility and smooth flight throughout the approach: 
+
+Rreg ,t = − watt 
+
+ [|Θϕ,t | − Θϕ, s]2+
+
+(Θ ϕ, h − Θϕ, s)2 + [|Θθ,t | − Θθ, s]2+
+
+(Θ θ, h − Θθ, s)2
+
+
+
+− wω ωBt − wu ∥ut − ut−1∥22 ,
+
+(21) where Θϕ,t and Θθ,t denote the roll and pitch angles, Θϕ, s
+
+and Θθ, s are the soft limits, and Θϕ, h and Θθ, h are the hard limits, beyond which the episode is immediately terminated. The operator [·]+ is defined as max( ·, 0) .Finally, the terminal reward Rterm ,t promotes terminal stability and dynamic feasibility at interception: 
+
+Rterm ,t = st [ws + whqacc ,t + wavapp ,t − wq (1 − qsafe ,t )] ,
+
+(22) where st = I(dt ≤ rT ) denotes the success indicator and rT is the target size. The accuracy score qacc ,t =1 − clip( dt/r T , 0, 1) measures terminal hit accuracy, while 
+
+qsafe ,t = exp( −βϕ|Θϕ,t | − βω ∥ωBt ∥ − βu∥ut∥) penalizes aggressive terminal states. IV. METHODOLOGY In this section, we detail the proposed framework for high-speed visual interception, including flow-based policy repre-sentation, utility-guided matching target construction, proxi-mal flow policy optimization, and S2R transfer. 
+
+A. Overview 
+
+We propose Proximal Utility-Guided Flow Optimization (PUFO), a flow-based online RL framework for high-speed visual interception. As illustrated in Fig. 3, PUFO adopts a flow-based policy representation parameterized by a condi-tional CNF that transforms Gaussian noise into flow-generated actions conditioned on onboard observations (Section IV-B). To exploit the diversity of these generated actions, we sample actions from a reference policy, evaluate them with an action-conditioned utility critic and a behavioral proximity penalty, and prioritize them by their regularized utility to construct matching targets (Section IV-C). During optimization, this utility-guided matching objective is combined with a velocity-field proximal surrogate to jointly update the flow policy and both critics from rollout trajectories (Section IV-D). To bridge the sim-to-real (S2R) gap, we incorporate system identification, asynchronous perception modeling, and do-main randomization in simulation (Section IV-E), followed by the theoretical justification in Section IV-F. At deployment, visual measurements extracted using YOLOv11n [48] with lightweight tracking are combined with onboard propriocep-tive observations and fed directly to the trained policy to generate control commands. 
+
+B. Flow-Based Policy Representation 
+
+To represent diverse control choices under partial visual observations, we parameterize the interception policy as a conditional CNF [49]. The CNF defines a flow map ϕτ (ϵt; ot)
+
+that transports Gaussian noise ϵt ∼ N (0, I) to an action through integration of a learnable, time-dependent velocity field vθ via the following ordinary differential equation [26]: 
+
+ddτ ϕτ (ϵt; ot) = vθ (ϕτ (ϵt; ot), τ, ot) ,
+
+ϕ0(ϵt; ot) = ϵt,
+
+(23) where τ ∈ [0 , 1] denotes the flow time. The terminal flow map transforms the source noise into a flow-generated action: 
+
+ˆut = ϕ1(ϵt; ot). (24) 6…
+
+Environment 
+
+Gaussian Noise 
+
+# … u
+
+Action 
+
+Velocity Field 
+
+Flow -Based Policy Representation 
+
+> Observation Conditioning
+> Inference
+> 50 Hz
+
+Deployment 
+
+> 30 Hz
+> Drone
+> State
+> 50 Hz
+
+YOLOv11n 
+
++Tracking 
+
+Flow -Based Policy 
+
+CTBR 
+
+> Last
+> Action
+> Detection
+
+Proximal Flow Policy Optimization 
+
+Reference 
+
+Policy 
+
+> Current
+> Flow
+> Reference
+> Flow
+
+Value 
+
+Critic 
+
+Utility 
+
+Critic  
+
+> Gaussian Noise Sampled Actions
+> Minibatch
+
+Utility -Guided 
+
+Matching Target 
+
+Trainable  Frozen 
+
+Interaction Backprop 
+
+> Utility Estimate
+> Regularized Utility
+> Guided Matching
+
+Utility -Guided Matching Target 
+
+Current 
+
+Policy 
+
+Velocity -Field Surrogate 
+
+S2R Transfer 
+
+> System
+> Identification
+> Asynchronous
+> Perception
+> Domain
+> Randomization
+
+Fig. 3. Overview of the proposed Proximal Utility-Guided Flow Optimization (PUFO) framework. In the flow-based policy representation, a conditional continuous normalizing flow (CNF) transforms Gaussian noise into actions by integrating a velocity field. During training, proximal flow policy optimization combines a velocity-field surrogate with a utility-guided matching objective, where utility estimates and behavioral proximity determine the weights assigned to actions sampled from a reference policy, while system identification, asynchronous perception modeling, and domain randomization support sim-to-real (S2R) transfer. During deployment, target detections from YOLOv11n with tracking and onboard proprioceptive observations are fed to the trained flow-based policy to directly generate collective thrust and body-rate (CTBR) commands. 
+
+During training, we augment ˆut with a Gaussian perturbation to encourage exploration [43]: 
+
+ut = ˆ ut + ηt, ηt ∼ N (0, Σθ ), (25) where Σθ is a learnable diagonal covariance that controls the exploration scale. Marginalizing the conditional Gaussian policy over the source noise yields 
+
+πθ (ut|ot) = 
+
+Z
+
+πθ (ut|ϵt, ot) N (ϵt; 0, I) dϵt,πθ (ut|ϵt, ot) = N  ut; ϕ1(ϵt; ot), Σθ
+
+.
+
+(26) The resulting policy is a continuous mixture of Gaussians over the terminal flow map and can represent a multimodal marginal distribution while maintaining exploration around the flow-generated actions. 
+
+C. Utility-Guided Matching Target Construction 
+
+Flow-based policies offer a flexible representation of the action distribution, capturing diverse actions for a given ob-servation [50]. Beyond stochastic exploration, we prioritize these generated actions by their regularized utility to construct matching targets for policy learning. 
+
+1) Regularized Utility Evaluation: For each observation in a training minibatch, we draw K source noises ϵ(i) 
+
+> t
+
+∼ N (0, I)
+
+and generate sampled actions ˜u(i) 
+
+> t
+
+= ˆϕ1,ˆθ (ϵ(i) 
+
+> t
+
+; ot) via the terminal flow map of the reference policy. Since these sampled actions share the same state st, we introduce an action-conditioned utility critic Qψ to evaluate the expected return of each state–action pair. Trained on rollout transitions, Qψ is optimized by maximizing 
+
+JQ(ψ) = −Et
+
+
+
+Qψ (st, ut) − ˆU Qt
+
+2
+
+, (27) where ˆU Qt = Rt + γV φ(st+1 ) denotes the one-step boot-strapped return target and Vφ denotes the value critic. We further incorporate a behavioral proximity penalty to constrain deviations from the executed rollout action. Accordingly, the regularized utility of each sampled action is defined as 
+
+g(i) 
+
+> t
+
+= Qψ
+
+
+
+st, ˜u(i)
+
+> t
+
+
+
+− λprox ˜u(i) 
+
+> t
+
+− ut
+
+> 22
+
+, (28) where λprox controls the penalty strength. 
+
+2) Utility-Guided Matching Objective: To favor higher reg-ularized utility while discouraging excessive weight concentra-tion, we compute the guidance weights α(i) 
+
+> t
+
+via temperature-7
+
+scaled softmax normalization [51], corresponding to a KL-regularized weighting over the sampled actions: 
+
+α(i) 
+
+> t
+
+=exp 
+
+
+
+(g(i) 
+
+> t
+
+− ¯gt)/β g
+
+PKj=1 exp 
+
+
+
+(g(j) 
+
+> t
+
+− ¯gt)/β g
+
+ ,
+
+¯gt = 1
+
+K
+
+> K
+
+X
+
+> j=1
+
+g(j) 
+
+> t
+
+,
+
+(29) where βg is a temperature coefficient that controls the sharp-ness of the weighting. To construct the matching target for each sampled action, we sample a flow time τ ∼ U (0 , 1) and define ξ(i) 
+
+> t,τ
+
+= (1 −τ )ϵ(i) 
+
+> t
+
++
+
+τ ˜u(i) 
+
+> t
+
+as the interpolation point between ϵ(i) 
+
+> t
+
+and ˜u(i) 
+
+> t
+
+[42]. The rectified-flow target velocity along this path is v⋆(i) 
+
+> t
+
+=˜u(i) 
+
+> t
+
+− ϵ(i) 
+
+> t
+
+. Weighting these matching targets by α(i) 
+
+> t
+
+yields the utility-guided matching objective: 
+
+Jguide (θ) = Et
+
+" KX
+
+> i=1
+
+α(i) 
+
+> t
+
+Eτ
+
+
+
+vθ
+
+
+
+ξ(i) 
+
+> t,τ
+
+, τ, ot
+
+
+
+− v⋆(i)
+
+> t
+> 22
+
+#
+
+.
+
+(30) The guided matching term steers the velocity field toward actions with higher regularized utility during training, without affecting the selection of rollout actions. 
+
+D. Proximal Flow Policy Optimization 
+
+We optimize the flow policy by combining a velocity-field proximal surrogate for policy improvement with the utility-guided matching objective in (30), jointly updating the policy and critics from the collected rollout trajectories. 
+
+1) Velocity-Field Surrogate: Standard proximal policy up-dates rely on the probability ratio between the current policy and the reference policy to bound policy deviations. For the flow-based policy, however, evaluating this ratio is expensive. The action density is defined through a continuous transfor-mation, and computing the ratio requires integrating the flow divergence along the full sampling path via the instantaneous change of variables formula. This makes a direct application of the standard surrogate computationally prohibitive and numerically sensitive. To avoid evaluating the marginal action density, we ap-proximate the policy ratio with a local surrogate based on the velocity-field discrepancy [45]. With ϕ1,θ (ϵt; ot) and 
+
+ˆϕ1,ˆθ (ϵt; ot) denoting the terminal flow maps of the current and reference policies, the surrogate ratio is given by 
+
+ρt(θ) = πθ (ut|ϵt, ot)ˆπˆθ (ut|ϵt, ot) = N  ut; ϕ1,θ (ϵt; ot), Σθ
+
+
+
+N
+
+
+
+ut; ˆϕ1,ˆθ (ϵt; ot), Σˆθ
+
+
+
+≈N
+
+
+
+ut − ˆϕ1,ˆθ (ϵt; ot); ∆ vθ,t , Σθ
+
+
+
+N
+
+
+
+ut − ˆϕ1,ˆθ (ϵt; ot); 0, Σˆθ
+
+ ,
+
+(31) where ∆vθ,t = vθ (ξt,τ , τ, ot) − vˆθ (ξt,τ , τ, ot) is computed at a sampled flow time τ ∼ U (0 , 1) , with ξt,τ = (1 − τ )ϵt +
+
+τ ˆϕ1,ˆθ (ϵt; ot) representing the interpolation point along the reference flow path. We then optimize the flow policy with a PPO-style clipped surrogate [52]: 
+
+Jflow (θ) = Et
+
+h
+
+min 
+
+
+
+ρt(θ) ˆAt, clip( ρt(θ), 1 − κ, 1 + κ) ˆAt
+
+i 
+
+,
+
+(32) where κ is the clipping range, and the advantage estimate ˆAt is computed from rollout trajectories using generalized advantage estimation (GAE): 
+
+ˆAt =
+
+> H−t−1
+
+X
+
+> ℓ=0
+
+(γλ )ℓδt+ℓ,δt = Rt + γV φ(st+1 ) − Vφ(st),
+
+(33) where δt is the temporal-difference residual, λ is the GAE parameter, Vφ is the value critic, and H is the rollout length. 
+
+2) Training Objectives: Combining the proximal surrogate in (32) with the utility-guided matching objective in (30), the flow policy is trained by maximizing 
+
+Jπ (θ) = Jflow (θ) − λg Jguide (θ) + λeHθ , (34) where Hθ is the entropy bonus, and λg and λe weight the guided matching and entropy terms, respectively. Both critics are trained on the same rollout transitions. Using the advantage estimate in (33), the return target is defined as ˆUt = ˆAt + Vφ(st), where the value prediction is obtained during rollout collection. The value critic Vφ is optimized by maximizing 
+
+JV (φ) = −Et
+
+
+
+Vφ(st) − ˆUt
+
+2
+
+. (35) To stabilize value estimation, we update the value critic more frequently than the policy [53], while the utility critic Qψ is updated concurrently via (27). 
+
+3) Algorithm Summary: Algorithm 1 summarizes the train-ing procedure of PUFO. At each iteration, we freeze the reference policy and collect rollout transitions to compute advantage estimates and value targets. During minibatch op-timization, the reference flow generates sampled actions, and their regularized utilities determine the matching weights. We update the policy by maximizing the joint objective in (34) and train both critics on the same rollout transitions, performing 
+
+NV value-critic updates per policy update. 
+
+E. Sim-to-Real Transfer 
+
+To narrow the S2R gap, we integrate system identification, asynchronous perception modeling, and domain randomization into the PUFO training framework, enabling zero-shot deploy-ment of the learned policy. 
+
+1) System Identification: We identify the parameters of the quadrotor dynamics in (1) using physical measurements and real-world flight data. Physical measurements characterize the inertial properties of the platform, including the mass m and inertia matrix J. The thrust-model coefficients in (3), the motor time constant τm in (1), and the drag coefficients in (2) are identified from flight data [54]. The resulting parameterization defines the nominal dynamics model for policy training. 8
+
+Algorithm 1 Training of PUFO 
+
+Input: Maximum training steps Nmax , parallel environments 
+
+Nenv , value-critic updates per policy update NV , rollout length H, number of sampled actions K, optimization epochs E, minibatches per epoch M
+
+Output: Trained flow policy πθ 
+
+> 1:
+
+Initialize flow-based policy πθ , value critic Vφ, and utility critic Qψ 
+
+> 2:
+
+Initialize training-step counter nstep ← 0 
+
+> 3:
+
+while nstep < N max do  
+
+> 4:
+
+Freeze reference policy: ˆθ ← θ 
+
+> 5:
+
+Initialize rollout buffer D ← ∅  
+
+> 6:
+
+for t = 0 , . . . , H − 1 do  
+
+> 7:
+
+Obtain observation ot and privileged state st 
+
+> 8:
+
+Sample ϵt ∼ N (0, I) and generate flow-generated action ˆut using (23)–(24)  
+
+> 9:
+
+Sample rollout action ut using (25)  
+
+> 10:
+
+Execute ut in parallel environments; obtain reward 
+
+Rt, next state st+1 , and termination flag dt 
+
+> 11:
+
+nstep ← nstep + Nenv  
+
+> 12:
+
+Store (ot, st, ut, R t, st+1 , d t, ϵt, ˆut) in D 
+
+> 13:
+
+Reset terminated environments  
+
+> 14:
+
+end for  
+
+> 15:
+
+Compute advantages ˆAt using (33) and return targets 
+
+ˆUt 
+
+> 16:
+
+for e = 1 , . . . , E do  
+
+> 17:
+
+Shuffle D into M minibatches  
+
+> 18:
+
+for each minibatch do  
+
+> 19:
+
+Sample flow times τ ∼ U (0 , 1) and compute 
+
+ρt(θ) and Jflow using (31)–(32)  
+
+> 20:
+
+Sample K actions ˜u(i) 
+
+> t
+
+per observation from the frozen reference flow  
+
+> 21:
+
+Compute regularized utilities g(i) 
+
+> t
+
+and weights 
+
+α(i) 
+
+> t
+
+using (28)–(29)  
+
+> 22:
+
+Sample flow times τ ∼ U (0 , 1) and compute 
+
+Jguide using (30)  
+
+> 23:
+
+Update θ by maximizing (34)  
+
+> 24:
+
+Update φ for NV steps by maximizing (35)  
+
+> 25:
+
+Update ψ by maximizing (27)  
+
+> 26:
+
+end for  
+
+> 27:
+
+end for  
+
+> 28:
+
+end while 
+
+2) Asynchronous Perception and Control: To reflect the timing of onboard perception and control, we model asyn-chronous visual feedback during policy training. The simulated camera uses a 640 × 480 image plane with a 90 ◦ horizontal FOV. The camera operates at a nominal rate of 30 Hz, while the policy generates control commands at 50 Hz. Image ac-quisition and policy execution are scheduled asynchronously, with detection results becoming available after the processing latency in (9). The policy integrates the latest available visual feedback with current proprioceptive observations at the con-trol rate, thereby decoupling action generation from the timing of detection updates. 
+
+3) Domain Randomization: We introduce domain random-ization during policy training to account for residual model-ing errors and variations in operating conditions [46], [55]. Specifically, we vary the thrust-model coefficients in (3) to represent propulsion uncertainty, and randomize the drag co-efficients and wind velocity in (2) to account for aerodynamic uncertainty and external disturbances. For visual perception, we perturb the target center and bounding-box scale according to (8) and vary the probabilities of missed and spurious detections across training episodes. We also randomize the image acquisition intervals and the detection latency δdet  
+
+> k
+
+in (9) to represent variations in the timing of visual feedback. These variations expose the policy to a range of dynamical and perceptual conditions during training to improve its tolerance to model mismatch, perception errors, and timing uncertainty during deployment. 
+
+F. Theoretical Justification 
+
+The guidance weights in (29) admit an exact KL-regularized optimization interpretation over the sampled actions. We fur-ther relate the weighted matching objective to action endpoint errors under the continuous flow model in (23). 
+
+Proposition 1 (Utility weighting) . For a fixed rollout context and sampled actions, let αt = ( α(1)  
+
+> t
+
+, . . . , α (K) 
+
+> t
+
+)⊤ and b =
+
+K−11. For finite regularized utilities and βg > 0, the weights in (29) uniquely solve 
+
+αt = arg max 
+
+> w∈∆K
+
+( KX
+
+> i=1
+
+wig(i) 
+
+> t
+
+− βg DKL (w∥b)
+
+)
+
+, (36) where ∆K is the probability simplex. Moreover, 
+
+> K
+
+X
+
+> i=1
+
+
+
+α(i) 
+
+> t
+
+− 1
+
+K
+
+
+
+g(i)
+
+> t
+
+= βg [DKL (αt∥b) + DKL (b∥αt)] ≥ 0.
+
+(37) 
+
+Proof: The objective in (36) is strictly concave in w,and its normalized stationary solution is αt in (29); subtract-ing ¯gt leaves the weights unchanged. Furthermore, g(i) 
+
+> t
+
+=
+
+βg log α(i) 
+
+> t
+
++ Ct, where Ct is independent of i. Substituting this identity and using P
+
+> i
+
+(α(i) 
+
+> t
+
+− 1/K ) = 0 gives (37). The weighted average regularized utility is therefore no smaller than under uniform weighting over the same sampled actions. This result concerns the regularized utility in (28), which balances estimated utility against behavioral proximity. In (30), the resulting weights place greater emphasis on matching sampled actions with higher regularized utility. To connect velocity fitting with the resulting flow-generated actions, write Tθ (ϵ; o) = ϕ1,θ (ϵ; o) for the terminal flow map. Let ℓt(θ) denote the weighted expectation inside Et in (30) for a fixed rollout context and its sampled noise–action pairs. 
+
+Proposition 2 (Weighted endpoint consistency) . For the fixed context and sampled pairs, suppose vθ (·, τ, ot) is continuous in τ and L-Lipschitz in its spatial argument, uniformly over 
+
+τ ∈ [0 , 1] , with L ≥ 0. Then 
+
+> K
+
+X
+
+> i=1
+
+α(i) 
+
+> t
+
+Tθ (ϵ(i) 
+
+> t
+
+; ot) − ˜u(i)
+
+> t
+> 22
+
+≤ cLℓt(θ), (38) 9
+
+where cL = ( e2L − 1) /(2 L) for L > 0, and c0 = 1 .
+
+Proof: Let yi(τ ) = ϕτ,θ (ϵ(i) 
+
+> t
+
+; ot) and define the matching residual ri(τ ) = vθ (ξ(i) 
+
+> t,τ
+
+, τ, ot) − v⋆(i) 
+
+> t
+
+. The shared source gives yi(0) = ξ(i) 
+
+> t, 0
+
+= ϵ(i) 
+
+> t
+
+, while ∂τ ξ(i) 
+
+> t,τ
+
+= v⋆(i) 
+
+> t
+
+. The Lipschitz condition, Gr¨ onwall’s inequality, and Cauchy–Schwarz yield 
+
+Tθ (ϵ(i) 
+
+> t
+
+; ot) − ˜u(i)
+
+> t
+> 22
+
+≤
+
+Z 10
+
+eL(1 −τ )∥ri(τ )∥2 dτ 
+
+2
+
+≤ cL
+
+Z 10
+
+∥ri(τ )∥22 dτ. 
+
+(39) Multiplying by α(i) 
+
+> t
+
+and summing over i yields (38), since 
+
+τ ∼ U (0 , 1) .We use an MLP with ELU activations and continuous time embeddings to parameterize the velocity field. Since ELU is Lipschitz continuous and affine layers with finite weights have finite operator norms, this parameterization satisfies the conditions of Proposition 2. For a given total matching loss and any α(i) 
+
+> t
+
+> 0, the individual squared endpoint error is at most 
+
+cLℓt(θ)/α (i) 
+
+> t
+
+. Higher-weight actions therefore have tighter endpoint error bounds within the same loss budget. Together, the two propositions connect regularized utility weighting to the fitting constraints on the flow-generated actions. V. S IMULATION EXPERIMENTS 
+
+In this section, we evaluate PUFO through simulation experiments. Comparative evaluations assess its interception performance and generalization to unseen target motions, while ablation studies examine the contributions of its key components. 
+
+A. Experimental Setup and Implementation Details 
+
+We construct a simulation environment that incorporates the quadrotor dynamics and visual measurement models described in Section III with a Genesis-based visual interface [56]. 
+
+1) Experimental Setup: The quadrotor dynamics are up-dated using a fourth-order Runge–Kutta (RK4) scheme, and image-plane target detections for parallel rollouts are generated through calibrated geometric projection without running a learned detector. During training, target motions are sampled from three in-distribution (ID) modes ( Hovering , Ascending ,and Cruising ), as shown in Fig. 4(a)–(c). Each training episode is initialized by sampling the target position relative to the interceptor in the interceptor body frame, denoted by rBT, 0 = [rBx, 0, r By, 0, r Bz, 0]⊤, where rBx, 0 ∼ U(20 , 60) m ,
+
+rBy, 0 ∼ U (−10 , 10) m , and rBz, 0 ∼ U (−15 , −5) m .
+
+2) Implementation Details: For policy training, we use 
+
+1024 parallel environments with a rollout length of 24 steps per environment. The flow velocity network uses a 64 -dimensional conditioning embedding and three hidden layers with 256 , 256 , and 128 neurons, respectively, with ELU activations. The value critic Vφ and utility critic Qψ are implemented as MLPs with hidden layers of 256 and 128 
+
+neurons. The flow is integrated using 10 steps during both training and inference. All three networks are optimized using AdamW with a weight decay of 10 −5. The policy learning rate is initialized to 3 × 10 −4 and adjusted using an adaptive KL schedule, whereas both critics use a fixed learning rate of 
+
+5 × 10 −4. We set the discount factor to γ = 0 .99 , the GAE (a) Hovering  (b) Ascending  (c) Cruising 
+
+(d) Circling  (e)  Spiralin g (f) Accelerating         
+
+> Interceptor speed [m/s] Target speed [m/s]
+> 018.7 08
+> Fig. 4. Visualization of target motion modes for training and evaluation. (a)–(c) show in-distribution motions ( Hovering ,Ascending , and Cruising ) included during training, whereas (d)–(f) show out-of-distribution motions ( Circling ,Spiraling , and Accelerating ) unseen during training. 10
+
+parameter to λ = 0 .95 , and the clipping range to κ = 0 .2. Each rollout batch is optimized over 5 epochs with 16 minibatches per epoch, and the value critic is updated twice per policy update. For utility-guided matching, we sample K = 8 actions from the terminal flow map of the reference policy and set 
+
+βg = 0 .7 and λg = 0 .003 .
+
+B. Performance Metrics and Baselines 
+
+We systematically benchmark PUFO across six target mo-tion modes, comprising the three ID modes seen during training and three unseen out-of-distribution (OOD) modes (Circling , Spiraling , and Accelerating ), as visualized in Fig. 4 and detailed in Table I. 
+
+1) Performance Metrics: We quantify interception perfor-mance using the following six metrics:  
+
+> •
+
+Success rate (SR) : the percentage of episodes in which the interceptor strikes the target.  
+
+> •
+
+Interception time (IT) : the average elapsed time required to complete interception.  
+
+> •
+
+Terminal distance (TD) : the Euclidean distance between the interceptor and the target at the terminal instant.  
+
+> •
+
+Terminal closing speed (TCS) : the closing speed along the target direction at interception.  
+
+> •
+
+Line-of-sight tracking error (LTE) : the average tracking error between the target line-of-sight direction and the camera optical axis during the task, defined as LTE = 
+
+> 1
+> N
+
+PNt=1 ∥eBn,t ∥2, where eBn,t is the body-frame LOS error vector given in (12), and N is the number of evaluated time steps.  
+
+> •
+
+Terminal maneuver quality (TMQ) : the terminal ma-neuver score given by qsafe ,t , which evaluates dynamic feasibility at interception. SR is computed over all attempts, whereas the remaining metrics are averaged only over successful interceptions. 
+
+2) Baselines: To assess the effectiveness of PUFO, we compare it with four learning-based baselines and a model-based visual-servoing controller:  
+
+> •
+
+PPO [52]: a standard proximal policy gradient method.  
+
+> •
+
+TACO [21]: a reinforcement learning method for agile flight control.  
+
+> •
+
+FPO++ [31]: a flow-based policy optimization method that constructs a surrogate objective from conditional flow-matching losses.  
+
+> •
+
+PolicyFlow [45]: a CNF-based policy optimization method that approximates policy ratios using velocity-field discrepancies along interpolation paths.  
+
+> •
+
+IBVS [6]: a state-of-the-art model-based visual-servoing controller for high-speed interception. For a fair comparison, all learning-based methods are trained in the same simulation environment under a consistent training configuration, using the same target motion modes and initial-ization settings. These methods share identical observation and action spaces and a common reward function. 
+
+C. Comparative Evaluation 
+
+We compare the training performance of the learning-based methods and evaluate interception performance under                                                                        
+
+> TABLE I TARGET MOTION SETTINGS FOR INTERCEPTION EVALUATION .Set Mode Parameter range ID
+> Hovering –
+> Ascending vz∈[1 .5,3.5] m /sCruising vx∈[2 .0,5.0] ,vy∈[−2.5,2.5] ,
+> vz∈[0 .0,2.0] m /s
+> OOD
+> Circling rc∈[6 .0,10 .0] m ,
+> |ω| ∈ [0 .30 ,0.50] rad /sSpiraling
+> rc∈[5 .0,8.0] m ,
+> |ω| ∈ [0 .30 ,0.45] rad /s,
+> vz∈[0 .7,1.4] m /sAccelerating
+> ax∈[0 .45 ,0.75] ,
+> ay∈[−0.30 ,0.30] ,
+> az∈[−0.10 ,0.25] m /s2
+> Initial relative position rBx, 0∈[35 ,55] m ,rBy, 0∈[−6,6] m ,
+> rBz, 0∈[−12 ,−8] m
+> Initial attitude roll = 0 ◦, pitch = 0 ◦, yaw
+> ∈[0 ◦,360 ◦]
+> Note: For Circling and Spiraling ,rcdenotes the horizontal trajectory radius and |ω|denotes the angular speed. 020 40 60 80 100
+> SR (%)
+> (a)
+> PPO TACO FPO++ PolicyFlow PUFO
+> 010 20 30 40 50
+> Training steps ( 10 6)
+> −5 0510 15
+> TCS (m/s)
+> (b)
+> Fig. 5. Training performance of the five learning-based methods. The upper and lower panels show success rate (SR) and terminal closing speed (TCS), respectively. Curves are averaged over five random seeds, and shaded regions indicate the variation across runs.
+
+both ID and OOD target motions. We further analyze the action distributions of the learned policies in representative interception scenarios. 
+
+1) Training Results: Fig. 5 shows the learning curves of the five learning-based methods over 50 ×10 6 training steps in terms of SR and TCS. PUFO achieves the fastest convergence, the highest final performance, and the lowest variance on both 11 
+
+TABLE II PERFORMANCE COMPARISON OF DIFFERENT METHODS UNDER IN -DISTRIBUTION TARGET MOTIONS . R ESULTS ARE REPORTED AS MEAN 
+
+± STANDARD DEVIATION . B OLD DENOTES THE BEST MEAN RESULTS .                                                                                                                                                                                                                                                                                                                                                  
+
+> Mode Method SR (%) ↑IT (s) ↓TD (m) ↓TCS (m/s) ↑LTE ↓TMQ ↑
+> IBVS 98.20 ±1.75 5.41 ±0.06 1.32 ±0.01 7.65 ±0.25 0.33 ±0.00 0.88 ±0.01
+> PPO 99.80 ±0.63 4.84 ±0.12 1.16 ±0.03 13.84 ±1.26 0.55 ±0.02 0.82 ±0.06
+> Hovering TACO 93.80 ±13.48 4.95 ±0.14 1.22 ±0.08 11.43 ±3.64 0.49 ±0.03 0.85 ±0.07
+> FPO++ 31.80 ±46.93 5.76 ±1.39 1.29 ±0.11 8.15 ±4.45 0.43 ±0.10 0.70 ±0.13
+> PolicyFlow 100.00 ±0.00 4.86 ±0.08 1.16 ±0.01 13.88 ±0.62 0.50 ±0.02 0.88 ±0.02
+> PUFO 100.00 ±0.00 4.71 ±0.10 1.14 ±0.02 15.56 ±0.48 0.55 ±0.03 0.89 ±0.02
+> IBVS 100.00 ±0.00 5.18 ±0.05 1.27 ±0.02 11.06 ±0.10 0.32 ±0.00 0.94 ±0.00
+> PPO 99.40 ±1.90 4.61 ±0.12 1.17 ±0.03 14.09 ±1.56 0.59 ±0.02 0.79 ±0.07
+> Ascending TACO 97.20 ±8.18 4.70 ±0.17 1.20 ±0.05 12.32 ±2.92 0.53 ±0.03 0.82 ±0.06
+> FPO++ 47.40 ±38.01 6.03 ±1.34 1.28 ±0.09 7.45 ±3.45 0.48 ±0.05 0.69 ±0.10
+> PolicyFlow 100.00 ±0.00 4.48 ±0.05 1.15 ±0.02 16.03 ±0.25 0.55 ±0.01 0.89 ±0.01
+> PUFO 100.00 ±0.00 4.39 ±0.05 1.13 ±0.03 16.85 ±0.15 0.57 ±0.01 0.91 ±0.01
+> IBVS 97.60 ±1.26 5.48 ±0.12 1.30 ±0.03 9.25 ±0.37 0.33 ±0.00 0.74 ±0.02
+> PPO 75.20 ±11.20 5.11 ±0.18 1.21 ±0.04 13.29 ±1.15 0.58 ±0.02 0.75 ±0.03
+> Cruising TACO 84.80 ±13.44 5.24 ±0.33 1.22 ±0.02 12.29 ±1.20 0.51 ±0.03 0.80 ±0.03
+> FPO++ 15.80 ±20.79 6.51 ±0.99 1.27 ±0.08 8.44 ±3.10 0.46 ±0.08 0.65 ±0.08
+> PolicyFlow 98.60 ±1.65 4.87 ±0.06 1.18 ±0.02 14.73 ±0.52 0.52 ±0.01 0.85 ±0.01
+> PUFO 100.00 ±0.00 4.69 ±0.05 1.15 ±0.02 16.17 ±0.30 0.55 ±0.01 0.87 ±0.01
+
+metrics. By 10 × 10 6 steps, PUFO already reaches over 95% 
+
+SR and about 12 m /s TCS, after which its SR stays close to 
+
+100% while TCS continues rising to nearly 15 m /s. Among the baselines, PolicyFlow outperforms PPO and TACO, reach-ing roughly 95% SR and 12 m /s TCS at 50 ×10 6 steps, which reflects the benefit of velocity-field surrogate updates. Nev-ertheless, PUFO outperforms PolicyFlow by approximately 
+
+3 m /s in final TCS while converging much earlier in SR, reflecting the advantage of the proposed joint optimization framework. In contrast, FPO++ peaks at about 70% SR and 
+
+5 m /s TCS around 20 × 10 6 steps before degrading to roughly 
+
+50% SR and 3 m /s TCS with large variance across runs, indicating that relying solely on a conditional flow-matching surrogate is unstable for this high-speed visual interception task. These results support the effectiveness of PUFO in improving interception performance. 
+
+2) Testing Results: We evaluate the six methods on the three ID target motion modes, testing each method over 
+
+500 episodes per mode with identical task settings. During evaluation, the flow-based policies (FPO++, PolicyFlow, and PUFO) adopt zero-sampling by fixing the source noise to 
+
+ϵ = 0 and propagating it through the learned terminal flow map to obtain the action. Table II reports the testing results under the ID modes. PUFO achieves 100% SR across all three modes, while also obtaining the shortest IT ( 4.39 –4.71 s ), smallest TD ( 1.13 –
+
+1.15 m ), and highest TCS ( 15 .56 –16 .85 m /s). Among the learning-based baselines, PolicyFlow achieves relatively strong performance, whereas PPO and TACO suffer noticeable SR drops in Cruising (75 .20% and 84 .80% ) with high variance. FPO++ remains unreliable across all modes, consistent with its unstable training convergence. In contrast, the IBVS controller maintains the lowest LTE ( 0.32 –0.33 ) by keeping the target close to the image center, which reflects the objective of image-based visual servoing. However, focusing on image-plane centering makes the controller more conservative during approach, resulting in longer interception times and lower terminal closing speeds. 
+
+3) Generalization Analysis: To evaluate generalization to unseen target motions, we test the six methods on the three OOD target motion modes over 500 episodes per mode, following the same evaluation protocol and zero-sampling scheme as in the ID tests. Fig. 6 compares the six methods across all evaluation metrics under the OOD modes. PUFO achieves the highest SR in all three modes, together with the shortest IT, smallest TD, and highest TCS and TMQ, while IBVS again maintains the lowest LTE. In terms of performance degradation from ID to OOD motions, the average SR of PUFO across the three modes decreases by only 6.07% , whereas PolicyFlow, PPO, and TACO drop by 13 .27% , 19 .07% , and 20 .67% ,respectively. PUFO thus maintains both the highest OOD SR and the smallest degradation across unseen target motions, demonstrating strong generalization capability. 
+
+4) Action Distribution Analysis: We further analyze the action distributions of the learned policies. To better evaluate the action behavior of different methods, we query all learning-based methods on shared state clusters selected from two representative ambiguous interception scenarios, as illustrated in Fig. 7, to generate action samples:  
+
+> •
+
+Edge-of-FOV : the target lies close to the image boundary, requiring the policy to recover visual alignment while maintaining approach motion.  
+
+> •
+
+Lateral crossing : the target moves laterally relative to the interceptor, where similar observations may correspond to different heading and timing choices. Fig. 8 visualizes the resulting action samples, where PUFO selected marks the action with the highest regularized utility 
+
+g(i) 
+
+> t
+
+among the sampled actions at each queried state. In both scenarios, the Gaussian-policy baselines (PPO and TACO) col-lapse into compact, unimodal clusters, reflecting their limited expressiveness under ambiguous visual states. In contrast, the flow-based policies (FPO++, PolicyFlow, and PUFO) span much broader, non-Gaussian regions of the action space under the same state clusters. Notably, PUFO covers multiple distinct action branches, and its selected samples remain distributed across different regions rather than collapsing into a single cluster. This indicates that utility-guided weighting preserves multimodal action diversity while steering policy updates toward diverse high-utility maneuvers. 
+
+D. Ablation Studies 
+
+To verify the effectiveness of the key components in PUFO, we conduct ablation studies under different training variants. These comparisons evaluate the contribution of the proposed design choices and the performance sensitivity of utility-guided matching across guidance settings. 
+
+1) Guided Matching Module: We first evaluate the com-ponents directly associated with utility-guided matching by comparing PUFO against two ablated variants:  
+
+> •
+
+w/o BPP : sets λprox = 0 , retaining the utility-guided matching objective while removing the behavioral prox-imity penalty in (28).  
+
+> •
+
+w/o GM : removes the utility-guided matching objective from policy optimization. 12 Circling Spiraling Accelerating                
+
+> Mode
+> 020 40 60 80 100
+> SR (%) ↑ (a)
+> Circling Spiraling Accelerating
+> Mode
+> 02468
+> IT (s) ↓ (b)
+> Circling Spiraling Accelerating
+> Mode
+> 0.0 0.2 0.4 0.6 0.8 1.0 1.2 1.4
+> TD (m) ↓ (c)
+> Circling Spiraling Accelerating
+> Mode
+> 0.0 2.5 5.0 7.5 10.0 12.5 15.0
+> TCS (m/s) ↑ (d)
+> Circling Spiraling Accelerating
+> Mode
+> 0.0 0.1 0.2 0.3 0.4 0.5 0.6
+> LTE ↓ (e)
+> Circling Spiraling Accelerating
+> Mode
+> 0.0 0.2 0.4 0.6 0.8
+> TMQ ↑ (f) IBVS PPO TACO FPO++ PolicyFlow PUFO (Ours)
+
+Fig. 6. Performance comparison of the six methods under out-of-distribution target motions. Panels (a)–(f) show success rate (SR), interception time (IT), terminal distance (TD), terminal closing speed (TCS), line-of-sight tracking error (LTE), and terminal maneuver quality (TMQ), respectively. Bars represent mean values, and error bars indicate standard deviations. (a) Edge-of-FOV  (b) Lateral crossing 
+
+Fig. 7. Image-plane visualization of the two representative ambiguous interception scenarios used for action distribution analysis. (a) Edge-of-FOV, where the target is close to the image boundary. (b) Lateral crossing, where similar observations may lead to different heading and timing choices. 
+
+All variants are trained under the same training configuration and evaluated over 500 episodes per target motion mode using zero-sampling, with results aggregated separately for the ID and OOD groups. Fig. 9 compares the ablation results under both ID and OOD conditions, where the complete PUFO achieves the best overall performance. Removing the proximity penalty increases IT and reduces TCS and TMQ, with a more pronounced drop in OOD SR, supporting the role of the proximity penalty in stabilizing the guidance derived from regularized utility. Removing guided matching leads to larger degradations in interception efficiency and TMQ, together with a wider spread of OOD SR. These results demonstrate the benefit of using action-specific utility estimates to guide policy optimization. 
+
+2) Observation Design: We evaluate the observation de-sign by comparing PUFO with LOS-vector observations and t-SNE 1 t-SNE 2      
+
+> (a) Edge-of-FOV
+> t-SNE 1 t-SNE 2
+> (b) Lateral crossing
+> PPO TACO FPO++ PolicyFlow PUFO PUFO selected
+
+Fig. 8. t-SNE visualization of action samples from the five methods within ambiguous state clusters. Scatter points denote action samples, while PUFO selected denotes the samples prioritized by regularized utility. 
+
+the variant using image-plane (u, v ) observations. The (u, v )
+
+observation encodes the target position on the image plane and mainly reflects two-dimensional visual alignment, whereas the LOS-vector observation preserves the target bearing in the body frame and provides a three-dimensional directional cue for interception. For each target motion mode, each observa-tion design is tested over 250 episodes under the same task settings. Both variants use zero-sampling during evaluation. Fig. 10 shows that the LOS-vector observation improves the normalized performance on most metrics in both ID and OOD tests. The (u, v ) variant remains competitive on LTE due to its direct image-plane encoding, but provides weaker guidance 13 ID OOD      
+
+> 70 80 90 100
+> SR ↑ (%)
+> ID OOD
+> 4.5 4.6 4.7 4.8 4.9 5.0
+> IT ↓ (s)
+> ID OOD
+> 1.10 1.15 1.20 1.25
+> TD ↓ (m)
+> ID OOD
+> 11 12 13 14 15 16
+> TCS ↑ (m/s)
+> ID OOD
+> 0.48 0.51 0.54 0.57
+> LTE ↓
+> ID OOD
+> 0.72 0.76 0.80 0.84 0.88 0.92
+> TMQ ↑
+
+PUFO w/o BPP w/o GM     
+
+> Fig. 9. Ablation study of utility-guided matching under in-distribution and out-of-distribution target motions. PUFO is compared with variants without the behavioral proximity penalty (w/o BPP) and without guided matching (w/o GM). Box plots show the distributions of six evaluation metrics, with arrows indicating the preferred direction of each metric. (a) ID target mode
+> 60 70 80 90 100
+> SR IT TD TCS LTE TMQ
+> (b) OOD target mode
+> 50 60 70 80 90
+> SR IT TD TCS LTE TMQ
+> LOS obs UV obs
+> Fig. 10. Ablation study on observation design. We compare PUFO with line-of-sight vector observations against the variant with image-plane (u, v )
+> observations under in-distribution and out-of-distribution target modes. The radar plots show the normalized performance across evaluation metrics, where larger values indicate better performance.
+
+for terminal approach and maneuver quality. This comparison indicates that maintaining image-plane alignment alone does not ensure effective interception. Expressing the target bearing in the body frame provides an explicit directional cue for approaching the target. The improvements across both ID and OOD motions support the effectiveness of the LOS-vector observation design. 
+
+3) Sensitivity to the Number of Sampled Actions: We further examine the effect of the number of sampled actions 
+
+K in utility-guided matching. All variants are trained under the same ID target motion settings and training configuration, differing only in K. The K = 0 variant disables guided matching and serves as the baseline. Fig. 11 shows that guided matching improves both SR and TCS compared with the K = 0 baseline, supporting the benefit of using action-specific utility estimates to guide policy optimization. For K ∈ {4, 8, 16 , 32 }, the learning curves exhibit similar trends and achieve comparable SR and TCS, indicating robustness to the choice of K within the tested range. Increasing K does not yield consistent performance gains. We adopt K = 8 in this work, which achieves compet-itive performance on both metrics with a moderate number of sampled actions. VI. O UTDOOR FLIGHT EXPERIMENTS 
+
+In this section, we evaluate the practicality of PUFO through outdoor flight experiments involving ground and aerial targets, demonstrating high-speed visual interception using onboard sensing under real flight conditions. 
+
+A. Deployment Platform and Setup 
+
+The same interception quadrotor is used for both ground and aerial target experiments. The quadrotor is powered by a 6S 10,000 mAh LiPo battery and uses four three-bladed, 7-inch propellers. Its onboard sensing system includes a GPS receiver 14      
+
+> Fig. 11. Training performance of PUFO with different numbers Kof sampled actions. The upper and lower panels show success rate (SR) and terminal closing speed (TCS), respectively. K= 0 denotes the variant without guided matching. Curves are averaged over five random seeds, and shaded regions indicate variation across runs. Insets provide enlarged views of the highlighted training intervals.
+
+and a monocular camera with a resolution of 640 × 480 pixels and a horizontal FOV of 90 ◦. An NVIDIA Jetson Xavier NX runs the YOLOv11n detector and the interception policy. A Pixhawk flight controller running PX4 firmware executes the CTBR commands generated by the policy. The trained policy is exported to ONNX format for onboard inference. For safety and cost considerations, red balloons serve as sur-Ground Target 
+
+Interceptor 
+
+NVIDIA  Jetson 
+
+Xavier NX  Pixhawk 
+
+Monocular 
+
+Camera  
+
+> Fig. 12. Experimental setup for outdoor interception of a ground target. A red balloon attached to a remotely controlled ground vehicle serves as the moving target, and the interception quadrotor is equipped with a monocular camera, an NVIDIA Jetson Xavier NX, and a Pixhawk flight controller.
+
+rogate interception targets in both experiments. In the ground experiments, the balloon is attached to a remotely controlled vehicle, as shown in Fig. 12. The aerial experiments use a balloon suspended beneath a manually piloted carrier drone, as shown in Fig. 1. The two settings present different motion characteristics. The ground target moves at a nearly constant height, whereas the aerial target allows altitude variations and is subject to wind disturbances, introducing additional variability in target motion and increasing the demands on visual interception. 
+
+B. Ground Target Interception 
+
+We first evaluate PUFO through interception experiments with a ground target. The maximum flight speed of the inter-ception quadrotor is limited to 12 m /s to ensure experimental Intercept ! 
+
+> V= 11.74m/s
+
+(a)  (b)                  
+
+> (a-1) (a-4) (a-5)
+> (a-1)
+> (a-2)
+> (a-5)
+> (a-4)
+> (a-3)
+> (a-2) (a-3)
+> Fig. 13. Outdoor interception of a moving ground target. The quadrotor intercepts the target at 11 .74 m /s. (a) Overhead composite view of the interception maneuver, with corresponding onboard camera images and target detections at the stages marked (a-1)–(a-5). (b) Side-view composite showing the quadrotor’s descent toward the target. 15 012345Time (s) −10 −5 0510 15 Velocity (m/s)
+> vx
+> vy
+> vz
+> || v||
+> 0100 200 300 400 500 600 u (px) 0100 200 300 400 v (px)
+> Target center
+> (u0,v0)
+
+Fig. 14. Flight measurements during ground target interception. The upper panel shows the interceptor’s velocity components and speed. The lower panel shows the image-plane distribution of detected target centers, with the image center (u0, v 0) marked in red and the vertical reference line u = u0 shown as a gray dashed line. 
+
+safety. The remotely controlled ground vehicle moves the target at approximately 1.5 m /s.Fig. 13 presents the interception maneuver and correspond-ing onboard camera images. The overhead and side views show the quadrotor closing on the moving target while de-scending toward its height. Target detections are visible in the onboard images at the five marked stages, including the terminal approach. The quadrotor completes interception at 
+
+11 .74 m /s, approaching the imposed speed limit. The flight measurements in Fig. 14 further characterize the maneuver. The interceptor accelerates during most of the approach before reaching a nearly constant speed close to 12 m /s. The detected target centers are concentrated near the vertical reference line 
+
+u = u0, while their vertical positions span a wider range in the image plane. This pattern indicates that the target remains ap-proximately aligned with the image center horizontally while its vertical position changes during the descending approach. Together, these results demonstrate that PUFO coordinates acceleration and descent to intercept a moving ground target using onboard visual feedback. 
+
+C. Aerial Target Interception 
+
+We further conduct aerial target interception experiments to evaluate PUFO under variable target motion and outdoor wind disturbances (Beaufort scale 3–4, 3.4–7.9 m /s). For a stationary aerial target, Fig. 1 shows the quadrotor intercepting it at 17 .47 m /s. The corresponding flight measurements in Fig. 15(a) show steady acceleration over approximately 7.3 s ,with the pitch angle increasing during acceleration and easing slightly near interception while the yaw angle remains nearly constant. In the image plane, the detected target centers remain clustered near the vertical reference line u = u0 horizontally while shifting vertically during the approach. We then evaluate interception of a cruising aerial target, with the carrier drone manually piloted away from the interceptor at approximately 4 m /s. Fig. 16 compares the interception ma-neuvers of PUFO and PPO. PUFO maintains target visibility while accelerating toward the receding target and completes interception at 17 .63 m /s. The onboard views in (a-1)–(a-6) −10 −5 0510 15 20 Velocity (m/s)  vx                             
+
+> vy
+> vz
+> || v||
+> 01234567Time (s) −60 −40 −20 020 40 Attitude angle (°)
+> Roll Pitch Yaw
+> 0100 200 300 400 500 600 u (px) 0100 200 300 400 v (px)
+> Target center
+> (u0,v0)
+> −10 −5 0510 15 20 Velocity (m/s)  vx
+> vy
+> vz
+> || v||
+> 012345678Time (s) −60 −40 −20 020 40 Attitude angle (°)
+> Roll Pitch Yaw
+> 0100 200 300 400 500 600 u (px) 0100 200 300 400 v (px)
+> Target center
+> (u0,v0)
+
+(a) Stationary aerial target (b) Cruising aerial target 
+
+Fig. 15. Flight measurements of PUFO during interception of (a) a stationary aerial target and (b) a cruising aerial target. The top and middle rows show the interceptor’s velocity and attitude profiles, respectively. The bottom row shows the image-plane distributions of detected target centers, with the image center 
+
+(u0, v 0) marked in red and the vertical reference line u = u0 shown as a gray dashed line. 16 (a) PUFO 
+
+(b) PPO 
+
+Intercept ! 
+
+V= 17.63m/s 
+
+Miss             
+
+> (a-1)
+> (a-2)
+> (a-3)
+> (a-4)
+> (a-5)
+> (a-6)
+> (a-1) (a-2) (a-3) (a-4) (a-5) (a-6)
+> (b-1)
+> (b-2)
+> (b-3)
+> Out of FOV
+> (b-4)
+> (b-5) (b-6)
+> (b-1) (b-2) (b-3) (b-4) (b-5)
+> Out of FOV
+> (b-6)
+> Fig. 16. Comparison of PUFO and PPO in outdoor interception of a cruising aerial target. Panels (a) and (b) show composite trajectories with corresponding onboard camera views in (a-1)–(a-6) and (b-1)–(b-6), where the orange and red arrows indicate the motion trends of the interceptor and the target, respectively. PUFO preserves target visibility throughout the approach and achieves interception at 17 .63 m /s. In contrast, PPO loses sight of the target at (b-2) and again during the terminal approach at (b-6), ultimately missing the target.
+
+show the target remaining within the camera FOV throughout the illustrated stages. In contrast, PPO loses sight of the target at (b-2). Although the target subsequently reappears, it approaches the image boundary at (b-5) and leaves the FOV again at (b-6), during the terminal approach. This loss interrupts the visual feedback needed for terminal alignment, and the quadrotor ultimately misses the target. The comparison highlights the importance of preserving target visibility while closing the distance at high speed. Fig. 15(b) presents the corresponding flight measurements of PUFO for the cruising aerial target. Compared with the stationary case, intercepting the receding target requires a longer pursuit of approximately 8.6 s and more pronounced roll and yaw adjustments to align the flight direction with the moving target, while the pitch angle still rises during acceleration and decreases near interception. Consistently, the detected target centers span a wider horizontal range in the image plane rather than remaining tightly centered, yet stay well within the camera FOV. These measurements confirm that PUFO coordinates high-speed acceleration, attitude control, and target visibility under outdoor wind and target motion. VII. CONCLUSIONS This article presented PUFO, a flow-based online RL frame-work for autonomous high-speed visual interception using onboard sensing. PUFO combines a conditional CNF policy representation with a velocity-field proximal surrogate, and introduces utility-guided matching to evaluate actions sampled from a reference policy using an action-conditioned utility critic and a behavioral proximity penalty. By constructing regularized utility-weighted matching targets, PUFO turns the expressiveness of flow policies into an active policy-17 
+
+improvement signal during training without introducing selec-tion overhead at deployment. In simulation, PUFO achieved 
+
+100% SR across all ID target motion modes and limited the average ID-to-OOD SR degradation to 6.07% , less than half that of the closest baseline, while ablation studies confirmed the contributions of utility-guided matching, the behavioral proximity penalty, and body-frame LOS observations. Zero-shot outdoor flight experiments on a physical quadrotor against moving ground and aerial targets under wind disturbances further validated the practicality and S2R transferability of the proposed framework. A few limitations remain in the current framework. First, our perception pipeline relies on a frame-based 2D detector. In open-world scenes with cluttered backgrounds, severe motion blur, or prolonged occlusions, detection dropouts can still disrupt closed-loop visual feedback. Second, this study focuses on open-air, obstacle-free interception scenarios with a single non-adversarial target, without explicitly accounting for dense obstacles or evasive target behaviors. Future work will explore occlusion-aware visuomotor rep-resentations and active target re-acquisition to improve open-world interception robustness. In addition, extending flow-based RL to multi-robot coordination against agile evasive tar-gets in cluttered environments represents a promising direction for further investigation. REFERENCES [1] J. Xiao, R. Zhang, Y. Zhang, and M. Feroskhan, “Vision-based learning for drones: A survey,” IEEE Transactions on Neural Networks and Learning Systems , vol. 36, no. 9, pp. 15 601–15 621, 2025. [2] Y. Zhang, X. Chen, C. Feng, B. Zhou, and S. Shen, “FALCON: Fast autonomous aerial exploration using coverage path guidance,” IEEE Transactions on Robotics , vol. 41, pp. 1365–1385, 2025. [3] D. Hanover, A. Loquercio, L. Bauersfeld, A. Romero, R. Penicka, Y. Song et al. , “Autonomous drone racing: A survey,” IEEE Transactions on Robotics , vol. 40, pp. 3044–3067, 2024. [4] R. Penicka, Y. Song, E. Kaufmann, and D. Scaramuzza, “Learning minimum-time flight in cluttered environments,” IEEE Robotics and Automation Letters , vol. 7, no. 3, pp. 7209–7216, 2022. [5] Z. Han, X. Huang, Z. Xu, J. Zhang, Y. Wu, M. Wang et al. , “Reactive aerobatic flight via reinforcement learning,” IEEE Robotics and Automa-tion Letters , vol. 10, no. 10, pp. 11 014–11 021, 2025. [6] K. Yang, C. Bai, Z. She, and Q. Quan, “High-speed interception multicopter control by image-based visual servoing,” IEEE Transactions on Control Systems Technology , vol. 33, no. 1, pp. 119–135, 2025. [7] L. Liu, K. Yang, H. Zou, C. Min, S. Lv, S. Wang et al. , “Planar-sector LOS guidance for interception of agile targets with lifting-wing quadcopters,” arXiv preprint arXiv:2606.10639 , 2026. [8] Y. Zhang, J. Xiao, C. Yan, and M. Feroskhan, “Oracle-guided masked contrastive reinforcement learning for visuomotor policies,” IEEE Trans-actions on Pattern Analysis and Machine Intelligence , vol. 48, no. 11, pp. 14 087–14 104, 2026. [9] M. Vrba, D. Heˇ rt, and M. Saska, “Onboard marker-less detection and localization of non-cooperating drones for their safe interception by an autonomous aerial system,” IEEE Robotics and Automation Letters ,vol. 4, no. 4, pp. 3402–3409, 2019. [10] M. Vrba, Y. Stasinchuk, T. B´ aˇ ca, V. Spurn´ y, M. Petrl´ ık, D. Heˇ rt et al. ,“Autonomous capture of agile flying objects using UAVs: The MBZIRC 2020 challenge,” Robotics and Autonomous Systems , vol. 149, p. 103970, 2022. [11] H. Tao, D. Lin, S. He, T. Song, and R. Jin, “Optimal terminal-velocity-control guidance for intercepting non-cooperative maneuvering quadcopter,” Journal of Field Robotics , vol. 39, no. 4, pp. 457–472, 2022. [12] J. Li, Z. Ning, S. He, C.-H. Lee, and S. Zhao, “Three-dimensional bearing-only target following via observability-enhanced helical guid-ance,” IEEE Transactions on Robotics , vol. 39, no. 2, pp. 1509–1526, 2023. [13] K. Yang and Q. Quan, “An autonomous intercept drone with image-based visual servo,” in IEEE International Conference on Robotics and Automation (ICRA) , 2020, pp. 2230–2236. [14] H. Yan, K. Yang, Y. Cheng, Z. Wang, and D. Li, “Precise interception flight targets by image-based visual servoing of multicopter,” IEEE Transactions on Industrial Electronics , vol. 72, no. 11, pp. 11 499– 11 509, 2025. [15] E. Kaufmann, L. Bauersfeld, A. Loquercio, M. M¨ uller, V. Koltun, and D. Scaramuzza, “Champion-level drone racing using deep reinforcement learning,” Nature , vol. 620, pp. 982–987, 2023. [16] I. Radosavovic, T. Xiao, B. Zhang, T. Darrell, J. Malik, and K. Sreenath, “Real-world humanoid locomotion with reinforcement learning,” Sci-ence Robotics , vol. 9, no. 89, p. eadi9579, 2024. [17] T. Haarnoja, B. Moran, G. Lever, S. H. Huang, D. Tirumala, J. Humplik 
+
+et al. , “Learning agile soccer skills for a bipedal robot with deep reinforcement learning,” Science Robotics , vol. 9, no. 89, p. eadi8022, 2024. [18] L. Ren, Y. Xian, Z. Liu, S. Li, D. Zhang, and W. Guo, “Maneuvering target interception via deep reinforcement learning guidance using only line-of-sight rate measurement,” Engineering Applications of Artificial Intelligence , vol. 149, p. 110523, 2025. [19] F. Giral, I. Gomez, and S. Le Clainche, “Intercepting unauthorized aerial robots in controlled airspace using reinforcement learning,” Aerospace Science and Technology , vol. 168, p. 110985, 2026. [20] M. Anoruo, X. Tian, A. Rathod, T. Naudet, T. Canchola, E. Sturzinger 
+
+et al. , “Learning agile intruder interception using differentiable quadrotor dynamics,” arXiv preprint arXiv:2607.02472 , 2026. [21] Z. Yin, C. Zheng, S. Guo, Z. Wang, and S. Zhao, “TACO: General acrobatic flight control via target-and-command-oriented reinforcement learning,” in IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , 2025, pp. 9083–9090. [22] C. Chi, Z. Xu, S. Feng, E. Cousineau, Y. Du, B. Burchfiel et al. ,“Diffusion policy: Visuomotor policy learning via action diffusion,” The International Journal of Robotics Research , vol. 44, no. 10–11, pp. 1684–1704, 2025. [23] E. Chisari, N. Heppert, M. Argus, T. Welschehold, T. Brox, and A. Val-ada, “Learning robotic manipulation policies from point clouds with conditional flow matching,” in Conference on Robot Learning (CoRL) ,ser. Proceedings of Machine Learning Research, vol. 270. PMLR, 2025, pp. 982–993. [24] Q. Zhang, Z. Liu, H. Fan, G. Liu, B. Zeng, and S. Liu, “FlowPolicy: Enabling fast and robust 3D flow-based policy via consistency flow matching for robot manipulation,” in AAAI Conference on Artificial Intelligence (AAAI) , vol. 39, no. 14, 2025, pp. 14 754–14 762. [25] J. Ho, A. Jain, and P. Abbeel, “Denoising diffusion probabilistic models,” in Advances in Neural Information Processing Systems (NeurIPS) ,vol. 33, 2020, pp. 6840–6851. [26] Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, and M. Le, “Flow matching for generative modeling,” in International Conference on Learning Representations (ICLR) , 2023. [27] C. Xu, J. Guo, Y. Liang, H. Huang, H. Zou, X. Zheng et al. , “Dif-fusion models for reinforcement learning: Foundations, taxonomy, and development,” arXiv preprint arXiv:2510.12253 , 2025. [28] W. Choi, S. Ding, M. Choi, J. Woo, K. Hwang, J. Kim et al. , “A review of online diffusion policy RL algorithms for scalable robotic control,” 
+
+arXiv preprint arXiv:2601.06133 , 2026. [29] A. Z. Ren, J. Lidard, L. L. Ankile, A. Simeonov, P. Agrawal, A. Ma-jumdar et al. , “Diffusion policy policy optimization,” in International Conference on Learning Representations (ICLR) , 2025. [30] S. Ding, K. Hu, S. Zhong, H. Luo, W. Zhang, J. Wang et al. , “GenPO: Generative diffusion models meet on-policy reinforcement learning,” in 
+
+Advances in Neural Information Processing Systems (NeurIPS) , 2025. [31] B. Yi, H. Choi, H. G. Singh, X. Huang, T. E. Truong, C. Sfer-razza et al. , “Flow policy gradients for robot control,” arXiv preprint arXiv:2602.02481 , 2026. [32] C. Zheng, Y. Mi, H. Guo, H. Chen, Z. Lin, and S. Zhao, “Optimal spatial–temporal triangulation for bearing-only cooperative motion esti-mation,” Automatica , vol. 175, p. 112216, 2025. [33] G. Wang, J. Qin, Q. Liu, Q. Ma, and C. Zhang, “Image-based visual servoing of quadrotors to arbitrary flight targets,” IEEE Robotics and Automation Letters , vol. 8, no. 4, pp. 2022–2029, 2023. [34] G. Wang, Q. Liu, Q. Ma, and J. Qin, “Camera network-based visual servoing for aerial interceptor quadrotors,” Robotica , vol. 43, pp. 1157– 1170, 2025. [35] K. Yang, C. Bai, and Q. Quan, “Line-of-sight-constrained multicopter interceptability,” Journal of Guidance, Control, and Dynamics , vol. 48, no. 4, pp. 951–960, 2025. 18 
+
+[36] M. Kulkarni and K. Alexis, “Reinforcement learning for collision-free flight exploiting deep collision encoding,” in IEEE International Conference on Robotics and Automation (ICRA) , 2024, pp. 15 781– 15 788. [37] Y. Song, K. Shi, R. Penicka, and D. Scaramuzza, “Learning perception-aware agile flight in cluttered environments,” in IEEE International Conference on Robotics and Automation (ICRA) , 2023, pp. 1989–1995. [38] G. Zhao, T. Wu, Y. Chen, and F. Gao, “Learning speed adaptation for flight in clutter,” IEEE Robotics and Automation Letters , vol. 9, no. 8, pp. 7222–7229, 2024. [39] H. Yu, C. de Wagter, and G. C. H. E. de Croon, “MAVRL: Learn to fly in cluttered environments with varying speed,” IEEE Robotics and Automation Letters , vol. 10, no. 2, pp. 1441–1448, 2025. [40] Z. Xu, X. Han, H. Shen, H. Jin, and K. Shimada, “NavRL: Learning safe flight in dynamic environments,” IEEE Robotics and Automation Letters , vol. 10, no. 4, pp. 3668–3675, 2025. [41] I. Geles, L. Bauersfeld, A. Romero, J. Xing, and D. Scaramuzza, “Demonstrating agile flight from pixels without state estimation,” in 
+
+Robotics: Science and Systems (RSS) , 2024. [42] X. Liu, C. Gong, and Q. Liu, “Flow straight and fast: Learning to gen-erate and transfer data with rectified flow,” in International Conference on Learning Representations (ICLR) , 2023. [43] Y. Wang, L. Wang, Y. Jiang, W. Zou, T. Liu, X. Song et al. , “Diffusion actor-critic with entropy regulator,” in Advances in Neural Information Processing Systems (NeurIPS) , vol. 37. Curran Associates, Inc., 2024, pp. 54 183–54 204. [44] D. McAllister, S. Ge, B. Yi, C. M. Kim, E. Weber, H. Choi et al. , “Flow matching policy gradients,” in International Conference on Learning Representations (ICLR) , 2026. [45] S. Yang, B. Liu, and H. Chen, “PolicyFlow: Policy optimization with continuous normalizing flow in reinforcement learning,” in International Conference on Learning Representations (ICLR) , 2026. [46] J. Chen, C. Yu, Y. Xie, F. Gao, Y. Chen, S. Yu et al. , “What matters in learning a zero-shot sim-to-real RL policy for quadrotor control? A comprehensive study,” IEEE Robotics and Automation Letters , vol. 10, no. 7, pp. 7134–7141, 2025. [47] T. Wu, G. Xu, Z. Wang, J. Lin, T. Chen, Y. Wu et al. , “Precise aggressive aerial maneuvers with sensorimotor policies,” Science Robotics , vol. 11, no. 115, p. eaeb0180, 2026. [48] G. Jocher and J. Qiu, “Ultralytics YOLO11,” 2024, software, AGPL-3.0 license. [49] R. T. Q. Chen, Y. Rubanova, J. Bettencourt, and D. K. Duvenaud, “Neu-ral ordinary differential equations,” in Advances in Neural Information Processing Systems (NeurIPS) , vol. 31. Curran Associates, Inc., 2018. [50] C. Gao, E. Chen, T. Chen, and B. Dai, “FlowRL: A taxonomy and modular framework for reinforcement learning with diffusion policies,” 
+
+Reinforcement Learning Journal , vol. 7, 2026. [51] M. Geist, B. Scherrer, and O. Pietquin, “A theory of regularized Markov decision processes,” in International Conference on Machine Learning (ICML) , vol. 97, 2019, pp. 2160–2169. [52] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, “Prox-imal policy optimization algorithms,” arXiv preprint arXiv:1707.06347 ,2017. [53] Y. As, D. Tirumala, R. Zurbr¨ ugg, C. Li, S. Coros, A. Krause et al. ,“What matters for simulation to online reinforcement learning on real robots,” arXiv preprint arXiv:2602.20220 , 2026. [54] J. Eschmann, D. Albani, and G. Loianno, “Data-driven system identifi-cation of quadrotors subject to motor delays,” in IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , 2024, pp. 8095– 8102. [55] F. Sun, F. Li, L. Zhang, Y. Hu, R. Jin, S. Wu et al. , “E2E-Fly: An integrated training-to-deployment system for end-to-end quadrotor autonomy,” arXiv preprint arXiv:2604.12916 , 2026. [56] Genesis AI Team, “The role of simulation in scalable robotics, Genesis World 1.0, and the path forward,” Genesis AI Blog , May 2026. 
+
+Zhongkai Chen received the B.E. degree from the School of Aerospace Engineering, Huazhong Uni-versity of Science and Technology, Wuhan, China, in 2023. He is pursuing the Ph.D. degree in control science and engineering with the College of Intelli-gence Science and Technology, National University of Defense Technology, Changsha, China. His re-search interests include deep reinforcement learning, large language models, and quadrotor control. 
+
+Xiaojia Xiang received the B.E., M.S., and Ph.D. degrees in automatic control from the National Uni-versity of Defense Technology (NUDT), Changsha, China, in 2003, 2007, and 2016, respectively. He is currently a Professor with the College of Intelligence Science and Technology, NUDT. He is currently in the field of mission planning, autonomous and cooperative control of unmanned systems. 
+
+Jiali Liu received the B.E. degree in college of mechatronic engineering from North University of China, Taiyuan, China, in 2021, and the M.S. de-gree in unmanned system research institute from the Northwestern Polytechnical University, Xi’an, China, in 2024. She is currently pursuing her Ph.D. degree in the College of Intelligence Science and Technol-ogy at National University of Defense Technology (NUDT). She is currently in the field of autonomous and cooperative control of unmanned systems. 
+
+Chao Yan (Member, IEEE) received the B.E. degree in electrical engineering and automation from China University of Mining and Technology, Xuzhou, China, in 2017, and the M.S. and Ph.D. degrees in control science and engineering from the National University of Defense Technology, Changsha, China, in 2019 and 2023, respectively. He is currently an Associate Professor with the College of Automation Engineering, Nanjing Uni-versity of Aeronautics and Astronautics, Nanjing, China. He was a visiting Ph.D. student with the School of Mechanical and Aerospace Engineering, Nanyang Technological University, Singapore, from 2021 to 2022. His research interests include deep reinforcement learning and cooperative control of AAV swarms. 
+
+Han Zhou received the B.E., M.S., Ph.D. degrees in control science and engineering from the National University of Defense Technology (NUDT), Chang-sha, China, in 2007, 2009, and 2015, respectively. She is currently an Associate Professor with the College of Intelligence Science and Technology, NUDT. Her current research interests include coop-erative control of unmanned systems and biomimetic robotics. 
+
+Jie Jiang born in 1960 in Harbin, China. She received the graduation degree in automatic control from the Department of Automatic Control, National University of Defense Technology, Changsha, China, in 1983, and the master’s degree in guidance, naviga-tion, and control from the First Research Institute of the Ministry of Aerospace Industry, Beijing, China, in 1988. She is a Researcher and Chief Engineer at the China Academy of Launch Vehicle Technology, Beijing. In 2015, she was elected as an Academician of the Chinese Academy of Sciences.

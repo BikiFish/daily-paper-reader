@@ -1,0 +1,470 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-08T19:43:51.985493+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 1,
+    "deep_cap": 6,
+    "deep_selected": 1,
+    "quick_candidates": 9,
+    "quick_skim_target": 11,
+    "quick_selected": 9
+  },
+  "deep_dive": [
+    {
+      "id": "2612.09237v1",
+      "source": "arxiv",
+      "title": "Goal-Directed Monocular Navigation for a Micro-Aerial Vehicle in Unknown Indoor Clutter",
+      "abstract": "Micro aerial vehicles (MAVs) are well suited to indoor inspection because they are small and agile. In GPS- denied indoor spaces, size, weight, and power limits make a single forward RGB camera an appealing sensor. This paper presents a layered navigation system that flies a small quadrotor to a commanded position through unknown clutter using only a monocular camera. Obstacle geometry and position are not given. Each image is turned into metric depth with a learned estimator inherited from Depth Anything V2, then reduced to five range readings. A learned policy proposes a velocity; a short memory, a motion-primitive scorer, and a control-barrier filter then keep the vehicle off obstacles. In simulation, the stack reaches the goal in 72.0% of cluttered flights, versus 28.3% for a policy trained on raw RGB images and 61.0% for a keep-out filter that treats camera ranges as exact (collision-free arrivals: 64.7% versus 17.0% and 52.7%).",
+      "authors": [
+        "Yasin Hasanpoor",
+        "Hamidreza Jafarnejadsani"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO",
+        "cs.CV",
+        "eess.SY"
+      ],
+      "published": "2026-12-05T23:15:53+00:00",
+      "link": "https://arxiv.org/pdf/2612.09237v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Monocular camera drone navigation with learned depth, policy and obstacle avoidance",
+      "llm_evidence_cn": "单目相机无人机导航，含学习深度、策略与避障",
+      "llm_evidence": "单目相机无人机导航，含学习深度、策略与避障",
+      "canonical_evidence": "单目相机无人机导航，含学习深度、策略与避障",
+      "llm_tldr_en": "A layered system flies a quadrotor to a goal through unknown indoor clutter using only a monocular camera. Learned metric depth is reduced to range readings, a learned policy proposes velocity, and a control-barrier filter keeps the vehicle safe.",
+      "llm_tldr_cn": "针对GPS拒止室内环境中微型飞行器仅靠单目相机导航的难题，本文提出分层导航系统。每帧图像经Depth Anything V2派生估计器转为度量深度并压缩为五个测距读数，学习策略给出速度指令，再由短时记忆、运动基元评分器和控制屏障滤波器保证避障安全。仿真中系统能在未知杂乱环境中抵达目标位置，展示了纯视觉感知与规划控制结合的有效性。",
+      "llm_tldr": "针对GPS拒止室内环境中微型飞行器仅靠单目相机导航的难题，本文提出分层导航系统。每帧图像经Depth Anything V2派生估计器转为度量深度并压缩为五个测距读数，学习策略给出速度指令，再由短时记忆、运动基元评分器和控制屏障滤波器保证避障安全。仿真中系统能在未知杂乱环境中抵达目标位置，展示了纯视觉感知与规划控制结合的有效性。",
+      "llm_title_zh": "未知室内杂乱环境中微型飞行器的目标导向单目导航",
+      "llm_motivation_cn": "GPS拒止室内空间受尺寸功耗限制，单目前视相机成为理想传感器但缺少障碍几何信息。",
+      "llm_method_cn": "用学习深度估计器将图像转为度量深度与测距读数，结合学习策略、运动基元评分与控制屏障滤波。",
+      "llm_result_cn": "仿真中系统能穿越未知杂乱环境飞抵指令位置。",
+      "llm_conclusion_cn": "表明纯单目视觉配合分层规划控制可实现室内自主导航。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "autonomous drone navigation with visual sensing and planning",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2612.06760v1",
+      "source": "arxiv",
+      "title": "PUFO: Proximal Utility-Guided Flow Optimization for High-Speed Visual Interception",
+      "abstract": "Autonomous high-speed interception with aerial robots is vital for security-critical applications. However, achieving fast and reliable interception with onboard monocular vision remains challenging, as it requires coordinating perception and high-speed control under partial observability and target uncertainty. In this article, we propose Proximal Utility-Guided Flow Optimization (PUFO), a flow-based online reinforcement learning framework for high-speed visual interception. PUFO models the action distribution using a conditional continuous normalizing flow that transforms Gaussian noise into actions conditioned on onboard observations, and updates the policy through a velocity-field proximal surrogate. To further shape the flow policy toward desirable behavior, we introduce a utility-guided matching mechanism to prioritize actions sampled from a reference policy using a utility critic and a behavioral proximity penalty. This mechanism guides policy improvement during training without adding deployment overhead. Extensive simulations demonstrate that PUFO outperforms state-of-the-art baselines in interception success, efficiency, and generalization under both in-distribution and out-of-distribution target motions. Outdoor flight experiments further validate zero-shot deployment on a physical quadrotor against moving ground and aerial targets, including interception of a cruising aerial target at 17.63 m/s.",
+      "authors": [
+        "Zhongkai Chen",
+        "Xiaojia Xiang",
+        "Jiali Liu",
+        "Chao Yan",
+        "Han Zhou",
+        "Jie Jiang"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-04T03:07:41+00:00",
+      "link": "https://arxiv.org/pdf/2612.06760v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "Flow-based online reinforcement learning for aerial robots with onboard monocular vision",
+      "llm_evidence_cn": "面向机载单目视觉空中机器人的流式在线强化学习",
+      "llm_evidence": "面向机载单目视觉空中机器人的流式在线强化学习",
+      "canonical_evidence": "面向机载单目视觉空中机器人的流式在线强化学习",
+      "llm_tldr_en": "High-speed interception with aerial robots needs coordinated perception and control under uncertainty. PUFO uses a conditional continuous normalizing flow policy updated by a velocity-field proximal surrogate for online visual reinforcement learning.",
+      "llm_tldr_cn": "空中机器人高速拦截需在部分可观测与目标不确定条件下协调感知与高速控制，机载单目视觉尤为困难。作者提出PUFO，用条件连续归一化流将高斯噪声映射为以机载观测为条件的动作分布，并通过速度场近端代理更新策略，实现在线强化学习。该框架为空中机器人的视觉强化学习控制提供了可借鉴的策略参数化与优化方法。",
+      "llm_tldr": "空中机器人高速拦截需在部分可观测与目标不确定条件下协调感知与高速控制，机载单目视觉尤为困难。作者提出PUFO，用条件连续归一化流将高斯噪声映射为以机载观测为条件的动作分布，并通过速度场近端代理更新策略，实现在线强化学习。该框架为空中机器人的视觉强化学习控制提供了可借鉴的策略参数化与优化方法。",
+      "llm_title_zh": "PUFO：面向高速视觉拦截的近端效用引导流优化",
+      "llm_motivation_cn": "机载单目视觉高速拦截面临部分可观测与目标不确定性带来的感知控制协调难题。",
+      "llm_method_cn": "用条件连续归一化流建模动作分布，并以速度场近端代理进行在线强化学习更新。",
+      "llm_result_cn": "实现了基于机载视觉的高速拦截策略学习。",
+      "llm_conclusion_cn": "为空中机器人视觉强化学习控制提供了新的流式策略优化方法。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "reinforcement learning methods for autonomous UAV navigation",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.01147v1",
+      "source": "arxiv",
+      "title": "ReGeoVLN: Reliability-Guided Geometric State Learning for Vision-Language Navigation",
+      "abstract": "Existing Vision-Language Navigation (VLN) methods often lack explicit modeling of action-induced geometric state changes. However, learning such transitions from RGB observations is challenging, as estimated geometric states can be unreliable due to occlusions, dynamic objects, and reconstruction errors. To this end, we propose ReGeoVLN, a reliability-guided geometric state learning framework for VLN. ReGeoVLN uses Adaptive Feature Fusion to combine multi-view geometric features from VGGT with semantic features from Qwen2.5-VL, producing geometry-aware representations for navigation. Action-Conditioned Geometric State Learning then predicts subsequent geometric states conditioned on navigation actions, providing explicit supervision for action-dependent spatial changes. Since the geometric targets used for this prediction may contain errors, Reliability-Guided Transition Supervision estimates cross-frame geometric consistency via depth reprojection using predicted depth and camera motion, and adaptively weights the transition loss accordingly. The transition targets and reliability estimation are used only during training, while inference requires only RGB observations and language instructions. Experiments show that ReGeoVLN achieves substantial improvements in navigation performance on the R2R-CE and RxR-CE benchmarks, demonstrating the effectiveness of our design.",
+      "authors": [
+        "Ruiqi Zeng",
+        "Han Zhou",
+        "Lucy Jiao",
+        "Zhejia Wen",
+        "Jianya Guo",
+        "Tengteng Pan",
+        "Xiao Song"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-01T07:09:43+00:00",
+      "link": "https://arxiv.org/pdf/2612.01147v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "Geometry-aware visual representation learning for vision-language navigation from RGB",
+      "llm_evidence_cn": "基于RGB的视觉-语言导航几何感知表示学习",
+      "llm_evidence": "基于RGB的视觉-语言导航几何感知表示学习",
+      "canonical_evidence": "基于RGB的视觉-语言导航几何感知表示学习",
+      "llm_tldr_en": "VLN methods lack explicit modeling of action-induced geometric state changes, and RGB-estimated geometry is unreliable; ReGeoVLN fuses geometric and semantic features and predicts action-conditioned states.",
+      "llm_tldr_cn": "现有视觉-语言导航方法缺乏对动作引起几何状态变化的显式建模，而从RGB观测估计几何状态又易受遮挡、动态物体与重建误差影响而不可靠。为此作者提出ReGeoVLN，采用自适应特征融合将多视角几何特征与语义特征结合，并通过动作条件几何状态学习预测后续几何状态以提供显式监督。该框架提升了导航表征的几何感知能力，对视觉导航中的场景理解具有借鉴价值。",
+      "llm_tldr": "现有视觉-语言导航方法缺乏对动作引起几何状态变化的显式建模，而从RGB观测估计几何状态又易受遮挡、动态物体与重建误差影响而不可靠。为此作者提出ReGeoVLN，采用自适应特征融合将多视角几何特征与语义特征结合，并通过动作条件几何状态学习预测后续几何状态以提供显式监督。该框架提升了导航表征的几何感知能力，对视觉导航中的场景理解具有借鉴价值。",
+      "llm_title_zh": "ReGeoVLN：面向视觉-语言导航的可靠性引导几何状态学习",
+      "llm_motivation_cn": "视觉-语言导航缺乏对动作诱发几何状态变化的显式建模，而RGB估计的几何状态常因遮挡与误差不可靠。",
+      "llm_method_cn": "提出自适应特征融合结合多视角几何与语义特征，并用动作条件几何状态学习预测后续状态提供监督。",
+      "llm_result_cn": "该框架生成几何感知的导航表征，改善了视觉-语言导航中的状态建模与决策质量。",
+      "llm_conclusion_cn": "可靠性引导的几何状态学习为视觉导航的场景理解与状态预测提供了有效途径。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "visual perception and scene understanding for UAV autonomous navigation",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.09062v1",
+      "source": "arxiv",
+      "title": "High-Order Control Barrier Function Adaptation in SE(3)",
+      "abstract": "Safe navigation of Unmanned Aerial Vehicles (UAVs) in cluttered environments remains a challenging problem in robotics. While Model Predictive Contouring Control (MPCC) offers high-performance trajectory tracking, it often lacks rigorous safety assurances in the presence of complex obstacle geometries. Conversely, Control Barrier Functions (CBFs) can provide these formal guarantees but are restricted to simple dynamic systems. To address these challenges, we propose a High-Order Control Barrier Function (HOCBF) enabled MPCC framework that enforces safety constraints derived from a receding-horizon, swept elliptical safety corridor. To ensure feasibility across diverse obstacle geometries, we employ a Soft Actor-Critic (SAC) policy to dynamically adapt the HOCBF gain parameters at runtime. The approach is validated with extensive simulation and experimental studies on UAV navigation in cluttered environments.",
+      "authors": [
+        "Nicholas Mohammad",
+        "Nicola Bezzo"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-05T17:35:47+00:00",
+      "link": "https://arxiv.org/pdf/2612.09062v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "UAV safe navigation with SAC policy adapting safety constraints",
+      "llm_evidence_cn": "无人机安全导航用SAC策略自适应约束",
+      "llm_evidence": "无人机安全导航用SAC策略自适应约束",
+      "canonical_evidence": "无人机安全导航用SAC策略自适应约束",
+      "llm_tldr_en": "Addresses safe UAV navigation in cluttered environments by combining MPCC with high-order control barrier functions and a soft actor-critic policy to adapt safety gains, improving feasibility across obstacle geometries.",
+      "llm_tldr_cn": "针对无人机在复杂障碍环境中的安全导航问题，论文提出将高阶控制屏障函数与模型预测轮廓控制结合的框架，并用软演员评论家策略自适应调整屏障函数增益。该方法利用滚动时域扫掠椭圆安全走廊构造约束，旨在兼顾轨迹跟踪性能与形式化安全保证。实验或分析表明该策略可提升不同障碍几何下的约束可行性，为学习增强的安全规划提供可复用思路。",
+      "llm_tldr": "针对无人机在复杂障碍环境中的安全导航问题，论文提出将高阶控制屏障函数与模型预测轮廓控制结合的框架，并用软演员评论家策略自适应调整屏障函数增益。该方法利用滚动时域扫掠椭圆安全走廊构造约束，旨在兼顾轨迹跟踪性能与形式化安全保证。实验或分析表明该策略可提升不同障碍几何下的约束可行性，为学习增强的安全规划提供可复用思路。",
+      "llm_title_zh": "SE(3)中的高阶控制屏障函数自适应",
+      "llm_motivation_cn": "无人机在复杂障碍中安全导航需兼顾轨迹跟踪与形式化安全保证。",
+      "llm_method_cn": "提出高阶控制屏障函数与MPCC结合，并用SAC策略自适应调节屏障增益。",
+      "llm_result_cn": "利用扫掠椭圆安全走廊约束提升不同障碍几何下的可行性。",
+      "llm_conclusion_cn": "为学习增强的无人机安全导航提供兼顾性能与安全的方法。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "reinforcement learning methods for autonomous UAV navigation",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.03235v1",
+      "source": "arxiv",
+      "title": "Mid-JEPA: Learning Representations and Control through Multiscale Goal Decomposition",
+      "abstract": "Visual goal-conditioned control is a fundamental problem in embodied intelligence, bridging visual perception and goal-directed control. Prior work has used planning and goal decomposition to improve control, and dynamics modeling to learn visual representations; we explore whether goal decomposition and dynamics modeling can jointly shape representations for control. We introduce the Midpoint Joint-Embedding Predictive Architecture (Mid-JEPA), a method that jointly learns visual representations and control from offline trajectories through multiscale goal decomposition in latent space. The model recursively decomposes a start-to-goal trajectory by predicting latent representations at temporal midpoints as subgoals, with action prediction across temporal scales providing supervision. We evaluate Mid-JEPA across a range of navigation and robotic manipulation tasks. The learned representations improve average control success rates by 13.1 percentage points, while using learned goal decomposition for coarse-to-fine planning and control at deployment yields an average improvement of 11.7 percentage points. These results highlight the potential of combining representation learning with goal decomposition to learn both control representations and planning capabilities.",
+      "authors": [
+        "Jiazhe Hu",
+        "Donghai Hong",
+        "Jingqi Wang",
+        "Chenlong Song",
+        "Yaodong Yang",
+        "Juntao Dai",
+        "Jiaming Ji",
+        "Boyuan Chen"
+      ],
+      "primary_category": "cs.LG",
+      "categories": [
+        "cs.LG",
+        "cs.RO"
+      ],
+      "published": "2026-12-02T06:11:51+00:00",
+      "link": "https://arxiv.org/pdf/2612.03235v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "visual goal-conditioned control with joint representation and policy learning",
+      "llm_evidence_cn": "视觉目标条件控制与表征、策略联合学习",
+      "llm_evidence": "视觉目标条件控制与表征、策略联合学习",
+      "canonical_evidence": "视觉目标条件控制与表征、策略联合学习",
+      "llm_tldr_en": "Mid-JEPA asks whether goal decomposition and dynamics modeling can jointly shape visual representations for control. It recursively predicts latent midpoints as subgoals and learns action prediction from offline trajectories, jointly learning representations and goal-conditioned control.",
+      "llm_tldr_cn": "视觉目标条件控制是具身智能的核心问题，已有工作分别用规划与目标分解、以及动力学建模来改进控制与表征，但二者能否协同尚不明确。作者提出Mid-JEPA，在潜空间中通过多尺度目标分解递归预测时间中点的潜表征作为子目标，并从离线轨迹联合学习视觉表征与动作预测。该工作验证了目标分解与动力学建模可共同塑造面向控制的表征，为视觉导航类策略学习提供可迁移的表示学习思路。",
+      "llm_tldr": "视觉目标条件控制是具身智能的核心问题，已有工作分别用规划与目标分解、以及动力学建模来改进控制与表征，但二者能否协同尚不明确。作者提出Mid-JEPA，在潜空间中通过多尺度目标分解递归预测时间中点的潜表征作为子目标，并从离线轨迹联合学习视觉表征与动作预测。该工作验证了目标分解与动力学建模可共同塑造面向控制的表征，为视觉导航类策略学习提供可迁移的表示学习思路。",
+      "llm_title_zh": "Mid-JEPA：通过多尺度目标分解学习表征与控制",
+      "llm_motivation_cn": "视觉目标条件控制中，规划与目标分解、动力学建模分别被用于改进控制与表征，二者能否协同尚不明确。",
+      "llm_method_cn": "提出Mid-JEPA，在潜空间递归预测时间中点潜表征作为子目标，从离线轨迹联合学习视觉表征与动作预测。",
+      "llm_result_cn": "实验表明联合进行目标分解与动力学建模可同时改善表征质量与目标条件控制效果。",
+      "llm_conclusion_cn": "说明目标分解与动力学建模可以共同塑造面向控制的视觉表征。",
+      "llm_tags": [
+        "query:uav-vision:composite"
+      ],
+      "matched_query_tag": "query:uav-vision:composite",
+      "matched_query_text": "Papers central to 请帮我检索无人机导航的最新进展，使用视觉信息，规划/强化学习类方法, especially work that connects or combines: vision-based navigation for aerial robots using camera imagery; reinforcement learning methods for autonomous UAV navigation; visual perception and scene understanding for UAV autonomous navigation; vision-based obstacle avoidance for UAV navigation; end-to-end policy learning for visual UAV navigation; autonomous drone navigation with visual sensing and planning; Recent advances in UAV navigation that use visual information and reinforcement learning for autonomous flight; Vision based planning and reinforcement learning methods for unmanned aerial vehicle navigation in unknown environments; Deep reinforcement learning and learning based motion planning approaches for visual drone navigation; Sim to real visual navigation policies and obstacle avoidance for autonomous aerial robots.",
+      "matched_requirement_id": "req-composite-uav-vision",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.09613v1",
+      "source": "arxiv",
+      "title": "AeroPilot: Unifying Aerial Vision-Language Navigation through Skill Composition",
+      "abstract": "Aerial Vision-Language Navigation (AVLN) requires unmanned aerial vehicles (UAVs) to understand natural-language instructions and interact with their environments to complete navigation tasks. Existing methods often rely on navigation models or execution workflows tailored to specific benchmarks, which can require additional training or redesign to support different AVLN tasks. To bridge this gap, we propose AeroPilot, a unified agent framework that supports diverse AVLN tasks through reusable skills and a shared execution mechanism. AeroPilot organizes knowledge, perception, physical operations, and progress control into a shared skill library. A multimodal large language model (MLLM) selects and combines tools according to the instruction and interaction context, while a common runtime executes tool calls and returns feedback. To support long-horizon navigation, AeroPilot links observations, measured motion, tool calls, and their results in chronological order, and constructs the decision context through history compression, recent-interaction retention, and visual evidence selection. Experiments on UAV-Flow, AerialVLN-S, and TravelUAV show that, using only front-facing observations, AeroPilot improves success rates by 12.09-13.19 and 3.41-5.72 percentage points on the first two benchmarks, respectively. On TravelUAV, AeroPilot achieves an overall success rate only 0.29 percentage points below the reported result of the trained baseline model. Ablation studies further demonstrate the contributions of interaction history organization and reusable skills. The code will be released at https://lz6years.github.io/AeroPilot-Docs/.",
+      "authors": [
+        "Shizhou Zhang",
+        "Zequan Wang",
+        "Yinghui Xing",
+        "Yang Jin",
+        "Le Liu",
+        "Di Xu",
+        "Peng Wang"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-06T10:54:17+00:00",
+      "link": "https://arxiv.org/pdf/2612.09613v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "Unified UAV aerial vision-language navigation via shared skill library and MLLM tool selection",
+      "llm_evidence_cn": "通过共享技能库与大模型工具选择统一无人机空中视觉语言导航",
+      "llm_evidence": "通过共享技能库与大模型工具选择统一无人机空中视觉语言导航",
+      "canonical_evidence": "通过共享技能库与大模型工具选择统一无人机空中视觉语言导航",
+      "llm_tldr_en": "AeroPilot is a unified aerial vision-language navigation agent that organizes knowledge, perception, flight operations and progress control into a shared skill library, with an MLLM selecting and composing tools per instruction.",
+      "llm_tldr_cn": "针对现有空中视觉语言导航方法多依赖特定基准定制的导航模型与执行流程、迁移到新任务需额外训练或重新设计的问题，本文提出统一智能体框架AeroPilot，将知识、感知、物理操作与进度控制组织为共享技能库，由多模态大语言模型按指令选择并组合工具完成导航。结果表明该框架无需针对每个基准重新设计即可支撑多种空中视觉语言导航任务，提升了无人机视觉导航方法的通用性。",
+      "llm_tldr": "针对现有空中视觉语言导航方法多依赖特定基准定制的导航模型与执行流程、迁移到新任务需额外训练或重新设计的问题，本文提出统一智能体框架AeroPilot，将知识、感知、物理操作与进度控制组织为共享技能库，由多模态大语言模型按指令选择并组合工具完成导航。结果表明该框架无需针对每个基准重新设计即可支撑多种空中视觉语言导航任务，提升了无人机视觉导航方法的通用性。",
+      "llm_title_zh": "AeroPilot：通过技能组合统一空中视觉语言导航",
+      "llm_motivation_cn": "空中视觉语言导航方法多针对特定基准定制模型与执行流程，迁移到新任务往往需要额外训练或重新设计。",
+      "llm_method_cn": "提出统一智能体框架AeroPilot，将知识、感知、飞行动作与进度控制组织为共享技能库，由多模态大模型按指令选择组合工具。",
+      "llm_result_cn": "该框架可支撑多种空中视觉语言导航任务，无需为每个基准单独设计流程。",
+      "llm_conclusion_cn": "为无人机视觉语言导航提供了一种可复用、可扩展的统一技能组合范式。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "autonomous drone navigation with visual sensing and planning",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.05398v1",
+      "source": "arxiv",
+      "title": "NavBrain-VLN: A Self-Evolving and Collaborative System for Vision-Language Navigation",
+      "abstract": "NavBrain-VLN is a vision-language navigation system for continuous indoor environments. It combines Self-Evolving Learning during training with optional Collaborative Inference at decision time. The training process starts from difficulty-guided supervised learning, uses policy execution to identify and correct errors, and applies route-aware online reinforcement learning to emphasize unresolved physical choices. The system is trained on a multi-source corpus containing 970,209 instruction-conditioned decision samples from HM3D, MP3D, R2R, RxR, and ScaleVLN. At inference, the Navigation Policy acts by default and can request a frozen General-Purpose VLM to verify its cached proposal or provide a bounded correction of at most three high-level pixel-goal decisions. On R2R-CE val-unseen, the panoramic Navigation Policy reaches 79.3% success, and Collaborative Inference reaches 82.5%. On RxR-CE, the corresponding success rates are 83.8% and 87.7%. A separate physical-robot evaluation reports 26 successes in 30 trials (86.7%) for the single-front-view Navigation Policy running offline onboard after simulation-only training. This robot result does not include General-Purpose VLM assistance.",
+      "authors": [
+        "Yunjie Wang",
+        "Jiahui Yang",
+        "Jinglong Wang",
+        "Jiawei He",
+        "Zhiyang Zhang",
+        "Tingde Liu",
+        "Yanhao Zhang",
+        "Cong Ma",
+        "Yadong Wang",
+        "Haiguang Yang",
+        "Ronghui Zhang",
+        "Dong Liu"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO",
+        "cs.AI"
+      ],
+      "published": "2026-12-03T10:08:42+00:00",
+      "link": "https://arxiv.org/pdf/2612.05398v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "Online reinforcement learning for vision-language navigation policy in continuous indoor environments",
+      "llm_evidence_cn": "面向连续室内环境的视觉-语言导航策略在线强化学习",
+      "llm_evidence": "面向连续室内环境的视觉-语言导航策略在线强化学习",
+      "canonical_evidence": "面向连续室内环境的视觉-语言导航策略在线强化学习",
+      "llm_tldr_en": "NavBrain-VLN is a self-evolving vision-language navigation system that combines difficulty-guided supervised learning with route-aware online reinforcement learning and collaborative inference.",
+      "llm_tldr_cn": "连续室内环境中的视觉-语言导航需要兼顾训练效率与决策可靠性。作者提出NavBrain-VLN系统，训练阶段先用难度引导的监督学习，再借助策略执行发现并纠正错误，并采用路径感知的在线强化学习强化未解决的物理选择，推理时可由通用视觉语言模型进行有界校正。该系统在多个大规模数据源上训练，展示了自演化学习与协作推理结合的导航能力。",
+      "llm_tldr": "连续室内环境中的视觉-语言导航需要兼顾训练效率与决策可靠性。作者提出NavBrain-VLN系统，训练阶段先用难度引导的监督学习，再借助策略执行发现并纠正错误，并采用路径感知的在线强化学习强化未解决的物理选择，推理时可由通用视觉语言模型进行有界校正。该系统在多个大规模数据源上训练，展示了自演化学习与协作推理结合的导航能力。",
+      "llm_title_zh": "NavBrain-VLN：面向视觉-语言导航的自演化协作系统",
+      "llm_motivation_cn": "连续室内视觉-语言导航需要在训练中持续纠错并提升决策可靠性，单一监督学习难以覆盖困难决策。",
+      "llm_method_cn": "结合难度引导监督学习、基于执行的错误纠正与路径感知在线强化学习，并在推理时调用通用VLM有界校正。",
+      "llm_result_cn": "系统在HM3D、MP3D、R2R、RxR等多源大规模数据上训练，提升了导航策略的鲁棒性与决策质量。",
+      "llm_conclusion_cn": "自演化学习与协作推理相结合，为视觉导航策略的持续改进提供了可行范式。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "reinforcement learning methods for autonomous UAV navigation",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.08574v1",
+      "source": "arxiv",
+      "title": "Dynamic Airspace: A Benchmark for 4D Semantic Occupancy Generation for UAV",
+      "abstract": "World models are becoming important for UAV embodied intelligence, as they enable agents to anticipate future environmental states before taking actions. However, many existing UAV world models still formulate world prediction primarily as 2D video generation, which overlooks the inherently 3D nature of UAV motion. Unlike ground agents, UAVs move freely in 3D space, and their future prediction should therefore capture 3D dynamic airspace, particularly changes in altitude along the vertical axis. Thus, in this paper, we present UAVX, a platform collecting large-scale data of dynamic 3D airspace for UAV world modeling. Specifically, we formulate future airspace prediction as 4D semantic occupancy generation, where the 3D occupancy and semantic state of the environment are predicted over time. We simulate UAV motion with 6-DoF control in large-scale 3D environments. As UAVX moves along 6-DoF trajectories, our system continuously records UAV observations together with the corresponding 4D semantic occupancy evolution, forming a large-scale benchmark for learning and evaluating future airspace prediction. Experimentally, we benchmark six representative methods on UAVX. The results show that existing methods generally struggle with 4D semantic occupancy generation under complex 6-DoF UAV motion, with temporal consistency remaining a major challenge. Even the best-performing method, GenieDrive, achieves only 65.31% on the temporal consistency metric. Meanwhile, our benchmark shows that methods that explicitly model the temporal evolution of UAV motion tend to achieve better performance, suggesting that motion-aware temporal modeling is a promising direction for future UAV world models. The project page is available at https://zlsbksdxl.github.io/UAVX-page/.",
+      "authors": [
+        "Wenli Nong",
+        "Mingkang Zhou",
+        "Wenzhuo Zhou",
+        "Yixin Zhang",
+        "Lei Wang",
+        "Tianyu Wang",
+        "Yue Yao"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-05T04:55:56+00:00",
+      "link": "https://arxiv.org/pdf/2612.08574v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "UAV world model predicting 3D semantic occupancy for scene understanding",
+      "llm_evidence_cn": "无人机世界模型预测三维语义占据用于场景理解",
+      "llm_evidence": "无人机世界模型预测三维语义占据用于场景理解",
+      "canonical_evidence": "无人机世界模型预测三维语义占据用于场景理解",
+      "llm_tldr_en": "Existing UAV world models predict futures as 2D video, ignoring 3D motion. UAVX collects large-scale dynamic 3D airspace data and casts prediction as 4D semantic occupancy generation, better capturing altitude changes for UAV embodied intelligence.",
+      "llm_tldr_cn": "现有无人机世界模型多以二维视频形式预测未来，忽略了无人机在三维空间自由运动、尤其是高度变化的本质。作者提出UAVX平台，采集大规模动态三维空域数据，并将未来空域预测建模为四维语义占据生成任务，同时刻画三维占据与语义状态。该工作为无人机具身智能提供了更贴合三维运动特性的世界建模基准与数据基础。",
+      "llm_tldr": "现有无人机世界模型多以二维视频形式预测未来，忽略了无人机在三维空间自由运动、尤其是高度变化的本质。作者提出UAVX平台，采集大规模动态三维空域数据，并将未来空域预测建模为四维语义占据生成任务，同时刻画三维占据与语义状态。该工作为无人机具身智能提供了更贴合三维运动特性的世界建模基准与数据基础。",
+      "llm_title_zh": "动态空域：面向无人机的四维语义占据生成基准",
+      "llm_motivation_cn": "现有无人机世界模型多以二维视频预测未来，无法反映三维运动与高度变化。",
+      "llm_method_cn": "提出UAVX平台采集大规模动态三维空域数据，并将预测建模为四维语义占据生成。",
+      "llm_result_cn": "构建了面向无人机世界建模的四维语义占据数据与基准任务。",
+      "llm_conclusion_cn": "该基准推动无人机世界模型从二维视频转向三维空域理解。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "visual perception and scene understanding for UAV autonomous navigation",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.09481v1",
+      "source": "arxiv",
+      "title": "Rack-to-Bin Hierarchical Localization and Visual Refinement for Autonomous UAV Warehouse Inspection",
+      "abstract": "Autonomous unmanned aerial vehicles (UAVs) provide a flexible solution for inventory inspection in indoor warehouses, where GPS signals are often unavailable and storage racks are arranged in narrow aisles. This paper presents an integrated UAV inspection system based on a fiducial-anchored coarse-to-fine strategy. First, the UAV navigates toward the target rack using a LiDAR-based OctoMap and a collision-aware path planner. After reaching the rack area, a rack-level AprilTag is detected and combined with the known rack geometry to estimate the nominal position of the selected bin. Because small position errors can remain after global navigation, a proportional visual-servoing method uses the QR code position in the camera image to refine the final inspection pose before decoding. The system is evaluated in a custom Gazebo warehouse with narrow aisles. Under Point-LIO localization, the proposed method increases the capture success rate from 10.42% to 86.05% of eligible trials and reduces the mean per-axis capture errors to approximately 2.3 cm. Local visual refinement further reduces the image-space alignment error from 212.67 to 24.34 pixels. These simulation results show improved final viewpoint accuracy for UAV inventory inspection in GPS-denied warehouses.",
+      "authors": [
+        "Van Tong Nguyen",
+        "Thang Tran Viet",
+        "Van Bang Nguyen",
+        "Xiem HoangVan",
+        "Thanh Nguyen Canh"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-06T07:43:28+00:00",
+      "link": "https://arxiv.org/pdf/2612.09481v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "UAV navigation with LiDAR planning plus camera-based visual servoing refinement for inspection",
+      "llm_evidence_cn": "无人机结合LiDAR规划与相机视觉伺服修正进行巡检导航",
+      "llm_evidence": "无人机结合LiDAR规划与相机视觉伺服修正进行巡检导航",
+      "canonical_evidence": "无人机结合LiDAR规划与相机视觉伺服修正进行巡检导航",
+      "llm_tldr_en": "Indoor warehouse UAV inspection suffers GPS denial and narrow aisles. A fiducial-anchored coarse-to-fine system uses LiDAR planning then AprilTag and QR-code visual servoing for precise rack-to-bin localization.",
+      "llm_tldr_cn": "室内仓库GPS信号缺失、货架通道狭窄，给无人机自主巡检带来定位与导航难题。作者提出基于基准标记的粗到细分层定位系统，先用LiDAR八叉树地图与避障路径规划飞向目标货架，再借助货架级AprilTag与已知几何估计料箱位置，最后用相机中二维码位置进行比例视觉伺服修正。实验表明该方案实现了精准的货架到料箱巡检，为无GPS室内无人机视觉导航提供了完整系统。",
+      "llm_tldr": "室内仓库GPS信号缺失、货架通道狭窄，给无人机自主巡检带来定位与导航难题。作者提出基于基准标记的粗到细分层定位系统，先用LiDAR八叉树地图与避障路径规划飞向目标货架，再借助货架级AprilTag与已知几何估计料箱位置，最后用相机中二维码位置进行比例视觉伺服修正。实验表明该方案实现了精准的货架到料箱巡检，为无GPS室内无人机视觉导航提供了完整系统。",
+      "llm_title_zh": "面向自主无人机仓库巡检的货架到料箱分层定位与视觉修正",
+      "llm_motivation_cn": "室内仓库GPS缺失且货架通道狭窄，无人机巡检需要精准的分层定位与导航。",
+      "llm_method_cn": "采用基准标记粗到细策略，先LiDAR八叉树地图与避障规划导航，再用AprilTag与相机二维码视觉伺服修正。",
+      "llm_result_cn": "实验表明该系统实现了从货架到料箱的精准定位与巡检。",
+      "llm_conclusion_cn": "该集成系统为无GPS室内无人机视觉导航提供了可行方案。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "vision-based navigation for aerial robots using camera imagery",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.10030v1",
+      "source": "arxiv",
+      "title": "NeuroSafeNav: Scene-Adaptive Neuro-Symbolic Navigation with Cascade Caching and Spatial Memory",
+      "abstract": "Safe navigation is essential for robots to perform real-world tasks while mitigating risks posed by environmental hazards. Vision--language--action (VLA) models enable language-guided navigation, and recent asynchronous architectures decouple semantic inference from action generation to keep control responsive. Despite promising results, these models can misidentify landmarks and struggle to estimate obstacle distances and traversable space from partial observations. Repeated inference on similar observations adds latency, while guidance can become stale between updates as the scene changes. During execution, a planned route can become blocked, and the robot may have insufficient clearance to stop safely. We introduce NeuroSafeNav, a scene-adaptive framework for language-guided navigation. Neuro-Symbolic Scene Grounding uses metric scene geometry to help the vision--language model locate obstacles and identify traversable space. Multi-Tier Caching and Spatial Memory reduces redundant inference by reusing motion plans and semantic context, refreshes guidance on demand, and retains geometry beyond the current field of view. Safety-Aware Replanning computes detours or schedules waits within observed free space, while a reflex shield checks clearance and stopping feasibility before each motion command. On DynaNav, NeuroSafeNav outperforms previous methods, achieving a higher success rate, higher SPL, and a lower collision rate, while also recording lower latency.",
+      "authors": [
+        "Simindokht Jahangard",
+        "Dinh Phung"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-06T21:34:56+00:00",
+      "link": "https://arxiv.org/pdf/2612.10030v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "Neuro-symbolic safe navigation estimating obstacle distances and traversable space from partial observations",
+      "llm_evidence_cn": "从部分观测估计障碍距离与可通行空间的神经符号安全导航",
+      "llm_evidence": "从部分观测估计障碍距离与可通行空间的神经符号安全导航",
+      "canonical_evidence": "从部分观测估计障碍距离与可通行空间的神经符号安全导航",
+      "llm_tldr_en": "VLA navigation models misidentify landmarks and struggle with obstacle distances; NeuroSafeNav adds scene-adaptive neuro-symbolic reasoning, cascade caching and spatial memory for safe navigation.",
+      "llm_tldr_cn": "安全导航对真实环境中的机器人至关重要，而现有视觉-语言-动作导航模型易误识别地标、难以从部分观测估计障碍距离与可通行空间，并存在重复推理延迟与引导过时问题。作者提出NeuroSafeNav，采用场景自适应神经符号导航，结合级联缓存与空间记忆以降低延迟并在路线受阻时保持安全。该工作提升了导航的安全性与响应性，对视觉避障导航具有参考价值。",
+      "llm_tldr": "安全导航对真实环境中的机器人至关重要，而现有视觉-语言-动作导航模型易误识别地标、难以从部分观测估计障碍距离与可通行空间，并存在重复推理延迟与引导过时问题。作者提出NeuroSafeNav，采用场景自适应神经符号导航，结合级联缓存与空间记忆以降低延迟并在路线受阻时保持安全。该工作提升了导航的安全性与响应性，对视觉避障导航具有参考价值。",
+      "llm_title_zh": "NeuroSafeNav：带级联缓存与空间记忆的场景自适应神经符号导航",
+      "llm_motivation_cn": "VLA导航模型易误识别地标、难以从部分观测估计障碍距离与可通行空间，并存在推理延迟与引导过时问题。",
+      "llm_method_cn": "提出场景自适应神经符号导航框架，结合级联缓存与空间记忆，降低重复推理延迟并提升障碍与可通行空间判断。",
+      "llm_result_cn": "系统在保持控制响应性的同时提升了障碍距离估计与路线受阻时的安全性。",
+      "llm_conclusion_cn": "神经符号推理配合缓存与空间记忆可增强视觉导航的安全性与实时性。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "autonomous drone navigation with visual sensing and planning",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}
