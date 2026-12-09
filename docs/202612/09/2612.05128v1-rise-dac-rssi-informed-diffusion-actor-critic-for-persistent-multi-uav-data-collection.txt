@@ -1,0 +1,464 @@
+Title: RISE-DAC: RSSI-Informed Diffusion Actor-Critic for Persistent Multi-UAV Data Collection
+
+URL Source: https://arxiv.org/pdf/2612.05128v1
+
+Published Time: Fri, 04 Dec 2026 02:17:05 GMT
+
+Number of Pages: 6
+
+Markdown Content:
+# RISE-DAC: RSSI-Informed Diffusion Actor–Critic for Persistent Multi-UAV Data Collection 
+
+Liyuan Zhang, A K M Salman Hosain, Jiang (Linda) Xie, and Ran Zhang 
+
+Department of Electrical and Computer Engineering, University of North Carolina at Charlotte, USA Email: {lzhang 51 , ahosain, jxie 1, rzhang 8}@charlotte.edu 
+
+Abstract —Unmanned aerial vehicle (UAV)-enabled data col-lection provides a flexible solution for retrieving data from geo-graphically distributed remote sensors. However, persistent multi-UAV trajectory planning becomes challenging with imperfect spatial information of sensors and stochastically evolving data demands. To address this challenge, we propose RISE-DAC, a re-ceived signal strength indicator (RSSI)-informed diffusion actor– critic framework, for coordinated continuous UAV control. The objective is to minimize the expected time-averaged maximum sensor backlog. Specifically, UAV-collected RSSI measurements are used to construct probabilistic sensor-location belief maps, from which credible regions are derived to establish conservative data collection conditions for simulation-based policy training. A conditional diffusion actor is trained with twin critics to learn coordinated continuous UAV movements through denoising reg-ularization and action-value guidance. Simulation results across eight different sensor distributions demonstrate that RISE-DAC achieves more stable learning and reduces average maximum sensor backlog by 49 .5% compared with the soft actor–critic benchmark. It also exhibits substantially smaller performance degradation under sensor-location uncertainty. 
+
+Index Terms —UAV-assisted data collection, trajectory opti-mization, RSSI-based localization, diffusion models, deep rein-forcement learning. 
+
+I. I NTRODUCTION 
+
+UAV-assisted data collection has attracted considerable attention for environmental monitoring in remote and infrastructure-limited areas, where terrestrial connectivity is unavailable or insufficient. Many such applications, including wildfire monitoring and local weather observation, require timely access to updated sensor measurements, making re-peated UAV visits necessary. Data collection performance therefore depends strongly on coordinated UAV trajectory planning to ensure efficient and timely data collection. Existing studies have investigated joint UAV trajectory and service planning using optimization and heuristic methods. For example, [1] jointly optimizes hovering locations and visiting order for energy-efficient data harvesting, while [2] develops a hybrid heuristic for multi-UAV collection with time-dependent data volumes and service times. However, the presence of environmental uncertainties and the long-horizon sequential nature of the problem, require adaptive decision-making that 
+
+This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which this version may no longer be accessible. 
+
+responds to evolving observations while considering the long-term temporal coupling of muli-UAV decisions. Deep Reinforcement Learning (DRL) offers a promising approach to this problem by learning policies through interac-tions with the operating environment, enabling observation-based decision-making while considering the long-term consequences[3]. Once trained, these policies can generate adaptive control decisions with low online computational overhead, thus avoiding the need to repeatedly solve complex optimization problems during execution. As a result, DRL has been extensively applied to continuous UAV maneuver control, sensor scheduling, and attention-based trajectory generation [4], [5]. Despite of the decision-making method, initially unknown sensor locations pose a fundamental challenge to UAV tra-jectory planning. In practice, exact sensor coordinates may be unavailable due to limited positioning capabilities, in-complete deployment records, or changes in sensor locations after deployment. To infer user spatial information, radio measurements have been exploited to estimate device loca-tions and channel characteristics[6], as well as user-density distributions [7]. Motivated by these approaches, we leverage UAV-collected received signal strength indicator (RSSI) mea-surements to construct probabilistic sensor-location estimates. Nevertheless, the resulting spatial uncertainty may still lead to inaccurate data collection feedback in the simulated environ-ment and potentially mislead policy training. In addition to spatial uncertainty, the problem also requires coordinated trajectory control under stochastic packet arrivals. With these uncertainty factors, different trajectory decisions may lead to multiple effective coordination patterns for the same observation. A conventional single-Gaussian policy, such as soft actor–critic (SAC)[8] and Proximal Policy Optimization (PPO)[9], may have difficulty representing these alternative joint actions. Recently, diffusion model has been increas-ingly applied to wireless network management [10]. Through iterative conditional denoising, diffusion-based policies can provide a more flexible representation of joint action dis-tributions. This motivates us to develop a diffusion-based DRL framework for complex multi-UAV coordination under environmental uncertainties. Although pioneering works have explored diffusion-based control for persistent multi-UAV data collection, e.g., [11], to the best of our knowledge, we are arXiv:2612.05128v1 [cs.NI] 3 Dec 2026 the first to jointly address initially unknown sensor locations and stochastic packet arrivals for long-term sensor-backlog-oriented trajectory optimization. To this end, we propose RISE-DAC, an RSSI-informed diffusion actor–critic framework that coordinates continuous UAV movements to minimize time-averaged maximum sensor backlog. Main contributions are summarized as follows:  
+
+> •
+
+RSSI-informed environment construction : We con-struct sensor-location belief maps from UAV-surveyed RSSI measurements and use the resulting credible regions to define conservative collection conditions for policy training, capturing the spatial uncertainty.  
+
+> •
+
+Diffusion-based trajectory control : We develop a con-ditional diffusion actor–critic that learns joint continuous UAV movements through denoising regularization and action-value guidance to minimize time-averaged max-imum sensor backlog. The training is simulation-based upon obtaining sensor-location estimates.  
+
+> •
+
+Performance Evaluation : Extensive simulations demon-strate that compared to SAC, RISE-DAC achieves con-siderably lower average maximum sensor backlog, more stable convergence, and stronger resistance to packet-arrival and sensor-location uncertainties. The remainder of the paper is organized as follows. Sec. II describes system model and problem formulation. Sec. III details design of RSSI-informed diffusion actor–critic. Sec. IV presents simulation results. Sec. V concludes the paper. II. S YSTEM MODEL AND PROBLEM FORMULATION Sensors  
+
+> UAVs
+> Backhaul link
+> Centralized controller
+> UAV Trajectory
+> Sensor uplink
+> Information Decisions
+> Fig. 1. Multi-UAV data collection with a centralized controller. Bidirectional backhaul connectivity is provided through satellite links, terrestrial networks, or wireless links to nearby airborne platforms or ground stations where the centralized controller resides. The centralized controller conducts DRL training based on sensor-location estimates from UAV surveys. The nearby stations also serve as UAV recharging facilities to increase mission endurance.
+
+Fig. 1 illustrates the considered multi-UAV data-collection system. We consider a set of stationary ground sensors indexed by n ∈ N = {1, . . . , N }, deployed within a bounded mission area A to monitor environmental conditions. Sensor n is located at sn ∈ A and intermittently generates data packets according to a certain stochastic process. The sensor locations are initially unavailable to the UAVs. A group of UAVs, indexed by u ∈ U = {1, . . . , U }, is deployed to collect data over A at a fixed altitude H. Denote the horizontal position of UAV u at time t as uu(t). The mission comprises two stages: a) RSSI-based sensor localization, during which UAVs survey the region and collect RSSI measurements to estimate sensor locations, and b) data collection, during which UAVs repeatedly collect the packets buffered at the sensors. 
+
+A. RSSI Measurements and Probabilistic Sensor Localization 
+
+During the survey stage, each UAV broadcasts a discovery request at prescribed measurement positions. Sensors receiving the request respond with short discovery response packets car-rying identifiers that remain consistent throughout the mission. The measurements at each position form a survey record 
+
+rm = ( qm, {(n, z n,m ) : n ∈ I m}) , (1) where qm ∈ A is the UAV position, Im is the set of sensors whose responses are received, and zn,m is the RSSI measured from sensor n. The records collected by all UAVs at their measurement positions collectively form R = {rm}Mm=1 .We adopt a log-distance path-loss model to describe the RSSI measurements, under which the RSSI from sensor n,expressed in dBm, is modeled as 
+
+zn,m = μm(sn) + εn,m , (2) where μm(sn) is the nominal received power for a sensor at candidate position sn ∈ A , given by 
+
+μm(sn) = P0 − 10 α log 10 
+
+ dm(sn)/d 0
+
+. (3) Here, dm(sn)=p∥sn − qm∥2 + H2 is the three-dimensional distance between the sensor position and the receiving UAV, 
+
+P0 is the reference received power at distance d0, and α is the path-loss exponent. The perturbations εn,m ∼ N (0 , σ 2)
+
+represent RSSI fluctuations in the decibel domain (i.e., slow fading) and are independent across sensors and survey records. For survey reception, a discovery response is assumed successfully received if and only if μm(sn) ≥ Psen , where 
+
+Psen is the receiver sensitivity threshold. Request delivery and response are assumed reliable for sensors satisfying this condition. Let Ωm = {x ∈ A : μm(x) ≥ Psen } denote the reception region under the assumed threshold model. A single RSSI measurement provides distance information but cannot uniquely determine the sensor location. For a sensor 
+
+n ∈ I m, the received response yields the spatial likelihood 
+
+ℓn,m (x) = 
+
+(
+
+ϕσ (zn,m − μm(x)) , x ∈ Ωm,
+
+0, x ∈ A \ Ωm, (4) where ϕσ (·) is the probability density of N (0 , σ 2). For 
+
+n ∈ N \ I m, we set ℓn,m (x) = 0 within Ωm to exclude incompatible positions, and ℓn,m (x) = 1 outside Ωm to preserve their relative weights. For a candidate region, testing its center alone is insufficient. We conservatively exclude it only if it lies entirely outside Ωm for a received response, or entirely inside Ωm for a missing response (see Subsec. III-A). Combining the likelihoods across all survey records gives the location posterior of sensor n:
+
+pn(x | R ) = 1 
+
+> Zn
+
+pn, 0(x) QMm=1 ℓn,m (x), x ∈ A . (5) where pn, 0(x) = 1 /|A| is the uniform location prior and Zn
+
+normalizes the posterior over A.
+
+B. Data Collection Model 
+
+The data-collection stage is divided into T time slots, indexed by t = 0 , . . . , T − 1, each of duration Ts. Each slot consists of a movement period Tmove during which UAVs move to a new position according to the movement decisions and a collection period Ttask = Ts − Tmove during which the UAVs hover to collect data. Ground sensors upload buffered packets to their serving UAVs using time-division multiple access (TDMA). Sensors served by the same UAV transmit over the full bandwidth in different time intervals. A UAV serves only sensors within a horizontal distance R of its hovering position. If a sensor lies within the service regions of multiple UAVs, the UAV with the best channel gain is selected. Consistent with the nominal propagation model in Sub-sec. II-A, the channel gain from sensor n to UAV u is 
+
+Gn,u (τ ) = G0
+
+ dn,u (τ )/d 0
+
+−α, where G0 is the reference channel power gain at distance d0 and dn,u (τ ) is the three-dimensional sensor–UAV distance at time τ . For sensor trans-mission power Pt, the corresponding reference received power is PtG0, consistent with P0 in the RSSI model. The instanta-neous uplink rate from sensor n to its serving UAV u is 
+
+rn,u (τ ) = W log 2 (1 + SINR n,u (τ )) , (6) where W is the available bandwidth. The received signal-to-interference-plus-noise ratio is 
+
+SINR n,u (τ ) = PtGn,u (τ )
+
+n0 + P  
+
+> k∈S u(τ)\{ n}
+
+PtGk,u (τ ) . (7) where n0 is the receiver noise power and Su(τ ) is the set of sensors transmitting on the same band at time τ whose signals are received at UAV u. Under the intra-UAV TDMA schedule, interference arises from simultaneous transmissions associated with other UAVs. Let Qn(t) denote the number of packets buffered at sensor 
+
+n at the beginning of slot t. During slot t, sensor n generates 
+
+An(t) new packets, and Sn(t) packets are successfully col-lected by the serving UAVs. Each packet contains Lpkt bits. With rn,u (τ ), Sn(t) is calculated as 
+
+Sn(t) = min 
+
+nj R 
+
+> Tn(t)
+
+rn,u (τ )dτ /L pkt 
+
+k
+
+, Q n(t) + An(t)
+
+o
+
+,
+
+(8) where Tn(t) is the set of transmission intervals allocated to sensor n within slot t. Note that our designed framework is applicable to general data collection models, yet the result-ing strategies are model-dependent. For an unserved sensor, 
+
+Tn(t) = ∅ and Sn(t) = 0 . The sensor queues evolve as 
+
+Qn(t + 1) = Qn(t) + An(t) − Sn(t), n ∈ N . (9) We define B(t) = max n∈N Qn(t + 1) as the maximum remaining sensor backlog at the end of slot t.
+
+C. Problem Formulation 
+
+Our objective is to coordinate UAV movements to minimize the long-term average maximum sensor backlog during the data-collection stage. Let ∆u(t) denote the horizontal dis-placement of UAV u in slot t. A control policy π determines joint displacement based on available observations, and Π
+
+denotes the set of admissible policies. The policy is designed using the sensor-location posteriors inferred from the survey, rather than the unavailable true sensor coordinates. The prob-lem is formulated as 
+
+min  
+
+> ∆u(t), u ∈U
+
+E
+
+"
+
+1
+
+T 
+
+> T−1
+
+X
+
+> t=0
+
+B(t)
+
+#
+
+(P) s.t. Sensor queue dynamics: Eqs. (8)(9) , (P-a) 
+
+uu(t) ∈ A , ∀u, t, (P-b) 
+
+∆u(t) ∈ [−dmax , d max ]2, ∀u, t. (P-c) The expectation is taken over stochastic packet arrivals and policy randomness. Constraint (P-a) defines the evolution of sensor backlog under the data-collection model. Con-straint (P-b) confines UAV positions uu(t) to the operating region A. Constraint (P-c) bounds the displacement along each horizontal coordinate by dmax .III. RSSI-I NFORMED DIFFUSION ACTOR –C RITIC 
+
+To address problem (P), we construct RSSI-based sensor belief maps for policy training and develop a conditional diffusion actor–critic for coordinated UAV trajectory control. Fig. 2 illustrates the framework. 
+
+A. RSSI-Based Sensor Belief Map Construction 
+
+UAVs collect the survey records R along prescribed routes (see Section IV). We partition A into J equal-area square cells 
+
+{Cj }Jj=1 , with centers cj and side length ∆. Using midpoint quadrature for the RSSI likelihood factors, we compute the cell weights as 
+
+epn,j = ∆ 2pn, 0(cj ) Y 
+
+> m:n∈I m
+
+ϕσ (zn,m − μm(cj )) . (10) Following the region-exclusion rule in Subsec. II-A, we set 
+
+epn,j = 0 if any record satisfies 
+
+(
+
+∥cj − qm∥ − hcell > R det , n ∈ I m,
+
+∥cj − qm∥ + hcell < R det , n / ∈ I m, (11) where hcell = ∆ /√2 is the cell’s half-diagonal and Rdet is the horizontal reception radius implied by the nominal received-power threshold. The normalized belief map is 
+
+pn,j = epn,j 
+
+PJk=1 epn,k 
+
+. (12) For each sensor, we retain cells in descending order of pn,j 
+
+until their cumulative probability reaches β ∈ (0 , 1) . The re-tained indices J βn define the credible region Cβn = S  
+
+> j∈J βn
+
+Cj ,with P  
+
+> j∈J βn
+
+pn,j ≥ β. For visualization, Dj = P 
+
+> n∈N
+
+pn,j 
+
+gives the expected sensor count per cell. RSSI-informed environment Conditional diffusion actor     
+
+> Actor–Critic Training
+> RSSI records
+> Per-sensor beliefs
+> Credible regions
+> Collection environment
+> Observation o(t)
+> Action a(t)
+> Condition encoder
+> UAV positions
+> Sensor unvisited times
+> Condition tokens
+> Cross-attention
+> Gaussian noise
+> xKd
+> Denoising network
+> εθ
+> Step k
+> × K d
+> ... x₀
+> Scale
+> Joint action Transitions Replay buffer Critic update
+> Qφ ₁, Qφ ₂
+> Twin critics · TD loss
+> Q guidance Actor update
+> Denoising + Q guidance Fig. 2. RSSI-informed conditional diffusion actor–critic framework for multi-UAV data collection.
+
+During training, a UAV must cover the sensor’s entire credible region, enforced through the sufficient condition 
+
+max  
+
+> j∈J βn
+
+∥cj − uu(t + 1) ∥ + hcell ≤ R. (13) 
+
+B. MDP Formulation 
+
+We model the underlying collection dynamics as a Markov decision process (MDP). Since sensor backlogs are not contin-uously observable, the controller acts on partial observations. 
+
+1) Observation : At slot t, observation o(t) is defined as 
+
+o(t) = uT 
+
+> 1
+
+(t), . . . , uT 
+
+> U
+
+(t), ℓ 1(t), . . . , ℓ N (t)T. (14) where ℓn(t) is the elapsed time since sensor n was last visited for collection. For stationary sensors, location beliefs and credible regions remain fixed during policy learning. 
+
+2) Action : The joint action is 
+
+a(t) = ∆T 
+
+> 1
+
+(t), . . . , ∆T 
+
+> U
+
+(t)T. (15) 
+
+3) Reward : Let TK (t) contain the K sensors with the largest pre-collection backlogs Qn(t) + An(t), and let C(t)
+
+denote the set of sensors covered for collection by at least one UAV. The backlog-weighted top-K service fraction is 
+
+hK (t) = 
+
+P 
+
+> n∈T K(t)
+
+[Qn(t) + An(t)] 1{n ∈ C (t)}
+
+P 
+
+> n∈T K(t)
+
+[Qn(t) + An(t)] , (16) with hK (t) = 0 when denominator is zero. Define reward as 
+
+r(t) = r0 − B(t)1 − ρh K (t) + pbd (t), (17) where r0 is a constant offset, ρ ∈ [0 , 1] controls the service incentive, and pbd (t) ≤ 0 penalizes attempted boundary vio-lations. The backlog term penalizes the maximum remaining sensor backlog, while the service incentive provides immediate feedback for collecting from high-backlog sensors even when the system maximum remains unchanged. Each sensor is counted only once, regardless of overlapping UAV coverage. 
+
+C. Conditional Diffusion Policy 
+
+Under the above MDP formulation, we use an actor–critic framework to learn a conditional policy. Diffusion policies can represent complex, multimodal action distributions beyond a single Gaussian parameterization [12]. We therefore adopt a conditional diffusion actor and use twin critics to provide action-value estimates for policy improvement. 
+
+1) Diffusion-Based Action Generation: The diffusion model consists of a forward noising process and a learned reverse denoising process [13]. Let x0 = a/d max ∈ [−1, 1] 2U
+
+denote a normalized joint action, with diffusion steps indexed by k = 1 , . . . , K d. The forward process progressively corrupts the action with Gaussian noise, and its noisy representation at step k can be sampled directly as 
+
+xk = √¯αkx0 + √1 − ¯αkϵ, ϵ ∼ N (0, I2U ), (18) where αk = 1 − βk, ¯αk = Qki=1 αi, and {βk}Kd 
+
+> k=1
+
+is a prescribed variance schedule, with ¯α0 = 1 . When ¯αKd is sufficiently small, the terminal noisy action is approximately distributed as N (0, I2U ).The reverse process starts from xKd ∼ N (0, I2U ) and generates an action through successive denoising steps con-ditioned on the observation o. At each step, an estimate of the original noise-free action is obtained as 
+
+bx0,k = clip [−1,1] 
+
+ xk − √1 − ¯αkϵθ (xk, k, o)
+
+√¯αk
+
+
+
+, (19) where ϵθ (xk, k, o) is a shared denoising network that predicts the noise in (18) from the noisy action, diffusion step, and observation. The reverse sample is then obtained as 
+
+xk−1 =
+
+√¯αk−1βk
+
+1 − ¯αk
+
+bx0,k +
+
+√αk(1 − ¯αk−1)1 − ¯αk
+
+xk
+
++
+
+qeβkξk, k = Kd, . . . , 1,
+
+(20) where eβk = βk(1 − ¯αk−1)/(1 − ¯αk) and the ξk are indepen-dent standard Gaussian samples. At the final step, eβ1 = 0 .This conditional reverse chain defines the normalized action distribution pθ (x0 | o). At slot t, its final sample is mapped to a(t) = dmax x0 and executed in the environment. The next action is generated from the updated observation o(t + 1) .
+
+2) Denoising Network Structure: To combine heteroge-neous observation features, we project sensor unvisited times, UAV positions, and global age summaries into a common embedding space and concatenate them as condition tokens. Identity and type embeddings distinguish individual entities and feature sources. The noisy action xk is embedded with the diffusion step k. The condition tokens are then selec-tively fused into this representation through cross-attention, TABLE I MAIN SIMULATION PARAMETERS 
+
+Parameter Value Region size and UAV altitude ( |A| , H) 400 × 400 m2, 100 mNumber of sensors and UAVs (N, U ) (50 , 3) 
+
+Slot durations (Ts, T move , T task ) (60 , 10 , 50) sMaximum displacement dmax 50 mCell parameters (J, ∆) 6400 , 5 mRSSI parameters (P0, α, σ ) (−30 dBm , 2, 2 dB) 
+
+Reference distance d0 1 mReplay capacity and minibatch size 10 5, 128 
+
+Discount and weights (γ, λ den , λ Q) (0 .99 , 1, 0.1) 
+
+Diffusion steps Kd 4
+
+Noise schedule {βk }Kd 
+
+> k=1
+
+Cosine 
+
+computed for each head as Attn = softmax( QK T/√dh)V,where Q is projected from the action representation, K and 
+
+V from the condition tokens, and dh is the head dimension. Feed-forward layers with GELU activation and a linear output head produce the 2U -dimensional noise estimate ϵθ (xk, k, o).
+
+D. Actor–Critic Learning 
+
+Simulation-based online training is performed through in-teraction with the RSSI-informed simulator, with transitions 
+
+(o, x0, r, o′, d term ) stored in a replay buffer D and sampled uniformly for learning. The twin critics minimize 
+
+Lcritic = ED,x′
+
+> 0
+
+hP2
+
+> i=1
+
+Hδ (Qϕi (o, x0) − y)
+
+i
+
+, (21) where y = ηr r + γ(1 − dterm ) min i=1 ,2 Q ¯ϕi (o′, x′
+
+> 0
+
+) is the TD target, Hδ is the Huber loss with threshold δ, ηr scales the reward, and ¯ϕi denotes target-critic parameters. Primes denote next-slot quantities, dterm indicates episode termination, and 
+
+x′ 
+
+> 0
+
+∼ pθ (· | o′) is generated by the full reverse process. The target is held fixed during critic optimization. Combining diffusion-policy regularization[12] with action approximation[14], the actor minimizes the surrogate objective 
+
+Lactor = λden Lden −λQED,k, ϵ[min i=1 ,2 Qϕi (o, bx0,k )] , (22) where Lden = ED,k, ϵ[∥ϵ − ϵθ (xk, k, o)∥22]/(2 U ) is the de-noising loss, and λden and λQ are fixed nonnegative weights. During actor training, k ∼ U ({1, . . . , K d}), and each action reconstruction requires a single denoiser evaluation. Critic pa-rameters remain fixed during actor updates, which are followed by soft target-critic updates. IV. N UMERICAL RESULTS 
+
+A. Simulation Settings 
+
+We evaluate the proposed framework across eight ran-domly generated sensor distributions, with the main simulation parameters summarized in Table I. Each sensor generates packets according to a Poisson arrival process with a rate of 
+
+0.05 packets/s. Given this low traffic load, we assume that the backlog of a sensor is cleared whenever the collection condition is satisfied, thereby reducing the complexity. 0200 400          
+
+> y (m)
+> (a)
+> Sweep
+> (b)
+> Boundary patrol
+> 0200 400
+> x (m)
+> 0200 400
+> y (m)
+> (c)
+> 0200 400
+> x (m)
+> (d)
+> 10 −4 10 −2 10 0
+> Expected sensor count / cell
+> UAV 1 UAV 2 UAV 3 True sensor
+
+Fig. 3. RSSI survey routes (top) and corresponding estimated sensor distribu-tions (bottom) for sweep (left) and boundary patrol (right). Crosses indicate true sensor positions; colors indicate the expected sensor count per cell. 0 200 400     
+
+> x (m)
+> 0200 400
+> y (m) Sensor distribution and UAV coverage and trajectories
+> UAV 1 UAV 2 UAV 3
+> 110 20 30 40
+> Slot
+> 010 20 30
+> Packets Remaining Max Backlog
+
+Fig. 4. UAV trajectories and remaining maximum sensor backlog over 40 collection slots of RISE-DAC trained using RSSI-estimated sensor regions. Translucent disks indicate UAV coverage at collection positions. 
+
+B. RSSI-Informed Sensor Localization 
+
+UAVs follow prescribed strip-sweep routes with alternating sweep directions, using four passes with a nominal sweep-line spacing of 50 m. The credible-region threshold is set to 
+
+β = 0 .95 , meaning that each retained region contains at least 
+
+95% of the corresponding sensor’s posterior probability mass. As shown in Fig. 3, the adopted sweep achieves a mean localization error of 4.15 m using posterior-mean estimates across three sensor distributions with two RSSI noise realiza-tions each, compared with 14 .65 m for boundary patrol. The retained credible regions contain all true sensor positions in the evaluated cases, providing sufficiently accurate location estimates for subsequent policy training. Optimizing survey trajectories, which may reduce survey cost while maintaining localization quality, is beyond the scope of this work. 
+
+C. Data-Collection Performance 
+
+We compare the proposed RISE-DAC with SAC under the same simulation environment. Policies are trained using the estimated sensor regions and evaluated using the true sensor positions. Each policy is trained for 2000 episodes, with 100 0 500 1000 1500 2000 
+
+Training episode   
+
+> 050 100 150
+> Mean max. backlog (packets)
+> 1000 1500 2000 20 40 60
+> Episodes 1000–2000
+> SAC Ours Train Eval
+
+Fig. 5. Training and evaluation max. backlog of SAC and RISE-DAC averaged over eight sensor distributions. Dashed and solid curves represent training and evaluation, respectively. Shaded bands indicate the interquartile range of evaluation backlog across distributions. The inset enlarges last 1000 episode. 
+
+decision slots per episode. Evaluation is performed every 10 episodes using 10 packet-arrival realizations. Fig. 4 illustrates the trajectories and backlog evolution over 40 collection slots for a RISE-DAC policy. It is shown that UAVs serve different parts of the region to increase the collection efficiency. The maximum backlog is kept from monotonic increasing, indicat-ing all sensors are revisited regularly. Final performance is averaged over the last 200 training episodes and the evaluation checkpoints within this interval. Fig. 5 compares the training and evaluation curves, aver-aged equally across the eight sensor distributions. RISE-DAC achieves lower average maximum backlog and exhibits smaller fluctuations in later training stage, outperforming SAC across all eight sensor distributions (Table II). The average training backlog decreases from 40 .76 to 19 .92 packets, while the average evaluation backlog decreases from 33 .59 to 16 .96 
+
+packets, corresponding to a 49 .5% reduction. Both methods achieve lower backlog during evaluation, consistent with the conservative training coverage condition in (13). To examine the effect of localization uncertainty, we com-pare policies trained using true sensor positions and RSSI-estimated regions on four sensor distributions under both algo-rithms. As shown in Table II, for SAC, the average evaluation backlog increases from 22 .80 to 45 .78 packets when RSSI-estimated regions are used for training, whereas that of RISE-DAC only increases from 15 .86 to 17 .50 packets. The much smaller performance degradation suggests that RISE-DAC is less sensitive to localization uncertainty in the experiments. V. C ONCLUSION 
+
+In this paper, we have studied persistent multi-UAV data collection with unknown sensor locations and stochastic packet arrivals. We have proposed RISE-DAC, which has integrated RSSI-based probabilistic sensor localization with a conditional diffusion actor–critic for coordinated UAV trajectory control. Simulation results have shown that compared to the SAC benchmark, RISE-DAC has achieved more stable convergence, lower average maximum sensor backlog, and much stronger resistance to the sensor uncertainties. 
+
+TABLE II MEAN MAXIMUM BACKLOG (PACKETS ) OVER THE LAST 200 TRAINING EPISODES ACROSS EIGHT SENSOR DISTRIBUTIONS .Training Evaluation Sensor Distribution SAC RISE-DAC SAC RISE-DAC Gain (%) 1 44.85 23.08 29.82 18.45 38.1 2 25.37 17.34 19.52 14.74 24.5 3 106.88 21.68 93.57 17.84 80.9 4 22.27 17.44 16.69 14.50 13.1 5 42.96 21.23 40.20 18.96 52.8 6 27.74 17.91 22.54 15.90 29.5 7 26.12 21.91 21.29 19.03 10.7 8 29.87 18.78 25.10 16.27 35.2 Mean 40.76 19.92 33.59 16.96 49.5 True (mean) 23.15 15.95 22.80 15.86 30.5 Estimate (mean) 55.02 20.83 45.78 17.50 61.8 
+
+> Lower backlog is better. Gain denotes the reduction in evaluation backlog relative to SAC. Training uses RSSI-estimated regions; evaluation uses true positions.
+
+REFERENCES [1] D. Kudathanthirige, H. Inaltekin, S. V. Hanly, and I. B. Collings, “Optimum UAV trajectory design for data harvesting from distributed nodes,” IEEE Trans. on Communications , vol. 72, no. 1, pp. 302–316, 2024. [2] P. Wan, S. Wang, G. Xu, Y. Long, and R. Hu, “Hybrid heuristic-based multi-UAV route planning for time-dependent data collection,” IEEE Internet of Things Journal , vol. 11, no. 13, pp. 24 134–24 147, 2024. [3] L. Zhang, S. Hosain, J. Xie, and R. Zhang, “Airship-anchored mid-air recharging for multi-UAV remote data collection: A hierarchical reinforcement learning approach,” in Proc. IEEE GLOBECOM , 2026. [4] K. Li, W. Ni, and F. Dressler, “Continuous maneuver control and data capture scheduling of autonomous drone in wireless sensor networks,” 
+
+IEEE Trans. on Mobile Computing , vol. 21, no. 8, pp. 2732–2744, 2022. [5] Y. Zhu, B. Yang, M. Liu, and Z. Li, “UAV trajectory optimization for large-scale and low-power data collection: An attention-reinforced learning scheme,” IEEE Trans. on Wireless Communications , vol. 23, no. 4, pp. 3009–3024, 2024. [6] J. Chen, O. Esrafilian, H. Bayerlein, D. Gesbert, and M. Caccamo, “Model-aided federated reinforcement learning for multi-UAV trajectory planning in IoT networks,” in Proc. IEEE Globecom Workshops , 2023. [7] W. Zhao, Y. Xu, X. Liu, Z. Liu, and N. Kato, “Multi-agent fokker–planck equation-based user movement adaptivity for multi-UAV communication coverage optimization,” IEEE Trans. on Communications , vol. 74, pp. 14 876–14 885, 2026. [8] A. Mondal, D. Mishra, G. Prasad, and H. Johansson, “Joint trajectory, user-association, and power control for green UAV-assisted data col-lection using deep reinforcement learning,” IEEE Trans. on Intelligent Vehicles , vol. 10, no. 1, pp. 548–561, 2025. [9] A. Mrad, A. Al-Hilo, S. Sharafeddine, and C. Assi, “NOMA-aided UAV data collection from time-constrained IoT devices,” in Proc. IEEE ICC ,2022, pp. 1–6. [10] D. Fan, R. Meng, X. Xu, Y. Liu, G. Nan, C. Feng, S. Han, S. Gao, B. Xu, D. Niyato, T. Q. S. Quek, and P. Zhang, “Generative diffusion models for wireless networks: Fundamental, architecture, and state-of-the-art,” 
+
+IEEE Commun. Surveys & Tuts. , vol. 28, pp. 5632–5677, 2026. [11] Z. Yu, M. Xiao, Y. Wang, Z. Zhao, X. Cao, Y. Liu, and T. Q. S. Quek, “Multi-UAV trajectory generation for fresh data collection: A diffusion-based reinforcement learning approach,” in Proc. IEEE Wireless Com-munications and Networking Conference (WCNC) , 2025, pp. 1–6. [12] Z. Wang, J. J. Hunt, and M. Zhou, “Diffusion policies as an expressive policy class for offline reinforcement learning,” in Proc. 11th Int. Conf. Learn. Represent. (ICLR) , 2023. [13] J. Ho, A. Jain, and P. Abbeel, “Denoising diffusion probabilistic models,” in Proc. Adv. Neural Inf. Process. Syst. (NeurIPS) , vol. 33, 2020, pp. 6840–6851. [14] B. Kang, X. Ma, C. Du, T. Pang, and S. Yan, “Efficient diffusion policies for offline reinforcement learning,” in Proc. Adv. Neural Inf. Process. Syst. (NeurIPS) , vol. 36, 2023, pp. 67 195–67 212.

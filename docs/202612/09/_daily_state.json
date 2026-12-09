@@ -1,0 +1,89 @@
+{
+  "date": "20261209",
+  "date_label": "",
+  "generated_at": "2026-12-09 19:42:19 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.11683v1",
+      "route": "202612/09/2612.11683v1-stemfly-enhancing-uav-vision-language-navigation-via-sensor-grounding-temporal-diversity-and-episodic-memory",
+      "title": "STEMFly: Enhancing UAV Vision-Language Navigation via Sensor Grounding, Temporal Diversity and Episodic Memory",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "利用机载传感器与相机观测的无人机视觉语言导航",
+      "first_seen_at": "2026-12-09 19:42:19 UTC",
+      "updated_at": "2026-12-09 19:42:19 UTC"
+    },
+    {
+      "paper_id": "2612.12981v1",
+      "route": "202612/09/2612.12981v1-aerowam-progress-aware-world-action-model-for-long-horizon-aerial-vision-language-navigation",
+      "title": "AeroWAM: Progress-Aware World Action Model for Long-Horizon Aerial Vision-Language Navigation",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "长时程空中视觉语言导航的进度感知世界动作模型",
+      "first_seen_at": "2026-12-09 19:42:19 UTC",
+      "updated_at": "2026-12-09 19:42:19 UTC"
+    },
+    {
+      "paper_id": "2612.11025v2",
+      "route": "202612/09/2612.11025v2-spare-learning-safety-aware-shared-control-of-quadrotors",
+      "title": "SPARE: Learning Safety-Aware Shared Control of Quadrotors",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向四旋翼避障的端到端残差强化学习",
+      "first_seen_at": "2026-12-09 19:42:19 UTC",
+      "updated_at": "2026-12-09 19:42:19 UTC"
+    },
+    {
+      "paper_id": "2612.05128v1",
+      "route": "202612/09/2612.05128v1-rise-dac-rssi-informed-diffusion-actor-critic-for-persistent-multi-uav-data-collection",
+      "title": "RISE-DAC: RSSI-Informed Diffusion Actor-Critic for Persistent Multi-UAV Data Collection",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "扩散演员评论家强化学习用于多无人机协同轨迹规划",
+      "first_seen_at": "2026-12-09 19:42:19 UTC",
+      "updated_at": "2026-12-09 19:42:19 UTC"
+    },
+    {
+      "paper_id": "2612.09590v1",
+      "route": "202612/09/2612.09590v1-uavlm-efficient-real-time-vlms-for-uavs-through-content-aware-token-pruning",
+      "title": "UAVLM: Efficient Real-Time VLMs for UAVs through Content-Aware Token Pruning",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "uav-vision"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向无人机自主的机载高效视觉语言感知",
+      "first_seen_at": "2026-12-09 19:42:19 UTC",
+      "updated_at": "2026-12-09 19:42:19 UTC"
+    }
+  ]
+}

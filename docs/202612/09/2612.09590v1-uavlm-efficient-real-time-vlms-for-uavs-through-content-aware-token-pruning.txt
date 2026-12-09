@@ -1,0 +1,281 @@
+Title: UAVLM: Efficient Real-Time VLMs for UAVs through Content-Aware Token Pruning
+
+URL Source: https://arxiv.org/pdf/2612.09590v1
+
+Published Time: Tue, 08 Dec 2026 03:37:17 GMT
+
+Number of Pages: 14
+
+Markdown Content:
+# UAVLM: Efficient Real-Time VLMs for UAVs through Content-Aware Token Pruning 
+
+Minne A. Schalekamp 1,2, Alexander van der Werff 2 and Maruf A. Dhali 1 a
+
+> 1
+
+Artificial Intelligence, Bernoulli Institute, University of Groningen, 9747 AG, Groningen, The Netherlands 
+
+> 2
+
+AirHub B.V., Zuiderpark 7, 9724 AD, Groningen, The Netherlands {minne, alexander}@airhub.nl, m.a.dhali@rug.nl Keywords: Vision-Language Models, Token Pruning, Unmanned Aerial Vehicles, Real-Time Inference, Edge Computing. Abstract: Unmanned Aerial Vehicles (UAVs) increasingly depend on advanced autonomy, which requires ro-bust perception and reasoning about their environment. Vision-Language Models (VLMs) provide strong open-vocabulary visual reasoning, but their computational demands limit deployment on resource-constrained UAV systems. The proposed Ultra-light Adaptive Vision-Language Model (UAVLM) introduces a training-free, two-stage token-pruning architecture between the vision en-coder and the projection layer, in which the second stage reallocates part of the token budget based on randomness or redundancy. UAVLM is evaluated quantitatively on six multimodal benchmarks (TextVQA, GQA, ScienceQA, MME, POPE, and MME-RealWorld) using three Large Language and Vision Assistant (LLaVA) variants (LLaVA-1.5, LLaVA-NeXT, and LLaVA-FastViTHD), and qualitatively on representative UAV video imagery through a custom retrospective demo program. Results indicate that up to 90% of visual tokens can be discarded while maintaining over 92% of baseline accuracy for LLaVA-1.5 and LLaVA-NeXT, with inference latency reduced by up to 67.2%. The benefits of pruning increase with the baseline token count. Qualitative evaluation demonstrates that meaningful scene descriptions are preserved under aggressive pruning, and that accuracy is determined primarily by the model and video content rather than the pruning config-uration. These findings indicate that content-aware token pruning is viable for deploying VLMs in resource-constrained UAV environments. 
+
+## 1 INTRODUCTION 
+
+In recent years, Unmanned Aerial Vehicles (UAVs) have developed into widely used au-tonomous systems. Their effectiveness in agri-culture, infrastructure inspection, logistics, and disaster response depends on advanced on-board perception and the capacity to interpret unstruc-tured environments (Ahmed et al., 2022; Mo-hamed et al., 2020; Krichen and Abdalzaher, 2023). However, UAVs are constrained by lim-ited energy and computing resources, and execut-ing complex missions still requires skilled opera-tors. Consequently, any intelligence integrated into these systems must not only be efficient but also capable of generalizing beyond established  
+
+> a
+
+https://orcid.org/0000-0002-7548-3858 
+
+task categories (Elmeseiry et al., 2021). Conventional computer-vision pipelines fall short of this requirement: they rely on su-pervised training on large labeled datasets and are restricted to closed sets of categories, limit-ing generalization to novel settings (Voulodimos et al., 2018; Deng et al., 2009). Vision-Language Models (VLMs), the image-text members of the broader class of Large Multimodal Models such as GPT-4 and Gemini (Achiam et al., 2024; Team et al., 2025; Huang et al., 2024), directly ad-dress these limitations. By coupling a vision encoder with a Large Language Model (LLM), VLMs perform open-vocabulary, zero-shot vi-sual reasoning, building on image-text encoders such as Contrastive Language-Image Pre-training (CLIP) (Radford et al., 2021), and offer a natural-arXiv:2612.09590v1 [cs.CV] 6 Dec 2026 language interface. Their task-agnostic design generalizes to novel environments without task-specific retraining, making them well-suited to the diverse, safety-critical settings in which UAVs operate (Liu et al., 2023). However, this versa-tility comes at a computational cost: the multi-modal architecture is heavy and slow at inference, which currently bars real-time deployment on edge platforms such as UAVs, and conventional task-specific models therefore remain preferable where low latency is paramount (Zhang et al., 2024a; Sharshar et al., 2025). In VLMs, the dominant cost is the language model’s processing of the visual tokens emitted by the vision encoder, which scales with the number of those tokens. Reducing the visual-token count, therefore, directly lowers end-to-end latency, and token pruning has emerged as a leading strat-egy for accelerating VLM inference (Chen et al., 2024; Zhang et al., 2025b; Zhang et al., 2025a). Pruning, however, trades representational rich-ness for speed: discarding visual tokens lowers la-tency but risks degrading accuracy, and navigat-ing this trade-off without significantly compro-mising visual understanding is the central chal-lenge. Many existing methods either require ad-ditional training to learn pruning decisions (Wang et al., 2022) or operate within the language-model layers, making pruning dependent on a partial inference pass (Chen et al., 2024; Zhang et al., 2025b). The Ultra-light Adaptive Vision-Language Model (UAVLM) proposed here addresses these limitations with a training-free, two-stage, content-aware token-pruning module inserted be-tween the vision encoder and the projection layer. Its second stage reallocates part of the token bud-get based on randomness or redundancy, counter-acting the dense clustering of attention-selected tokens. By pruning before projection, UAVLM removes redundant visual tokens without addi-tional training, learned parameters, or language-model inference, and integrates as a plug-and-play component into existing pre-trained VLMs. In this article, the UAVLM is evaluated quantitatively across six multimodal benchmarks (Singh et al., 2019; Hudson and Manning, 2019; Lu et al., 2022; Fu et al., 2024; Li et al., 2023b; Zhang et al., 2025c) and three Large Language and Vision Assistant (LLaVA) variants (LLaVA-1.5 (Liu et al., 2024a), LLaVA-NeXT (Liu et al., 2024b), and LLaVA-FastViTHD (Vasu et al., 2025)), where up to 90% of visual tokens can be discarded while retaining over 92% of base-line accuracy, with inference-latency reductions of up to 67.2%. Using a live-capable pipeline, we further conduct a qualitative study on real UAV imagery, where meaningful scene descriptions are preserved under aggressive pruning. Finally, the benefit of pruning scales with a model’s baseline visual-token count, with models that emit more tokens benefiting most from aggressive pruning. 
+
+## 2 RELATED WORKS 
+
+This section briefly discusses the foundations on which UAVLM builds, from Large Language Models and Vision-Language Models to visual-token efficiency and the LLaVA framework. Large Language Models Modern LLMs are built on the Transformer (Vaswani et al., 2017), whose self-attention replaced the recurrent and convo-lutional designs that preceded it. Transformer language models fall into encoder-decoder (Lewis et al., 2019; Raffel et al., 2020; Tay et al., 2023), encoder-only (Devlin et al., 2019; Liu et al., 2019; Lan et al., 2020; He et al., 2021), and decoder-only (Radford et al., 2018; Radford et al., 2019) families. Among these, the decoder-only design now dominates open-ended generation and under-pins the open backbones adopted in this work, including LLaMA, Qwen, Mistral, and Vicuna (Touvron et al., 2023; Bai et al., 2023; Jiang et al., 2023; Chiang et al., 2023; Yang et al., 2024; Zhao et al., 2025). Such models are increasingly evalu-ated as general-purpose reasoners (Chang et al., 2024). Vision-Language Models Large Multimodal Models extend LLMs to jointly process images, text, and other modalities (Achiam et al., 2024; Team et al., 2025; Huang et al., 2024). Vision-Language Models (VLMs) are the image-text subclass. By mapping visual features into the language model’s input space, they overcome the closed-set limitation of supervised recognition, such as ImageNet classification (Deng et al., 2009), and enable open-vocabulary reasoning over visual question answering and instruction-following tasks (Antol et al., 2015; Zhang et al., 2024a). Architecturally, a VLM couples a vision encoder, a projection layer, and a language model (Liu et al., 2023), as shown in Figure 1. The encoder is typically a contrastively pre-trained image-text model such as CLIP (Radford et al., 2021), built on the Vision Transformer (ViT) (Dosovitskiy et al., 2021). Efficiency-oriented variants such as MobileCLIP, built on the FastViT backbone, improve the accuracy-latency trade-off (Vasu et al., 2024; Vasu et al., 2023). In turn, these encoders condition a broad family of instruction-following VLMs (Li et al., 2023a; Dai et al., 2023; Zhu et al., 2023). Visual Token Efficiency The dominant VLM cost is the language model’s processing of the long, largely redundant visual-token sequence emitted by the encoder, so reducing this sequence is a direct path to faster inference (Chen et al., 2024). Beyond token reduction, efficiency can also be pursued through quantization, parameter-efficient tuning, token merging, and early-exit strategies. Token reduction itself has emerged in two families. Encoder-side methods prune be-fore projection: EfficientVLM combines distilla-tion with modal-adaptive pruning (Wang et al., 2022), FastVLM replaces the ViT with a hybrid encoder that natively emits fewer tokens (Vasu et al., 2025), and VisPruner, first introduced as FasterVLM, selects important tokens by the vi-sion encoder’s [CLS] attention without training and removes near-duplicates among the remain-der by similarity (Zhang et al., 2025a). In-LLM methods prune within the language-model lay-ers using attention observed during partial infer-ence, as in FastV (Chen et al., 2024) and Sparse-VLM (Zhang et al., 2025b). UAVLM follows this training-free, encoder-side approach and evalu-ates both a randomness-based and a VisPruner-style redundancy-based secondary strategy across models with very different visual-token budgets and in a UAV deployment setting. LLaVA LLaVA introduced visual instruction tuning, achieving strong visual reasoning from a simple, data-efficient architecture, and has be-come one of the most widely adopted open VLM codebases (Liu et al., 2023; Cocchi et al., 2025). Its three principal variants serve as the baselines in this study: LLaVA-1.5 (Vicuna) (Liu et al., 2024a; Chiang et al., 2023), LLaVA-NeXT (Mis-tral) (Liu et al., 2024b; Jiang et al., 2023), and LLaVA-FastViTHD (Qwen2) (Vasu et al., 2025; Yang et al., 2024). They differ chiefly in their vision encoder and, critically, in the number of visual tokens they emit. 
+
+## 3 METHODS 
+
+UAVLM is designed to discard visual tokens based on semantic relevance via a pruning mod-ule between the vision encoder and the projection layer in the standard LLaVA pipeline, without modifying model weights. Selecting tokens be-fore the projection layer, from the encoder’s own representations, requires no language-model in-ference, and discarded tokens do not enter the language model, where the dominant computa-tional cost arises. The pruning criterion exploits a property of the vision encoder’s attention. Standard Vision Transformers prepend a learnable [CLS] token that aggregates global semantic information from all spatial patches (Dosovitskiy et al., 2021). Vi-sualizing the [CLS] attention weights produces a map that localizes the salient subject of the im-age, as illustrated in Figure 2. Tokens that re-ceive low [CLS] attention contribute minimally to the global representation and can therefore be discarded with minimal effect on downstream rea-soning. Mathematical Framework A VLM maps an in-put image Xv and a textual instruction Xq to a generated response Xa. The vision encoder g di-vides the image into N patches and produces the visual feature matrix Zv = g(Xv) ∈ RN×D, where D
+
+is the hidden dimension. Within an encoder layer, an input X is projected into query, key, and value matrices through learned weights WQ, WK , WV ∈
+
+RD×D (Equation 1): 
+
+Q = X · WQ, K = X · WK , V = X · WV (1) from which scaled dot-product attention is ob-tained (Equation 2): 
+
+O = A · V, A = Softmax 
+
+( Q · KT
+
+√D
+
+)
+
+(2) A trainable projection hω maps the visual features into the language embedding space as language-aligned visual tokens Hv (Equation 3): 
+
+Hv = hω(Zv) (3) These tokens are concatenated with the tokenized instruction Hq and processed autoregressively by the language model fϕ to generate the response. Figure 3 shows the resulting UAVLM architec-ture. The pruning module takes the dense visual tokens Zv produced by the vision encoder and re-duces the sequence length, yielding a compressed Describe the object in the image VLM A gray quadcopter drone with a mounted camera hovers in the air against a backdrop of blue sky and white clouds. Input Output 
+
+(a) High-level pipeline mapping visual and textual input through the VLM to a natural-language response.   
+
+> Vision Encoder Projection LLM Image Text Response
+
+(b) Component breakdown into a vision encoder, a projection layer, and a language model. Figure 1: The VLM pipeline, showing (a) the end-to-end input-to-output flow and (b) its three core components. 
+
+Figure 2: [CLS] attention map based on an input image. 
+
+representation Z′ 
+
+> v
+
+that is forwarded to the projec-tion layer. The pruning module operates in two succes-sive stages. The primary stage performs the ini-tial reduction by retaining the most relevant to-kens, and the secondary stage reallocates a frac-tion of the retained budget to additional sam-pling. The secondary stage counteracts a struc-tural artifact of the primary selection, where ad-jacent patches receive similar attention and are selected together. By breaking up these densely correlated clusters, it increases the diversity of the retained tokens. Primary Ratio The primary stage ranks tokens by the [CLS] self-attention weights extracted from the penultimate encoder layer, chosen since the final layer’s attention is uniformly dispersed and lacks spatial precision (Raghu et al., 2022). The attention of the [CLS] token ( z[CLS] ∈ R1×D) over the spatial patches ( Zv ∈ RN×D) follows the for-mulation in Equation 2 (Equation 4): 
+
+q[CLS] = z[CLS] · WQ, Kv = Zv · WK ,
+
+a[CLS] = Softmax 
+
+( q[CLS] · KTv
+
+√D
+
+) (4) The tokens are then sorted in descending order of attention. The primary ratio p1 sets the frac-tion of tokens discarded, and a threshold τ retains the highest-scoring tokens that satisfy this budget (Equation 5): 
+
+τ = min {τ | ∣∣{a ∈ a[CLS] | a ≥ τ}∣ ∣ ≤ N × (1 − p1)}
+
+(5) Consequently, tokens scoring at or above τ are retained, preserving the focal subjects of the scene at maximum fidelity (Equation 6): 
+
+Z′ 
+
+> v
+
+=
+
+{
+
+ziv ∈ Zv | ai 
+
+> [CLS]
+
+≥ τ
+
+}
+
+(6) Secondary Ratio The secondary stage reallo-cates part of the retained budget to tokens sam-pled uniformly from those the primary stage dis-carded, introducing diversity to counteract clus-tering. For this secondary stage, we formulated two distinct selection mechanisms: a redundancy-based strategy and a randomness-based strategy. The formulation below describes the stochas-tic randomness-based approach, followed by the mechanics of the alternative redundancy-based strategy. Given the initial length N, the retained budget is k = ⌊N × (1 − p1)⌋. The secondary ratio 
+
+p2 sets the fraction of this budget filled by ran-dom sampling, splitting it into a random subset of size k2 and a focal subset of size k1 (Equation 7). For example, an initial sequence of 100 to-kens with p1 = 0.80 retains 20 tokens, of which 
+
+p2 = 0.25 assigns 5 to random selection and 15 to [CLS] attention. 
+
+k2 = ⌊k × p2⌋, k1 = k − k2 (7) A focal threshold τ1 is then set to satisfy the ad-justed budget k1 (Equation 8): 
+
+τ1 = min {τ | ∣∣{a ∈ a[CLS] | a ≥ τ}∣ ∣ ≤ k1
+
+} (8) Vision Encoder Pruning Projection hω     
+
+> Tokeniser
+> Zv
+> Z′
+> v
+> HvHq
+> XvImage XqLanguage Instruction Language Model fϕ
+> XaLanguage Response
+> Figure 3: UAVLM model architecture diagram.
+
+The deterministic focal subset Z1 is extracted with this threshold, and the secondary subset Z2
+
+is sampled uniformly without replacement from the remaining candidate pool C = Zv \ Z1 (Equa-tion 9): 
+
+Z1 =
+
+{
+
+ziv ∈ Zv | ai 
+
+> [CLS]
+
+≥ τ1
+
+}
+
+, Z2 ∼ U(C, k2)
+
+(9) where U(S, n) samples n distinct elements from 
+
+S. The final pruned representation is the union of the two disjoint subsets (Equation 10): 
+
+Z′ 
+
+> v
+
+= Z1 ∪ Z2 (10) Figure 4 illustrates the complete process for p1 =
+
+0.50 and p2 = 0.25 , reducing eight patches to four retained tokens, namely three focal tokens and one randomly sampled token. Redundancy-Based Strategy Unlike the randomness-based strategy, which populates the secondary subset through uniform sampling, the redundancy-based strategy identifies the 
+
+k2 most semantically diverse tokens from C by iteratively eliminating the most redundant visual patches based on pairwise cosine similarity. This iterative elimination process is based on the bipartite similarity matching mechanism introduced by VisPruner (Zhang et al., 2025a). Before the iterative process, all token representa-tions in C are ℓ2-normalized, so the dot product between any two vectors directly yields their cosine similarity. At each iteration, the current pool C is partitioned into two disjoint sets by al-ternating index, yielding A = {c1, c3, c5, . . . } and 
+
+B = {c2, c4, c6, . . . }. A scalar redundancy score is derived for each token ai ∈ A by computing the maximum cosine similarity to any token b j ∈ B
+
+(Equation 11): 
+
+si = max  
+
+> j
+
+ai · b j (11) The r tokens with the highest scores are deemed redundant and removed, where r = min (8, |C| − 
+
+k2) bounds the elimination rate per iteration. This bipartite elimination process is repeated un-til the candidate pool has been reduced to ex-actly k2 tokens, which then constitute the sec-ondary subset Z2 = C. While this iterative elimi-nation process produces a secondary subset with greater semantic diversity than uniform random sampling, it introduces additional computational overhead due to repeated pairwise similarity com-putations. 
+
+Zv
+
+z[CLS] 
+
+a[CLS] 
+
+Sort 
+
+Z′
+
+> v
+
+Z1
+
+Z2      
+
+> Figure 4: Example of the UAVLM token pruning pro-cess ( p1=50% &p2=25% ).
+
+The reduced representation Z′ 
+
+> v
+
+is projected by 
+
+hω into language-aligned tokens H′
+
+> v
+
+, which are concatenated with the instruction tokens Hq and passed to the language model fϕ to generate the response Xa (Equation 12): 
+
+Xa = fϕ
+
+([ H′
+
+> v
+
+; Hq
+
+]) , H′ 
+
+> v
+
+= hω(Z′
+
+> v
+
+) (12) Implementation The UAVLM architecture was implemented in Python 3.10 as a direct extension of the official LLaVA and LLaVA-NeXT code-bases. The forward passes of the CLIP and Mo-bileCLIP vision encoders were modified to re-turn the self-attention weights of the penulti-mate transformer block, exposing the [CLS] to-ken’s spatial attention map. A custom module injected between the vision encoder and the pro-jection layer intercepts the visual features, eval-uates these attention scores, and applies the hy-brid selection to the encoder output, so that only the selected tokens are passed to the language model. By extending the established PyTorch codebases directly, the implementation supports all three evaluated variants without modifying model weights or retraining. 
+
+## 4 EXPERIMENTAL SETUP 
+
+The experimental setup comprises a quantitative evaluation on standard multimodal benchmarks and a qualitative evaluation on real UAV imagery. 
+
+4.1 Quantitative Analysis 
+
+Benchmarks UAVLM is evaluated on six im-age benchmarks spanning visual question answer-ing and multimodal reasoning: TextVQA (Singh et al., 2019) (reading text in images), GQA (Hud-son and Manning, 2019) (compositional reason-ing), ScienceQA (Lu et al., 2022) (multimodal scientific reasoning), MME (Fu et al., 2024) (per-ception and cognition over 14 subtasks), POPE (Li et al., 2023b) (object-hallucination probing), and MME-RealWorld (Zhang et al., 2025c) (high-resolution real-world imagery, a deliberately dif-ficult benchmark). This work focuses on image-based benchmarks to isolate and rigorously mea-sure the precise spatial token-reduction and accu-racy trade-offs, thereby avoiding the confounding variables introduced by temporal aggregation. Metrics Latency is measured end-to-end per sample as the wall-clock time of the com-plete generation call, comprising vision encod-ing, pruning, projection, language-model prefill, and answer decoding. As the benchmark an-swers are short (single words, answer options, or yes/no), decoding contributes only a few tokens per sample. The median latency per benchmark is reported, averaged across bench-marks. Accuracy follows each benchmark’s stan-dard metric: exact match (TextVQA, GQA, ScienceQA), perception and cognition scores (MME), accuracy/precision/recall/F1 (POPE), and weighted and unweighted average accuracy (MME-RealWorld). For cross-benchmark com-parison, an average accuracy is reported per con-figuration as the mean of the normalized bench-mark accuracies. Procedure Each model is evaluated on every benchmark under a full-factorial grid over the pri-mary and secondary pruning ratios, in combina-tion with both secondary strategies (randomness-based and redundancy-based), alongside a vanilla baseline. Table 1 lists the tested values. Due to computational constraints, each configuration is run once with a fixed seed for reproducibility, prioritizing full-grid coverage over repeated repli-cation. Thus, configurations using the stochastic secondary sampling reflect a single sample. Eval-uation uses the lmms-eval library (Zhang et al., 2024b) with greedy decoding, a batch size of one, and half-precision (FP16) weights. 
+
+Table 1: Tested parameter values for the quantitative analysis.                   
+
+> Parameter Values Count Models LLaVA-1.5, LLaVA-NeXT, nmodels =3
+> LLaVA-FastViTHD Tasks TextVQA, GQA, ScienceQA, ntasks =6
+> MME, POPE, MME-RealWorld Primary ratios 50%, 75%, 90% nprimary_ratios =3
+> Secondary ratios 0%, 25%, 75% nsecondary_ratios =3
+
+All experimental runs were conducted on a high-performance computing cluster (HPC) using an NVIDIA V100 GPU with 32GB of allocated RAM. Because real-world UAVs rely on resource-constrained edge devices, the reported latencies reflect the relative savings from pruning rather than absolute onboard performance. 
+
+4.2 Qualitative Analysis 
+
+To assess real-time viability on UAV imagery, for which no suitable benchmark exists, we con-structed an interactive demo program to run the pruned models on aerial video and report the generated description and time-to-first-token (TTFT) for each processed frame (Figure 5). The program can process live imagery, but we oper-ated it retrospectively on pre-recorded footage for this evaluation. Two clips were captured with a DJI M30 UAV in 4K and downscaled to HD: a 10-second beach scene, showing a dog and a bird against a high-way backdrop, and a 40-second worksite scene, following a worker between construction vehicles amid dense visual clutter (Figure 6). Figure 5: UAVLM demo program running LLaVA-FastViTHD on the worksite video.  
+
+> (a) Still from the beach video.
+> (b) Still from the worksite video. Figure 6: Stills taken from the collected aerial im-agery.
+
+Each model was run at primary ratios of 50%, 75%, and 90% with the randomness-based secondary ratio fixed at 25%, against a vanilla baseline, using the prompt “Describe the objects present in the image in one short sentence.” La-tency is the median TTFT across all processed frames, measured from frame receipt to the first generated output and thus including preprocess-ing, encoding, pruning, and prefill. Accuracy is scored on a three-point rubric, namely Low (hal-lucinated or incorrect, omitting critical detail), Moderate (correct but missing specific context), and High (accurate and comprehensive), assigned per configuration by three human evaluators who scored the outputs independently and blind to the model and pruning configuration, with the final score determined by majority vote. 
+
+## 5 RESULTS 
+
+The UAVLM evaluation results follow the exper-imental procedures described in Sections 4.1 and 4.2. 
+
+5.1 Quantitative Results 
+
+Table 2 reports the baseline performance of each model under its vanilla architecture, and Ta-ble 3 reports the UAVLM results across all pri-mary and secondary ratio configurations using the randomness-based secondary strategy. In the tables, the primary ratio is reported as the reduction ratio, denoting the percentage of vi-sual tokens discarded, and the secondary ratio as the random ratio. A random ratio of 0% cor-responds to pure attention-based (top-k) selec-tion. At baseline, LLaVA-FastViTHD achieved the highest average accuracy at 70.7% while op-erating on the smallest visual sequence of 256 to-kens and a latency of 0.2140 seconds. LLaVA-NeXT was second at 66.2% but used 2880 tokens and recorded the highest latency at 0.5227 sec-onds, whereas LLaVA-1.5 was lowest at 60.4% with 576 tokens and the lowest latency at 0.2093 seconds. Across individual benchmarks, LLaVA-FastViTHD recorded the highest score on every metric except POPE accuracy, POPE precision, and MME-RealWorld, where LLaVA-NeXT led. LLaVA-1.5 With 576 baseline tokens, LLaVA-1.5 degraded gracefully as pruning increased. At primary ratios of 50% and 75% (288 and 144 to-kens), it retained 99.0% and 96.9% of its base-line accuracy while reducing latency by 31.9% and 42.9%, respectively. Even at the most aggressive primary ratio of 90% (58 tokens), its average ac-curacy fell only to 56.1% from 60.4%, retaining 92.9% of the baseline, while latency dropped by 50.2% to 0.1042 seconds. LLaVA-NeXT Starting from the largest base-line of 2880 tokens, LLaVA-NeXT exhibited the largest absolute latency reductions. At primary ratios of 50% and 75% (1440 and 720 tokens), it retained 99.8% and 98.3% of its baseline accu-racy while reducing latency by 29.8% and 52.7%, respectively. At a primary ratio of 90% (288 tokens), it retained 93.7% of its baseline accu-racy (62.0% from 66.2%) while cutting latency by 67.2%, from 0.5227 to 0.1712 seconds, the largest latency gain of any model. LLaVA-FastViTHD Operating from the small-est baseline of 256 tokens, LLaVA-FastViTHD was the most sensitive to pruning. At primary ratios of 50% and 75% (128 and 64 tokens), it retained only 92.2% and 84.6% of its baseline accuracy, with latency reductions of 19.6% and 28.6%. At a primary ratio of 90% (26 tokens) its average accuracy fell to 53.2% from 70.7%, re-taining only 75.2% of the baseline. Its latency gains were correspondingly modest and varied non-monotonically across ratios. Across models, the benefit of pruning scaled with the baseline token count: models that emit-ted more tokens carried more redundancy and tolerated more aggressive reduction, so LLaVA-1.5 and LLaVA-NeXT retained over 92% of their accuracy at 90% pruning while the com-pact LLaVA-FastViTHD retained 75.2%. Prun-ing also converged the models toward a similar low-latency regime, narrowing the latency spread from 0.2093–0.5227 seconds at baseline to 0.1042– 0.1712 seconds at a 90% primary ratio. The sec-ondary ratio had only a limited, model-dependent effect on accuracy: higher random ratios slightly reduced accuracy for LLaVA-1.5 and LLaVA-NeXT, most visibly under aggressive pruning, but slightly improved it for the compact LLaVA-FastViTHD. It had no systematic effect on la-tency, as it leaves the number of retained tokens unchanged. Overall, the primary CLS-attention selection already captures most of the relevant tokens. ScienceQA was the most stable bench-mark across all models, whereas TextVQA was consistently the most affected, falling to 21.9% for LLaVA-FastViTHD at the most aggressive config-uration from 75.3% at baseline. Redundancy-Based Strategy Across all three models, the redundancy-based secondary strategy at a ratio of 25% maintained or improved accu-racy relative to the pure attention-based selection at 0% (Table 3), with the largest gains observed for LLaVA-FastViTHD, whose average accuracy increased from 65.2% to 68.6% at a primary ra-tio of 50%, with TextVQA rising from 53.7% to 70.5%. At a secondary ratio of 75%, the accuracy decreased below the 0% baseline in every case, with TextVQA being the most sensitive bench-mark and ScienceQA the most stable, consistent with the randomness-based results. Latency in-creased by a secondary ratio of 25% across all models and primary ratios, with the largest rela-tive increase for LLaVA-NeXT at a primary ratio of 50% (31.6%). Consequently, the redundancy-based strategy produced higher latency than the equivalent configurations using the randomness-based approach, where the secondary ratio had no significant effect on latency. 
+
+5.2 Qualitative Results 
+
+The qualitative evaluation assessed each model on two aerial video sequences (Beach and Worksite) across the accuracy and latency dimensions, using the randomness-based secondary strategy. Table 4 reports the baseline results under the vanilla ar-chitectures, and Table 5 reports the results under the UAVLM architecture. The number of frames processed ranged from 13 to 18 at baseline and 11 to 21 under pruning out of 287 for the beach video, and from 44 to 73 at baseline and 43 to 70 under pruning out of 1200 for the worksite video. LLaVA-1.5 LLaVA-1.5 produced the strongest descriptions at baseline while recording the low-est median TTFT, scoring Moderate on the beach video (capturing the highway, traffic, and body of water, and occasionally the distant dog and bird) and High on the worksite video, where it gener-ated specific equipment types and detected the worker (e.g., ‘A construction site with a building under construction, a truck, a tractor, and some workers.’). Under pruning, its median TTFT re-mained below 0.10 seconds, and accuracy was pre-served up to a primary ratio of 75%, with the worksite video declining to Moderate only at 90%. LLaVA-NeXT LLaVA-NeXT recorded the high-est median TTFT and the tersest output at base-line, scoring Low on the beach video and Mod-erate on the worksite video, where most descrip-tions were generic and repetitive. The terse beach behavior persisted under pruning. On the work-site video, accuracy dipped to Low at a primary ratio of 50% but returned to Moderate at 75% and 90%, where a notably higher proportion of unique descriptions and person detections emerged (e.g., ‘The image shows a construction site with a red tractor, a blue crane, and a pile of construction materials.’). LLaVA-FastViTHD LLaVA-FastViTHD recorded a median TTFT between the other two models and produced detailed, color-rich descriptions, but it consistently misidentified the beach sand as snow and introduced train hallucinations, holding it to Moderate on the beach video (e.g., ‘The image features a snowy landscape with tire tracks, a train, a bridge, trees, and a distant tower.’). It scored High on the worksite video, generating the richest color and equipment descriptions of the three models. These behaviors persisted under pruning: the beach video remained Moderate, while the worksite video stayed High at a primary ratio of 50% but declined to Moderate at 75% and 90%, losing its color-specific detail. Across all three models, the accuracy scores Table 2: Baseline quantitative benchmarking results, based on vanilla model architectures. 
+
+Row Model Reduction Ratio TextVQA GQA ScienceQA MME POPE MME-RealWorld Average ↑ Latency (s) ↓
+
+Accuracy Accuracy Accuracy Cognition Perception Accuracy Precision Recall F1-Score Accuracy 1 LLaVA-1.5 0% (576) 46.0 62.0 65.8 348 1508 87.0 93.8 79.1 85.9 26.5 60.4 0.2093 2 LLaVA-NeXT 0% (2880) 64.8 64.2 72.7 332 1519 87.6 95.7 78.8 86.5 31.6 66.2 0.5227 3 LLaVA-FastViTHD 0% (256) 75.3 64.5 90.3 504 1544 87.0 95.4 79.7 86.9 30.0 70.7 0.2140 
+
+Table 3: Quantitative benchmarking results with the UAVLM architecture applied, based on the randomness-based secondary strategy. 
+
+Row Model Reduction Ratio Random Ratio TextVQA GQA ScienceQA MME POPE MME-RealWorld Average ↑ Latency (s) ↓
+
+Accuracy Accuracy Accuracy Cognition Perception Accuracy Precision Recall F1-Score Accuracy 1LLaVA-1.5 50% (288) 0% 45.7 60.7 65.3 328 1473 87.2 93.0 80.4 86.2 26.4 59.8 0.1425 2 25% 45.1 60.6 65.5 317 1473 86.9 93.0 80.0 86.0 26.4 59.7 0.1426 3 75% 44.3 60.2 65.4 325 1460 86.4 93.3 78.5 85.3 26.4 59.3 0.1433 475% (144) 0% 44.3 58.4 65.1 323 1435 85.0 93.4 75.3 83.4 26.2 58.5 0.1195 5 25% 44.3 58.1 65.5 332 1449 85.1 93.8 75.1 83.4 26.3 58.6 0.1195 6 75% 41.6 58.2 65.6 320 1383 84.7 94.0 74.1 82.9 26.3 57.6 0.1195 790% (58) 0% 42.5 54.9 65.4 292 1355 79.7 94.6 63.1 75.7 26.2 56.1 0.1042 8 25% 40.8 55.3 65.6 304 1317 79.8 94.9 63.0 75.7 26.2 55.6 0.1064 9 75% 35.6 54.9 65.1 302 1276 79.4 95.0 62.1 75.1 26.3 54.2 0.1046 10 LLaVA-NeXT 50% (1440) 0% 64.0 64.2 72.2 304 1538 88.1 95.9 79.6 87.0 31.3 66.1 0.3667 11 25% 64.2 64.3 72.1 307 1514 87.9 95.7 79.3 86.8 31.3 65.9 0.3568 12 75% 63.3 64.2 72.2 314 1515 87.9 96.0 79.2 86.8 31.6 65.8 0.3252 13 75% (720) 0% 62.7 62.4 71.6 296 1511 87.5 96.3 78.0 86.2 30.6 65.1 0.2471 14 25% 62.2 62.4 71.5 285 1512 87.7 96.3 78.4 86.4 30.9 65.0 0.2448 15 75% 59.7 62.6 71.5 291 1471 86.7 96.5 76.2 85.2 30.6 64.1 0.2413 16 90% (288) 0% 57.9 58.7 71.1 300 1402 84.5 95.6 72.4 82.4 29.7 62.0 0.1712 17 25% 57.7 59.0 71.4 295 1382 84.1 95.4 71.6 81.8 29.5 61.8 0.1698 18 75% 50.1 58.6 72.0 285 1346 82.9 96.7 68.0 79.9 29.0 60.0 0.1684 19 LLaVA-FastViTHD 50% (128) 0% 53.7 60.7 86.7 399 1439 85.9 95.9 75.6 84.5 32.5 65.2 0.1720 20 25% 53.0 60.9 85.9 423 1443 85.9 96.2 75.3 84.5 32.9 65.1 0.1715 21 75% 52.3 61.1 86.5 386 1432 86.0 95.7 76.0 84.8 34.7 65.4 0.1672 22 75% (64) 0% 35.7 57.1 83.3 347 1305 83.0 96.6 68.8 80.4 34.4 59.8 0.1527 23 25% 35.8 57.4 84.0 370 1322 83.2 96.4 69.4 80.7 34.5 60.2 0.1523 24 75% 35.8 57.3 84.3 351 1331 82.8 96.0 68.9 80.2 34.8 60.3 0.1525 25 90% (26) 0% 21.9 52.8 83.1 300 1099 77.0 97.1 55.6 70.7 29.7 53.2 0.1587 26 25% 22.2 52.9 83.0 311 1134 76.7 96.5 55.5 70.4 30.0 53.6 0.1581 27 75% 23.2 53.1 82.4 358 1099 76.8 96.2 55.9 70.7 30.2 53.4 0.1534 were primarily determined by the model-video combination rather than by the UAVLM prun-ing configuration. LLaVA-1.5 and LLaVA-FastViTHD maintained their baseline accuracy levels up to a primary ratio of 75%, with degra-dation observed primarily at 90%. LLaVA-NeXT was the only model where increased prun-ing corresponded to improved accuracy on the worksite video, with output diversity increas-ing at higher primary ratios. In terms of la-tency, LLaVA-1.5 maintained a median TTFT of 0.0870–0.0998 seconds across all configurations, while LLaVA-FastViTHD remained at 0.1386– 0.1536 seconds. LLaVA-NeXT exhibited the widest TTFT range, from 0.1009 to 0.4667 sec-onds, with non-monotonic behavior across pri-mary ratios on both videos. The complete UAVLM qualitative scoring is reported in Table 5. 
+
+Table 4: Baseline qualitative evaluation results, based on vanilla model architectures. 
+
+Row Model Video TTFT (s) Accuracy 1 LLaVA-1.5 beach 0.0932 Moderate 2 worksite 0.0939 High 3 LLaVA-NeXT beach 0.2204 Low 4 worksite 0.2311 Moderate 5 LLaVA-FastViTHD beach 0.1464 Moderate 6 worksite 0.1517 High 
+
+Table 5: Qualitative evaluation results with the UAVLM architecture applied, based on the randomness-based secondary strategy. 
+
+Row Model Video Reduction Ratio TTFT (s) Accuracy 1LLaVA-1.5 beach 50% 0.0922 Moderate 2 75% 0.0918 Moderate 3 90% 0.0870 Moderate 4worksite 50% 0.0944 High 5 75% 0.0998 High 6 90% 0.0900 Moderate 7LLaVA-NeXT beach 50% 0.1769 Low 8 75% 0.2589 Low 9 90% 0.1009 Low 10 worksite 50% 0.4667 Low 11 75% 0.2568 Moderate 12 90% 0.2661 Moderate 13 LLaVA-FastViTHD beach 50% 0.1536 Moderate 14 75% 0.1487 Moderate 15 90% 0.1418 Moderate 16 worksite 50% 0.1447 High 17 75% 0.1480 Moderate 18 90% 0.1386 Moderate 
+
+## 6 DISCUSSION AND CONCLUSIONS 
+
+This article presents UAVLM as a training-free, two-stage token-pruning module placed between the vision encoder and the projection layer, im-proving VLM efficiency for UAV deployment without significant performance loss. Pruning substantially reduced inference la-tency across all three models while preserv-ing the majority of reasoning performance. At the most aggressive primary pruning ratio of 90%, LLaVA-1.5 maintained 92.9% of its base-line accuracy with a 50.2% reduction in latency, whereas LLaVA-NeXT preserved 93.7% accuracy and achieved the largest latency reduction of 67.2%. LLaVA-FastViTHD, which operates from the smallest baseline of 256 tokens, demonstrated the greatest sensitivity, retaining only 75.2% ac-curacy at the same pruning ratio. The effective-ness of pruning scales with the baseline visual-token count, as models emitting more tokens can tolerate more aggressive reduction due to the greater redundancy in their longer visual se-quences. The randomness-based secondary stage had a limited impact on accuracy, suggesting that the attention-based primary selection al-ready identifies the most relevant tokens. The redundancy-based secondary strategy improved accuracy at a secondary ratio of 25%, most no-tably for LLaVA-FastViTHD, but introduced ad-ditional computational overhead that counter-acted the latency gains from pruning. We im-plemented this strategy first, and its iterative nature prompted the introduction of the sim-pler randomness-based alternative. The dispar-ity between the models suggests that the cluster-ing artifact may be more pronounced for vision encoders that produce fewer tokens, where the [CLS] attention is distributed over a smaller spa-tial grid and thus more susceptible to local con-centration. Qualitative evaluation on real UAV imagery provides an initial assessment of real-time viabil-ity. LLaVA-1.5 sustained a median TTFT be-low 0.10 seconds while preserving Moderate-to-High scene descriptions up to a 75% primary ra-tio (Table 5, Rows 1–6), and LLaVA-FastViTHD remained below 0.16 seconds (Rows 13–18). The inverse of these latencies, roughly 11 frames per second for LLaVA-1.5, is only an upper bound on throughput, as it excludes the decoding of each description. End-to-end, the models pro-cessed 1.0 to 2.1 frames per second. Pruning thus primarily shortens the time until a response begins, which suits periodic scene understand-ing, while sustained high-rate operation addition-ally requires faster decoding, for example through quantization or shorter outputs. Consistent latency reductions demonstrate the benefit of removing visual tokens before they en-ter the language model. Sensitivity varied: Sci-enceQA retained over 90% accuracy across all set-tings, while TextVQA was more affected, show-ing the importance of fine-grained patches for text recognition. Hallucinations present at base-line persisted under pruning, implying their ori-gin lies in the vision encoder or language model, not token selection (Tonmoy et al., 2024). This training-free, pre-projection design addresses key limitations of prior pruning methods that re-quire additional training or operate within the language-model layers (Wang et al., 2022; Chen et al., 2024; Zhang et al., 2025b), and supports the use of penultimate-layer [CLS] attention as an effective proxy for token importance (Raghu et al., 2022). While the quantitative analysis primar-ily benchmarks single-frame tasks, the pro-posed framework remains compatible with video streaming data, since video streams can be repre-sented as sequences of individual image frames. As the quantitative evaluation used a single fixed seed for each configuration, the stochas-tic secondary sampling reflects only one instance. All evaluated models employed language back-bones with approximately 7 billion parameters, indicating that the relationship between prun-ing and model capacity warrants further inves-tigation. Additional research directions include deploying UAVLM on embedded edge hardware to assess real-time viability (Sharshar et al., 2025), extending evaluation to video benchmarks, integrating pruning with complementary tech-niques such as quantization, and benchmarking against aerial VQA resources such as HRVQA and SAM-VQA (Li et al., 2024; Sarkar et al., 2023). Multi-seed evaluation and studies across language-model scales would further elucidate the efficiency-accuracy trade-off. Finally, in addition to the pruning module, this article introduces a qualitative evaluation framework for VLMs in UAV scenarios. The framework includes a three-point accuracy rubric, continuous latency measurement, an interactive demonstration program, and representative aerial imagery. The paper also provides a through-put analysis to contextualize the efficiency gains achieved during continuous deployment. 
+
+## ACKNOWLEDGEMENTS 
+
+The authors thank the Center for Information Technology of the University of Groningen for their support and for providing access to the Hábrók high-performance computing cluster. • Conflicts of Interest: M.A.S. and A.v.d.W. are employed by AirHub B.V., a commercial UAV service provider. The work was carried out while M.A.S. was a student at the University of Groningen. AirHub B.V. has no commer-cial interest in the work reported here, and its involvement was limited to supervision on academic supervision. The authors have no other conflicts of interest or competing inter-ests to declare in the context of this paper. • Financial and other Support: AirHub B.V. provided in-kind support in the form of aca-demic supervision. No funding was received for the work reported here. • Author Contributions: M.A.S. conceived the method, implemented the software, conducted the experiments, and wrote the manuscript. A.v.d.W. and M.A.D. supervised the work and reviewed and edited the manuscript. • Data Sharing: The code and data used in this study are available from the corresponding au-thor upon reasonable request. • AI Tools: Claude Opus 5.5 (Anthropic) was used to adapt the manuscript to the confer-ence template, where all content was reviewed and verified by the authors. 
+
+## REFERENCES 
+
+Achiam, J., Adler, S., Agarwal, S., Ahmad, L., Akkaya, I., Aleman, F. L., Almeida, D., Altenschmidt, J., Altman, S., Anadkat, S., et al. (2024). GPT-4 technical report. arXiv:2303.08774. Ahmed, F., Mohanta, J., Keshari, A., and Yadav, P. S. (2022). Recent advances in unmanned aerial vehicles: a review. Arabian Journal for Science and Engineering, 47(7):7963–7984. Antol, S., Agrawal, A., Lu, J., Mitchell, M., Ba-tra, D., Zitnick, C. L., and Parikh, D. (2015). VQA: Visual Question Answering. In In-ternational Conference on Computer Vision (ICCV). Bai, J., Bai, S., Chu, Y., Cui, Z., Dang, K., Deng, X., Fan, Y., Ge, W., Han, Y., Huang, F., Hui, B., Ji, L., Li, M., Lin, J., Lin, R., Liu, D., Liu, G., Lu, C., Lu, K., Ma, J., Men, R., Ren, X., Ren, X., Tan, C., Tan, S., Tu, J., Wang, P., Wang, S., Wang, W., Wu, S., Xu, B., Xu, J., Yang, A., Yang, H., Yang, J., Yang, S., Yao, Y., Yu, B., Yuan, H., Yuan, Z., Zhang, J., Zhang, X., Zhang, Y., Zhang, Z., Zhou, C., Zhou, J., Zhou, X., and Zhu, T. (2023). Qwen technical report. arXiv:2309.16609. Chang, Y., Wang, X., Wang, J., Wu, Y., Yang, L., Zhu, K., Chen, H., Yi, X., Wang, C., Wang, Y., Ye, W., Zhang, Y., Chang, Y., Yu, P. S., Yang, Q., and Xie, X. (2024). A survey on evaluation of large language models. ACM Trans. Intell. Syst. Technol., 15(3). Chen, L., Zhao, H., Liu, T., Bai, S., Lin, J., Zhou, C., and Chang, B. (2024). An image is worth 1/2 tokens after layer 2: Plug-and-play in-ference acceleration for large vision-language models. arXiv:2403.06764. Chiang, W.-L., Li, Z., Lin, Z., Sheng, Y., Wu, Z., Zhang, H., Zheng, L., Zhuang, S., Zhuang, Y., Gonzalez, J. E., Stoica, I., and Xing, E. P. (2023). Vicuna: An open-source chat-bot impressing GPT-4 with 90%* ChatGPT quality. LMSYS Org blog post. Cocchi, F., Moratelli, N., Caffagni, D., Sarto, S., Baraldi, L., Cornia, M., and Cucchiara, R. (2025). LLaVA-MORE: A comparative study of LLMs and visual backbones for en-hanced visual instruction tuning. In Proceed-ings of the IEEE/CVF International Con-ference on Computer Vision (ICCV) Work-shops, pages 4278–4288. Dai, W., Li, J., LI, D., Tiong, A., Zhao, J., Wang, W., Li, B., Fung, P. N., and Hoi, S. (2023). InstructBLIP: Towards general-purpose vision-language models with instruc-tion tuning. In Oh, A., Naumann, T., Globerson, A., Saenko, K., Hardt, M., and Levine, S., editors, Advances in Neural In-formation Processing Systems, volume 36, pages 49250–49267. Curran Associates, Inc. Deng, J., Dong, W., Socher, R., Li, L.-J., Li, K., and Fei-Fei, L. (2009). ImageNet: A large-scale hierarchical image database. In 2009 IEEE Conference on Computer Vision and Pattern Recognition, pages 248–255. Devlin, J., Chang, M.-W., Lee, K., and Toutanova, K. (2019). BERT: Pre-training of deep bidirectional transformers for language understanding. In Proceedings of the 2019 Conference of the North American Chap-ter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), pages 4171–4186. Association for Computational Linguistics. Dosovitskiy, A., Beyer, L., Kolesnikov, A., Weis-senborn, D., Zhai, X., Unterthiner, T., De-hghani, M., Minderer, M., Heigold, G., Gelly, S., Uszkoreit, J., and Houlsby, N. (2021). An image is worth 16x16 words: Transformers for image recognition at scale. arXiv:2010.11929. Elmeseiry, N., Alshaer, N., and Ismail, T. (2021). A detailed survey and future directions of un-manned aerial vehicles (UAVs) with poten-tial applications. Aerospace, 8(12). Fu, C., Chen, P., Shen, Y., Qin, Y., Zhang, M., Lin, X., Yang, J., Zheng, X., Li, K., Sun, X., Wu, Y., and Ji, R. (2024). MME: A comprehensive evaluation bench-mark for multimodal large language models. arXiv:2306.13394. He, P., Liu, X., Gao, J., and Chen, W. (2021). DeBERTa: Decoding-enhanced BERT with disentangled attention. arXiv:2006.03654. Huang, D., Yan, C., Li, Q., and Peng, X. (2024). From large language models to large multi-modal models: A literature review. Applied Sciences, 14(12). Hudson, D. A. and Manning, C. D. (2019). GQA: A new dataset for real-world visual reason-ing and compositional question answering. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recogni-tion (CVPR), pages 6700–6709. Jiang, A. Q., Sablayrolles, A., Mensch, A., Bam-ford, C., Chaplot, D. S., de las Casas, D., Bressand, F., Lengyel, G., Lample, G., Saulnier, L., Lavaud, L. R., Lachaux, M.-A., Stock, P., Scao, T. L., Lavril, T., Wang, T., Lacroix, T., and Sayed, W. E. (2023). Mis-tral 7b. arXiv:2310.06825. Krichen, M. and Abdalzaher, M. S. (2023). Ad-vances in AI and drone-based natural dis-aster management: A survey. In 2023 20th ACS/IEEE International Conference on Computer Systems and Applications (AICCSA), pages 1–6. Lan, Z., Chen, M., Goodman, S., Gim-pel, K., Sharma, P., and Soricut, R. (2020). ALBERT: A lite BERT for self-supervised learning of language representa-tions. arXiv:1909.11942. Lewis, M., Liu, Y., Goyal, N., Ghazvininejad, M., Mohamed, A., Levy, O., Stoyanov, V., and Zettlemoyer, L. (2019). BART: Denoising sequence-to-sequence pre-training for nat-ural language generation, translation, and comprehension. arXiv:1910.13461. Li, J., Li, D., Savarese, S., and Hoi, S. (2023a). BLIP-2: Bootstrapping language-image pre-training with frozen image encoders and large language models. In Krause, A., Brun-skill, E., Cho, K., Engelhardt, B., Sabato, S., and Scarlett, J., editors, Proceedings of the 40th International Conference on Ma-chine Learning, volume 202 of Proceedings of Machine Learning Research, pages 19730– 19742. PMLR. Li, K., Vosselman, G., and Yang, M. Y. (2024). HRVQA: A visual question answering bench-mark for high-resolution aerial images. IS-PRS Journal of Photogrammetry and Re-mote Sensing, 214:65–81. Li, Y., Du, Y., Zhou, K., Wang, J., Zhao, W. X., and Wen, J.-R. (2023b). Evaluating object hallucination in large vision-language mod-els. arXiv:2305.10355. Liu, H., Li, C., Li, Y., and Lee, Y. J. (2024a). Im-proved baselines with visual instruction tun-ing. arXiv:2310.03744. Liu, H., Li, C., Li, Y., Li, B., Zhang, Y., Shen, S., and Lee, Y. J. (2024b). LLaVA-NeXT: Improved reasoning, OCR, and world knowl-edge. LLaVA project blog post. Liu, H., Li, C., Wu, Q., and Lee, Y. J. (2023). Visual instruction tuning. In Advances in Neural Information Processing Systems, vol-ume 36, pages 34892–34916. Curran Asso-ciates, Inc. Liu, Y., Ott, M., Goyal, N., Du, J., Joshi, M., Chen, D., Levy, O., Lewis, M., Zettlemoyer, L., and Stoyanov, V. (2019). RoBERTa: A robustly optimized BERT pretraining ap-proach. arXiv:1907.11692. Lu, P., Mishra, S., Xia, T., Qiu, L., Chang, K.-W., Zhu, S.-C., Tafjord, O., Clark, P., and Kalyan, A. (2022). Learn to explain: Multimodal reasoning via thought chains for science question answering. In Advances in Neural Information Processing Systems, vol-ume 35, pages 2507–2521. Curran Associates, Inc. Mohamed, N., Al-Jaroodi, J., Jawhar, I., Idries, A., and Mohammed, F. (2020). Unmanned aerial vehicles applications in future smart cities. Technological forecasting and social change, 153:119293. Radford, A., Kim, J. W., Hallacy, C., Ramesh, A., Goh, G., Agarwal, S., Sastry, G., Askell, A., Mishkin, P., Clark, J., Krueger, G., and Sutskever, I. (2021). Learning transferable visual models from natural language super-vision. In Proceedings of the 38th Inter-national Conference on Machine Learning, pages 8748–8763. Radford, A., Narasimhan, K., Salimans, T., and Sutskever, I. (2018). Improving language un-derstanding by generative pre-training. Ope-nAI technical report. Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., Sutskever, I., et al. (2019). Language models are unsupervised multitask learners. OpenAI blog, 1(8):9. Raffel, C., Shazeer, N., Roberts, A., Lee, K., Narang, S., Matena, M., Zhou, Y., Li, W., and Liu, P. J. (2020). Exploring the limits of transfer learning with a unified text-to-text transformer. Journal of Machine Learning Research, 21(140):1–67. Raghu, M., Unterthiner, T., Kornblith, S., Zhang, C., and Dosovitskiy, A. (2022). Do vision transformers see like convolutional neural networks? arXiv:2108.08810. Sarkar, A., Chowdhury, T., Murphy, R. R., Gangopadhyay, A., and Rahnemoonfar, M. (2023). SAM-VQA: Supervised attention-based visual question answering model for post-disaster damage assessment on remote sensing imagery. IEEE Transactions on Geo-science and Remote Sensing, 61:1–16. Sharshar, A., Khan, L. U., Ullah, W., and Guizani, M. (2025). Vision-language mod-els for edge networks: A comprehensive survey. IEEE Internet of Things Journal, 12(16):32701–32724. Singh, A., Natarajan, V., Shah, M., Jiang, Y., Chen, X., Batra, D., Parikh, D., and Rohrbach, M. (2019). Towards VQA mod-els that can read. In Proceedings of the IEEE/CVF Conference on Computer Vi-sion and Pattern Recognition (CVPR), pages 8317–8326. Tay, Y., Dehghani, M., Tran, V. Q., Garcia, X., Wei, J., Wang, X., Chung, H. W., Shakeri, S., Bahri, D., Schuster, T., Zheng, H. S., Zhou, D., Houlsby, N., and Metzler, D. (2023). UL2: Unifying language learning paradigms. arXiv:2205.05131. Team, G., Anil, R., Borgeaud, S., Alayrac, J.-B., Yu, J., Soricut, R., Schalkwyk, J., Dai, A. M., Hauth, A., Millican, K., et al. (2025). Gemini: A family of highly capable multi-modal models. arXiv:2312.11805. Tonmoy, S. M. T. I., Zaman, S. M. M., Jain, V., Rani, A., Rawte, V., Chadha, A., and Das, A. (2024). A comprehensive survey of hallu-cination mitigation techniques in large lan-guage models. arXiv:2401.01313. Touvron, H., Lavril, T., Izacard, G., Mar-tinet, X., Lachaux, M.-A., Lacroix, T., Roz-ière, B., Goyal, N., Hambro, E., Azhar, F., Rodriguez, A., Joulin, A., Grave, E., and Lample, G. (2023). LLaMA: Open and efficient foundation language models. arXiv:2302.13971. Vasu, P. K. A., Faghri, F., Li, C.-L., Koc, C., True, N., Antony, A., Santhanam, G., Gabriel, J., Grasch, P., Tuzel, O., and Pouransari, H. (2025). FastVLM: Efficient vision encoding for vision language models. arXiv:2412.13303. Vasu, P. K. A., Gabriel, J., Zhu, J., Tuzel, O., and Ranjan, A. (2023). FastViT: A fast hybrid vi-sion transformer using structural reparame-terization. In Proceedings of the IEEE/CVF International Conference on Computer Vi-sion (ICCV), pages 5785–5795. Vasu, P. K. A., Pouransari, H., Faghri, F., Vem-ulapalli, R., and Tuzel, O. (2024). Mo-bileCLIP: Fast image-text models through multi-modal reinforced training. In Pro-ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 15963–15974. Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L. u., and Polosukhin, I. (2017). Attention is all you need. In Advances in Neural Informa-tion Processing Systems, volume 30. Curran Associates, Inc. Voulodimos, A., Doulamis, N., Doulamis, A., and Protopapadakis, E. (2018). Deep learning for computer vision: A brief re-view. Computational intelligence and neu-roscience, 2018(1):7068349. Wang, T., Zhou, W., Zeng, Y., and Zhang, X. (2022). EfficientVLM: Fast and ac-curate vision-language models via knowl-edge distillation and modal-adaptive prun-ing. arXiv:2210.07795. Yang, A., Yang, B., Hui, B., Zheng, B., Yu, B., Zhou, C., Li, C., Li, C., Liu, D., Huang, F., Dong, G., Wei, H., Lin, H., Tang, J., Wang, J., Yang, J., Tu, J., Zhang, J., Ma, J., Yang, J., Xu, J., Zhou, J., Bai, J., He, J., Lin, J., Dang, K., Lu, K., Chen, K., Yang, K., Li, M., Xue, M., Ni, N., Zhang, P., Wang, P., Peng, R., Men, R., Gao, R., Lin, R., Wang, S., Bai, S., Tan, S., Zhu, T., Li, T., Liu, T., Ge, W., Deng, X., Zhou, X., Ren, X., Zhang, X., Wei, X., Ren, X., Liu, X., Fan, Y., Yao, Y., Zhang, Y., Wan, Y., Chu, Y., Liu, Y., Cui, Z., Zhang, Z., Guo, Z., and Fan, Z. (2024). Qwen2 technical report. arXiv:2407.10671. Zhang, J., Huang, J., Jin, S., and Lu, S. (2024a). Vision-language models for vision tasks: Asurvey. IEEE Transactions on Pattern Anal-ysis and Machine Intelligence, 46(8):5625– 5644. Zhang, K., Li, B., Zhang, P., Pu, F., Cahyono, J. A., Hu, K., Liu, S., Zhang, Y., Yang, J., Li, C., and Liu, Z. (2024b). LMMs-Eval: Re-ality check on the evaluation of large multi-modal models. arXiv:2407.12772. Zhang, Q., Cheng, A., Lu, M., Zhang, R., Zhuo, Z., Cao, J., Guo, S., She, Q., and Zhang, S. (2025a). Beyond text-visual attention: Ex-ploiting visual cues for effective token prun-ing in VLMs. arXiv:2412.01818. Zhang, Y., Fan, C.-K., Ma, J., Zheng, W., Huang, T., Cheng, K., Gudovskiy, D., Okuno, T., Nakata, Y., Keutzer, K., and Zhang, S. (2025b). SparseVLM: Visual token sparsifi-cation for efficient vision-language model in-ference. arXiv:2410.04417. Zhang, Y.-F., Zhang, H., Tian, H., Fu, C., Zhang, S., Wu, J., Li, F., Wang, K., Wen, Q., Zhang, Z., Wang, L., Jin, R., and Tan, T. (2025c). MME-RealWorld: Could your mul-timodal LLM challenge high-resolution real-world scenarios that are difficult for humans? arXiv:2408.13257. Zhao, W. X., Zhou, K., Li, J., Tang, T., Wang, X., Hou, Y., Min, Y., Zhang, B., Zhang, J., Dong, Z., Du, Y., Yang, C., Chen, Y., Chen, Z., Jiang, J., Ren, R., Li, Y., Tang, X., Liu, Z., Liu, P., Nie, J.-Y., and Wen, J.-R. (2025). A survey of large language models. arXiv:2303.18223. Zhu, D., Chen, J., Shen, X., Li, X., and Elhoseiny, M. (2023). MiniGPT-4: Enhancing vision-language understanding with advanced large language models. arXiv:2304.10592.

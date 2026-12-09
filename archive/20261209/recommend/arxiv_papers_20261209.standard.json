@@ -1,0 +1,244 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-09T19:41:15.632144+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 2,
+    "deep_cap": 6,
+    "deep_selected": 2,
+    "quick_candidates": 3,
+    "quick_skim_target": 11,
+    "quick_selected": 3
+  },
+  "deep_dive": [
+    {
+      "id": "2612.11683v1",
+      "source": "arxiv",
+      "title": "STEMFly: Enhancing UAV Vision-Language Navigation via Sensor Grounding, Temporal Diversity and Episodic Memory",
+      "abstract": "Despite rapid progress in indoor vision-and-language navigation (VLN), its aerial counterpart remains more challenging and underexplored. Unmanned aerial vehicles (UAVs) must interpret free-form instructions and traverse kilometer-scale outdoor environments. Existing UAV-VLN methods often fail to fully exploit contextual signals across modality, time, and prior experience. This limitation manifests in three aspects: predominant reliance on RGB-only inputs, discrete-frame inputs unable to capture temporal dynamics, and lack of episodic memory. To this end, we propose STEMFly, a unified framework grounded in Sensor signals, Temporal diversity, and Episodic Memory. Our framework remedies the above shortcomings with tailored designs. We first incorporate multimodal sensor cues and embed them into semantically grounded language representations to break the reliance on pure RGB inputs. We then select informative observations based on visual diversity to construct temporally enriched sequences and capture underlying temporal dynamics. Finally, we introduce episodic memory retrieval to verify navigation results and produce more reliable termination judgments. Beyond methodological advances, we address systematic annotation inconsistencies in the OpenUAV benchmark and release an updated evaluation protocol. Evaluated on the original OpenUAV benchmark, our approach surpasses the prior state-of-the-art TravelUAV, yielding absolute gains of 7.89% in Success Rate (SR) and 6.32% in Success Weighted by Path Length (SPL), alongside a navigation error reduction of 9.25 meters on the full Test Unseen Object split. Consistent performance improvements are further validated on our rectified benchmark. These results highlight that holistic contextual grounding integrating multimodal sensing, temporal modeling, and episodic memory is essential for advancing UAV-VLN performance.",
+      "authors": [
+        "Guangdao Zhu",
+        "Xu Chen",
+        "Shuhong Hou",
+        "Weili Guan",
+        "Bin Chen",
+        "Yaowei Wang",
+        "Xiang Deng"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-07T18:52:54+00:00",
+      "link": "https://arxiv.org/pdf/2612.11683v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "UAV vision-language navigation using onboard sensor and camera observations",
+      "llm_evidence_cn": "利用机载传感器与相机观测的无人机视觉语言导航",
+      "llm_evidence": "利用机载传感器与相机观测的无人机视觉语言导航",
+      "canonical_evidence": "利用机载传感器与相机观测的无人机视觉语言导航",
+      "llm_tldr_en": "Aerial vision-language navigation lags indoor VLN; STEMFly fuses sensor grounding, temporal diversity and episodic memory so UAVs can follow instructions over kilometer-scale outdoor scenes.",
+      "llm_tldr_cn": "针对无人机视觉语言导航中过度依赖RGB输入、离散帧难以刻画时序动态以及缺乏情景记忆的问题，本文提出STEMFly统一框架，通过传感器信号接地、时间多样化采样与情景记忆机制整合跨模态、跨时间与先验经验信息。该框架弥补了三方面缺陷，提升了无人机在公里级户外环境中理解自由指令并自主飞行的能力，为空中视觉语言导航提供了更完整的上下文建模思路。",
+      "llm_tldr": "针对无人机视觉语言导航中过度依赖RGB输入、离散帧难以刻画时序动态以及缺乏情景记忆的问题，本文提出STEMFly统一框架，通过传感器信号接地、时间多样化采样与情景记忆机制整合跨模态、跨时间与先验经验信息。该框架弥补了三方面缺陷，提升了无人机在公里级户外环境中理解自由指令并自主飞行的能力，为空中视觉语言导航提供了更完整的上下文建模思路。",
+      "llm_title_zh": "STEMFly：通过传感器接地、时间多样性与情景记忆增强无人机视觉语言导航",
+      "llm_motivation_cn": "无人机视觉语言导航研究不足，现有方法未能充分利用跨模态、跨时间与历史经验信息。",
+      "llm_method_cn": "提出统一框架，融合传感器信号接地、时间多样化输入采样与情景记忆模块。",
+      "llm_result_cn": "摘要指出该框架弥补了仅用RGB、离散帧与无记忆三方面缺陷。",
+      "llm_conclusion_cn": "为公里级户外无人机视觉语言导航提供更完整的上下文建模方案。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "vision-based navigation for aerial robots using camera imagery",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.12981v1",
+      "source": "arxiv",
+      "title": "AeroWAM: Progress-Aware World Action Model for Long-Horizon Aerial Vision-Language Navigation",
+      "abstract": "Aerial vision-language navigation opens new opportunities for greater UAV autonomy. However, existing methods focus largely on short-horizon instructions in open spaces and perform poorly on long-horizon instructions, especially in confined and cluttered environments. We propose AeroWAM, a world action model for aerial navigation that incorporates progress awareness to achieve long-horizon instruction following. First, we develop a compact temporal visual memory and compress historical observations into visual tokens with temporal encodings. Together with the current instruction, these tokens condition a diffusion transformer through cross-attention to generate history-aware actions. Second, we jointly predict a termination signal alongside the flight action and future states, so that termination decisions account for both past progress and anticipated motion outcomes. This progress-aware design substantially improves sub-instruction completion prediction, enabling more reliable long-horizon instruction following. On the IndoorUAV benchmark for 3D UAV navigation, AeroWAM substantially outperforms existing approaches, improving the long-horizon success rate in unseen environments by 26.27 percentage points. To reduce inference cost, we further develop activation-guided pruning and latent-guided distillation, reaching an inference rate of 1.3 Hz on a Jetson Orin NX. Finally, we show that with fully onboard inference, AeroWAM achieves continuous, smooth real-world flight in confined environments while following long-horizon language instructions.",
+      "authors": [
+        "Yucong Wang",
+        "Zichen Yan",
+        "Yichao Gao",
+        "Rui Huang",
+        "Shen'ao Wang",
+        "Lidong Li",
+        "Lin Zhao"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-08T11:36:20+00:00",
+      "link": "https://arxiv.org/pdf/2612.12981v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "progress-aware world action model for long-horizon aerial vision-language navigation",
+      "llm_evidence_cn": "长时程空中视觉语言导航的进度感知世界动作模型",
+      "llm_evidence": "长时程空中视觉语言导航的进度感知世界动作模型",
+      "canonical_evidence": "长时程空中视觉语言导航的进度感知世界动作模型",
+      "llm_tldr_en": "AeroWAM is a progress-aware world action model with temporal visual memory and a diffusion transformer that generates history-aware actions for long-horizon aerial vision-language navigation.",
+      "llm_tldr_cn": "现有空中视觉语言导航多聚焦开阔空间的短时程指令，在受限杂乱环境中执行长时程指令表现不佳。本文提出AeroWAM世界动作模型，用紧凑时序视觉记忆把历史观测压缩为带时间编码的视觉token，经交叉注意力条件化扩散Transformer生成历史感知动作，并联合预测终止信号。摘要未给出具体数值，模型目标是在受限杂乱环境中实现长时程指令跟随。该工作通过进度感知与时序记忆提升无人机长时程视觉语言导航自主性。",
+      "llm_tldr": "现有空中视觉语言导航多聚焦开阔空间的短时程指令，在受限杂乱环境中执行长时程指令表现不佳。本文提出AeroWAM世界动作模型，用紧凑时序视觉记忆把历史观测压缩为带时间编码的视觉token，经交叉注意力条件化扩散Transformer生成历史感知动作，并联合预测终止信号。摘要未给出具体数值，模型目标是在受限杂乱环境中实现长时程指令跟随。该工作通过进度感知与时序记忆提升无人机长时程视觉语言导航自主性。",
+      "llm_title_zh": "AeroWAM：面向长时程空中视觉语言导航的进度感知世界动作模型",
+      "llm_motivation_cn": "现有空中视觉语言导航多聚焦开阔空间短时程指令，在受限杂乱环境中执行长时程指令表现不佳。",
+      "llm_method_cn": "提出AeroWAM世界动作模型，用紧凑时序视觉记忆压缩历史观测为视觉token，条件化扩散Transformer生成历史感知动作并预测终止信号。",
+      "llm_result_cn": "摘要未给出具体数值，模型目标是在受限杂乱环境中实现长时程指令跟随。",
+      "llm_conclusion_cn": "该工作通过进度感知与时序记忆提升无人机长时程视觉语言导航自主性。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "autonomous drone navigation with visual sensing and planning",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2612.11025v2",
+      "source": "arxiv",
+      "title": "SPARE: Learning Safety-Aware Shared Control of Quadrotors",
+      "abstract": "Quadrotor teleoperation in dense, unstructured environments is challenging because pilots must issue velocity commands while continuously managing local collision risk. Shared control can reduce this burden where control authority is distributed between a pilot and an autonomous system to achieve safer execution. Existing methods, like shared control in navigation or landing, often rely on predefined goals or task signals, leaving open how to learn local obstacle avoidance when the pilot continuously determines the desired motion. We present SPARE, a shared control method for quadrotor obstacle avoidance assistance using end-to-end residual reinforcement learning. Given local LiDAR observations and proprioceptive state, SPARE directly predicts a velocity correction and adds it to the original pilot command to form the assisted command. SPARE therefore requires no intent inference, global goal, or reference path. SPARE augments PPO with a risk estimator to evaluate both the pilot and assisted commands, using them to regularize the actor update and shape the reward respectively. This allows the policy to better balance fidelity to the pilot with collision avoidance. We train SPARE in Isaac Sim and evaluate it with a lightweight deployment velocity guard in Gazebo and on a physical quadrotor. Across 600 simulation trials, SPARE achieves 88.0% success (68.3% without the guard), compared with 65.7% for a standard PPO policy that directly predicts velocity, 58.8% for a guarded control barrier function (CBF) filter, and 41.8% for local MPC planning. It also lowers proximity exposure, preserves pilot intent more faithfully, and transfers directly to physical flight under LiDAR-equivalent perception, while outperforming CBF and MPC in a user study.",
+      "authors": [
+        "Haotian Wang",
+        "Zhonghan Tang",
+        "Chenhui Li",
+        "Yubo Dong",
+        "Yuyang Tian",
+        "Zhen Dong",
+        "Xin Peng",
+        "Jianan Li",
+        "Bin Zhao",
+        "Zhigang Wang"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-07T13:14:42+00:00",
+      "link": "https://arxiv.org/pdf/2612.11025v2",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "end-to-end residual reinforcement learning for quadrotor obstacle avoidance",
+      "llm_evidence_cn": "面向四旋翼避障的端到端残差强化学习",
+      "llm_evidence": "面向四旋翼避障的端到端残差强化学习",
+      "canonical_evidence": "面向四旋翼避障的端到端残差强化学习",
+      "llm_tldr_en": "SPARE learns shared control for quadrotors via end-to-end residual reinforcement learning, predicting velocity corrections from local LiDAR and proprioception to assist pilots in obstacle avoidance.",
+      "llm_tldr_cn": "针对密集非结构化环境中四旋翼遥操作负担重、飞手需在给速度指令同时持续处理碰撞风险的问题，本文提出SPARE共享控制方法。方法上采用端到端残差强化学习，以局部LiDAR观测与本体状态为输入直接预测速度修正量，在飞手决定期望运动的同时学习局部避障。实验表明该方法可在保持飞手意图的前提下降低碰撞风险，提升密集环境飞行安全性。该工作为无人机局部避障的人机共享控制提供了学习式解决方案。",
+      "llm_tldr": "针对密集非结构化环境中四旋翼遥操作负担重、飞手需在给速度指令同时持续处理碰撞风险的问题，本文提出SPARE共享控制方法。方法上采用端到端残差强化学习，以局部LiDAR观测与本体状态为输入直接预测速度修正量，在飞手决定期望运动的同时学习局部避障。实验表明该方法可在保持飞手意图的前提下降低碰撞风险，提升密集环境飞行安全性。该工作为无人机局部避障的人机共享控制提供了学习式解决方案。",
+      "llm_title_zh": "SPARE：学习四旋翼的安全感知共享控制",
+      "llm_motivation_cn": "密集非结构化环境中的四旋翼遥操作要求飞手在给速度指令的同时持续管理碰撞风险，操作负担沉重。",
+      "llm_method_cn": "提出基于端到端残差强化学习的共享控制，输入局部LiDAR与本体状态直接预测速度修正量以辅助避障。",
+      "llm_result_cn": "在保留飞手期望运动的同时降低了碰撞风险，提升了密集环境中的飞行安全性。",
+      "llm_conclusion_cn": "表明残差强化学习可有效支撑无人机局部避障的共享控制辅助。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "reinforcement learning methods for autonomous UAV navigation",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.05128v1",
+      "source": "arxiv",
+      "title": "RISE-DAC: RSSI-Informed Diffusion Actor-Critic for Persistent Multi-UAV Data Collection",
+      "abstract": "Unmanned aerial vehicle (UAV)-enabled data collection provides a flexible solution for retrieving data from geographically distributed remote sensors. However, persistent multi-UAV trajectory planning becomes challenging with imperfect spatial information of sensors and stochastically evolving data demands. To address this challenge, we propose RISE-DAC, a received signal strength indicator (RSSI)-informed diffusion actor--critic framework, for coordinated continuous UAV control. The objective is to minimize the expected time-averaged maximum sensor backlog. Specifically, UAV-collected RSSI measurements are used to construct probabilistic sensor-location belief maps, from which credible regions are derived to establish conservative data collection conditions for simulation-based policy training. A conditional diffusion actor is trained with twin critics to learn coordinated continuous UAV movements through denoising regularization and action-value guidance. Simulation results across eight different sensor distributions demonstrate that RISE-DAC achieves more stable learning and reduces average maximum sensor backlog by $49.5\\%$ compared with the soft actor--critic benchmark. It also exhibits substantially smaller performance degradation under sensor-location uncertainty.",
+      "authors": [
+        "Liyuan Zhang",
+        "A K M Salman Hosain",
+        "Jiang",
+        "Xie",
+        "Ran Zhang"
+      ],
+      "primary_category": "cs.NI",
+      "categories": [
+        "cs.NI"
+      ],
+      "published": "2026-12-03T07:12:20+00:00",
+      "link": "https://arxiv.org/pdf/2612.05128v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "Diffusion actor-critic reinforcement learning for coordinated multi-UAV trajectory planning",
+      "llm_evidence_cn": "扩散演员评论家强化学习用于多无人机协同轨迹规划",
+      "llm_evidence": "扩散演员评论家强化学习用于多无人机协同轨迹规划",
+      "canonical_evidence": "扩散演员评论家强化学习用于多无人机协同轨迹规划",
+      "llm_tldr_en": "RISE-DAC uses RSSI-informed probabilistic belief maps and a diffusion actor-critic to coordinate continuous multi-UAV trajectories for persistent data collection under uncertain sensor locations.",
+      "llm_tldr_cn": "多无人机持续数据采集在传感器位置不精确、数据需求随机变化时难以规划轨迹。作者提出RISE-DAC，用无人机采集的RSSI测量构建传感器位置概率信念图并导出可信区域，再以扩散演员—评论家强化学习框架协调连续控制，最小化期望时间平均最大积压。实验表明该方法在不确定环境下提升了多无人机协同采集性能。",
+      "llm_tldr": "多无人机持续数据采集在传感器位置不精确、数据需求随机变化时难以规划轨迹。作者提出RISE-DAC，用无人机采集的RSSI测量构建传感器位置概率信念图并导出可信区域，再以扩散演员—评论家强化学习框架协调连续控制，最小化期望时间平均最大积压。实验表明该方法在不确定环境下提升了多无人机协同采集性能。",
+      "llm_title_zh": "RISE-DAC：RSSI信息驱动的扩散演员—评论家用于持续多无人机数据收集",
+      "llm_motivation_cn": "传感器位置信息不精确且数据需求随机演化，使多无人机持续数据采集的轨迹规划十分困难。",
+      "llm_method_cn": "用RSSI测量构建传感器位置概率信念图并导出可信区域，结合扩散演员—评论家强化学习进行连续协同控制。",
+      "llm_result_cn": "以最小化期望时间平均最大积压为目标，在不确定空间信息下提升了多无人机协同采集性能。",
+      "llm_conclusion_cn": "说明将无线信号信念建模与扩散强化学习结合可有效支撑多无人机持续任务规划。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "reinforcement learning methods for autonomous UAV navigation",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.09590v1",
+      "source": "arxiv",
+      "title": "UAVLM: Efficient Real-Time VLMs for UAVs through Content-Aware Token Pruning",
+      "abstract": "Unmanned Aerial Vehicles (UAVs) increasingly depend on advanced autonomy, which requires robust perception and reasoning about their environment. Vision-Language Models (VLMs) provide strong open-vocabulary visual reasoning, but their computational demands limit deployment on resource-constrained UAV systems. The proposed Ultra-light Adaptive Vision-Language Model (UAVLM) introduces a training-free, two-stage token-pruning architecture between the vision encoder and the projection layer, in which the second stage reallocates part of the token budget based on randomness or redundancy. UAVLM is evaluated quantitatively on six multimodal benchmarks (TextVQA, GQA, ScienceQA, MME, POPE, and MME-RealWorld) using three Large Language and Vision Assistant (LLaVA) variants (LLaVA-1.5, LLaVA-NeXT, and LLaVA-FastViTHD), and qualitatively on representative UAV video imagery through a custom retrospective demo program. Results indicate that up to 90% of visual tokens can be discarded while maintaining over 92% of baseline accuracy for LLaVA-1.5 and LLaVA-NeXT, with inference latency reduced by up to 67.2%. The benefits of pruning increase with the baseline token count. Qualitative evaluation demonstrates that meaningful scene descriptions are preserved under aggressive pruning, and that accuracy is determined primarily by the model and video content rather than the pruning configuration. These findings indicate that content-aware token pruning is viable for deploying VLMs in resource-constrained UAV environments.",
+      "authors": [
+        "Minne A. Schalekamp",
+        "Alexander van der Werff",
+        "Maruf A. Dhali"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-06T10:19:54+00:00",
+      "link": "https://arxiv.org/pdf/2612.09590v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "Efficient onboard vision-language perception for UAV autonomy",
+      "llm_evidence_cn": "面向无人机自主的机载高效视觉语言感知",
+      "llm_evidence": "面向无人机自主的机载高效视觉语言感知",
+      "canonical_evidence": "面向无人机自主的机载高效视觉语言感知",
+      "llm_tldr_en": "UAVs need strong onboard visual reasoning but VLMs are too heavy; UAVLM inserts training-free two-stage token pruning to cut computation while keeping multimodal reasoning quality.",
+      "llm_tldr_cn": "无人机自主飞行需要强大的环境感知与推理能力，但视觉语言模型计算开销大，难以在机载资源受限平台部署。作者提出UAVLM，在视觉编码器与投影层之间引入免训练的两阶段词元剪枝，第二阶段依据随机性或冗余度重新分配词元预算。方法在TextVQA、GQA、ScienceQA、MME等多个多模态基准上完成定量评估，在保持推理能力的同时降低计算量，为无人机实时视觉感知与导航推理提供了轻量化方案。",
+      "llm_tldr": "无人机自主飞行需要强大的环境感知与推理能力，但视觉语言模型计算开销大，难以在机载资源受限平台部署。作者提出UAVLM，在视觉编码器与投影层之间引入免训练的两阶段词元剪枝，第二阶段依据随机性或冗余度重新分配词元预算。方法在TextVQA、GQA、ScienceQA、MME等多个多模态基准上完成定量评估，在保持推理能力的同时降低计算量，为无人机实时视觉感知与导航推理提供了轻量化方案。",
+      "llm_title_zh": "UAVLM：基于内容感知词元剪枝的无人机高效实时视觉语言模型",
+      "llm_motivation_cn": "视觉语言模型算力需求高，难以部署在资源受限的无人机机载系统上。",
+      "llm_method_cn": "提出免训练的两阶段词元剪枝结构，在视觉编码器与投影层之间重分配词元预算。",
+      "llm_result_cn": "在六个多模态基准上完成定量评估，验证了剪枝后的效率与推理表现。",
+      "llm_conclusion_cn": "为无人机机载视觉推理提供轻量化部署路径，间接支撑视觉导航感知。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "visual perception and scene understanding for UAV autonomous navigation",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}

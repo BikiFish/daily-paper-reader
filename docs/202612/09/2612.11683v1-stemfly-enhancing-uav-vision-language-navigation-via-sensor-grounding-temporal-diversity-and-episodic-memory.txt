@@ -1,0 +1,1092 @@
+Title: STEMFly: Enhancing UAV Vision-Language Navigation via Sensor Grounding, Temporal Diversity and Episodic Memory
+
+URL Source: https://arxiv.org/pdf/2612.11683v1
+
+Published Time: Tue, 08 Dec 2026 07:13:01 GMT
+
+Number of Pages: 26
+
+Markdown Content:
+# STEMFly: Enhancing UAV Vision-Language Navigation via Sensor Grounding, Temporal Diversity and Episodic Memory 
+
+Guangdao Zhu 1, Xu Chen †1, Shuhong Hou 1, Weili Guan 1,2 ,Bin Chen 1,2 , Yaowei Wang 1,2 , Xiang Deng 1,2 
+
+> 1
+
+Harbin Institute of Technology, Shenzhen 2Pengcheng Laboratory 
+
+{2023112380, 2023112829}@stu.hit.edu.cn, lanncx@gmail.com, {guanweili, chenbin2021, dengxiang}@hit.edu.cn, wangyw@pcl.ac.cn 
+
+## Abstract 
+
+Despite rapid progress in indoor vision-and-language navigation (VLN), its aerial counterpart remains significantly more challenging and underexplored. In this setting, unmanned aerial vehicles (UAVs) must interpret free-form instructions and traverse kilometer-scale outdoor environments. Although recent UAV-VLN methods have shown promising results, they often fail to fully exploit contextual signals across modality, time, and prior experience. This limitation manifests in three aspects: predominant reliance on RGB-only inputs, discrete-frame inputs unable to capture temporal dynamics, and lack of episodic memory. To this end, we propose STEMFly, a unified framework grounded in Sensor signals, Temporal diversity, and Episodic Memory. Our framework remedies the above shortcomings with tailored designs. We first incorporate multimodal sensor cues and embed them into semantically grounded language representations to break the reliance on pure RGB inputs. We then select informative observations based on visual diversity to construct temporally enriched sequences and capture underlying temporal dynam-ics. Finally, we introduce episodic memory retrieval to verify navigation results and produce more reliable termination judgments. Beyond methodological advances, we address systematic annotation inconsistencies in the OpenUAV benchmark and release an updated evaluation protocol. Evaluated on the original OpenUAV benchmark, our approach surpasses the prior state-of-the-art TravelUAV, yielding absolute gains of 7.89% in Success Rate (SR) and 6.32% in Success Weighted by Path Length (SPL), alongside a navigation error reduction of 9.25 meters on the full Test Unseen Object split. Consistent performance improvements are further validated on our rectified benchmark. These results highlight that holistic contex-tual grounding integrating multimodal sensing, temporal modeling, and episodic memory is essential for advancing UAV-VLN performance. Our code is available at https://github.com/iLearn-Lab/NeurIPS26-STEMFly .
+
+## 1 Introduction 
+
+Vision-and-Language Navigation (VLN), a cornerstone of embodied intelligence, enables autonomous agents to interpret natural language instructions and navigate toward designated targets [26, 2, 19]. As the aerial counterpart of VLN, UAV-VLN empowers Unmanned Aerial Vehicles (UAVs) with transformative real-world potential to carry out high-stakes missions, including aerial surveillance and emergency response in complex, ground-inaccessible environments, thus drawing considerable research attention [17, 20, 4, 25, 15]. 
+
+> †Corresponding Author 40th Conference on Neural Information Processing Systems (NeurIPS 2026). arXiv:2612.11683v1 [cs.RO] 7 Dec 2026
+
+Since R2R [1] established the foundational VLN benchmark in discrete indoor settings, the field has progressively expanded toward open-world environments. AerialVLN [17] and AVDN [7] first extended language-guided navigation to UAV platforms, and CityNav [14] further scaled this paradigm to kilometer-level urban scenes. More recently, LLM-augmented approaches [9, 21, 24, 12] have significantly advanced long-horizon planning and semantic understanding in aerial settings. Despite these advances, existing UAV-VLN methods share three systematic limitations rooted in the insufficient exploitation of available contextual signals: 1) Limited Modality. Current methods rely mainly on RGB visual streams, overlooking the rich sensor signals—such as altitude, heading, and velocity—that UAV platforms inherently provide. These signals encode navigation-critical state information, which cannot be reliably inferred from visual observations alone. This creates a notable perceptual gap between the agent’s visual perception and the state measurements provided by onboard sensors. 2) Temporal redundancy. Existing methods mostly take only the latest single frame as visual input and fail to capture temporal dynamics along the navigation trajectory. Sequential or uniform frame sampling leads to heavily redundant observations and may overlook crucial viewpoint transitions, thereby impairing the agent’s ability to perform context-aware instruction grounding. 
+
+3) Missing episodic verification. Current methods make termination decisions merely based on instantaneous matching between visual observations and language instructions, while neglecting accumulated navigation experience. Lacking episodic memory, agents cannot cross-check potential stopping points against historical successful navigation patterns, which frequently causes false-positive terminations, increases navigation errors and degrades overall success rates. To holistically address these limitations, we propose STEMFly , a unified framework grounded in Sensor signals, Temporal diversity, and Episodic Memory. STEMFly comprises three tightly coupled components. Sensor-Augmented Prompt Injection (SAPI) converts onboard sensor readings—including depth estimates and IMU measurements—into structured language prompts directly interpretable by the navigation model, bridging the modality gap without requiring additional cross-modal alignment modules. Temporal-Diversity Frame Selection (TDFS) selects historical frames that maximize observation diversity, ensuring the agent’s context window captures critical viewpoint transitions rather than redundant consecutive frames. Memory-Augmented Success Verification (MASV) maintains an episodic memory of representative frames from historically successful trajectories and retrieves semantically similar records at inference time to cross-verify termination decisions, substantially reducing false-positive stops. Equipped with these dedicated designs, we construct a unified holistic contextual grounding paradigm, which enables the agent to synergistically integrate perceptual cues across modalities, temporal evolution, and long-term navigation experience. The main contributions of this paper are summarized as follows: • We propose STEMFly , a unified UAV-VLN framework grounded in holistic contextual grounding, which simultaneously addresses insufficient multi-modal sensing, inadequate temporal modeling, and absent episodic verification. • We introduce three components: SAPI for converting sensor readings into language prompts, 
+
+TDFS for diversity-aware frame selection, and MASV for episodic-memory-based termination verification. • We identify and rectify systematic annotation inconsistencies in the OpenUAV benchmark that compromise fair cross-method comparison, and publicly release a corrected evaluation protocol for community-wide use. • Experiments demonstrate that STEMFly, built on LLaVA-1.5-7B, substantially outperforms same-generation baselines and remains competitive with concurrent methods powered by the considerably stronger Qwen-2.5-3B, establishing modular contextual grounding as an effective and backbone-agnostic improvement strategy. 
+
+## 2 Related work 
+
+2.1 Vision-and-Language navigation for UAVs 
+
+Vision-and-Language Navigation (VLN) requires agents to interpret natural language instructions and navigate toward specified targets [1]. Early approaches addressed indoor scenarios using discrete graph-based [11, 5] or continuous navigation [13], leveraging cross-modal attention and transformer architectures. Recent research extends VLN to outdoor environments and UAV platforms, introducing 2fundamentally greater challenges, including 3D spatial reasoning, continuous flight dynamics, and long-range instruction grounding. Among UAV-VLN methods, AerialVLN [17] and AVDN [7] established foundational benchmarks, while OpenUAV [21] and CityNav [14] scaled the task to more realistic environments. Recent approaches leveraging large language models have advanced the field. STMR [9] performs zero-shot navigation via online 2D semantic mapping, CityNavAgent [24] decomposes navigation into hierar-chical sub-goals, and LongFly [12] introduces spatiotemporal context compression for long-horizon navigation. However, existing methods underutilize contextual information, and simply increasing backbone capacity yields limited gains. STEMFly addresses these gaps in a unified framework and achieves substantial improvements over stronger backbones, highlighting the importance of architectural design over backbone scaling. 
+
+2.2 Multimodal sensing and temporal modeling 
+
+Traditional UAV navigation fuses depth cameras and IMUs through geometric estimators [22] for low-level control, but these methods cannot interpret semantic language instructions. Recent VLMs have explored non-RGB modalities. PaLM-E [6] embeds continuous sensor observations as tokens, and ImageBind [10] learns a cross-modal embedding space, but both require full or partial retraining for each new sensor configuration. In addition, implicit cross-modal alignment introduces substantial computational overhead, limiting real-time UAV deployment. STEMFly addresses these challenges by converting depth and IMU readings into natural language prompts, enabling training-free multimodal grounding with frozen VLMs at minimal inference cost. For temporal modeling, uniform frame sampling [3] produces severe redundancy during high-speed UAV flight, where consecutive frames at 10 FPS may differ by less than one meter in viewpoint. LongFly [12] compresses long observation histories via slot-based aggregation, but does not explicitly maximize frame diversity. STEMFly mitigates this by admitting frames into the context window only when their minimum patch-wise similarity falls below a threshold, ensuring that each historical observation contributes distinct information without task-specific training. 
+
+2.3 Episodic memory and goal verification 
+
+Episodic memory has proven effective for long-horizon embodied tasks. Scene Memory Trans-former [8] stores encoded observations and uses attention to exploit long-term history, and FILM [18] accumulates interaction history to support instruction following. In VLN, termination decisions typically rely on distance thresholds or learned stop actions [1], which are unreliable for abstract aerial goals that cannot be verified by proximity alone. Open-vocabulary detectors such as Grounding DINO [16] improve target detection but remain vulnerable to single-frame false positives. City-NavAgent [24] maintains a global waypoint memory, but it records spatial positions rather than the visual-semantic characteristics of successful terminations. STEMFly addresses this gap by storing rep-resentative appearance frames from historically successful stops and requiring both a detection signal and high visual similarity before issuing a stop, substantially reducing false-positive terminations. 
+
+## 3 Methods 
+
+Given a natural language instruction L, the UAV navigates through a sequence of steps 
+
+t = 1, 2, . . . , T . At each step t, the agent receives multi-view visual observations Vt =
+
+{vfront  
+
+> t
+
+, v left  
+
+> t
+
+, v right  
+
+> t
+
+, v down  
+
+> t
+
+, v rear  
+
+> t
+
+} from five onboard cameras, together with its 6-DoF pose Qt =(xt, y t, z t, ϕ t, θ t, ψ t), where (xt, y t, z t) denotes the 3D position and (ϕt, θ t, ψ t) the roll, pitch, and yaw angles, respectively. A vision-and-language model processes L, Vt, and Qt to predict a relative displacement waypoint pt = (∆ xt, ∆yt, ∆zt). Navigation proceeds iteratively until the agent issues a termination signal declaring task completion, which is deemed successful if the final position lies within 20 meters of the target. As illustrated in Fig. 1, STEMFly augments a base vision-and-language navigation backbone with three complementary modules. At each navigation step, SAPI converts onboard depth and IMU readings into structured language prompts, providing the model with sensor-grounded environmental context that complements raw visual observations. Concurrently, TDFS selects a diversity-aware subset of historical frames as the agent’s temporal context, ensuring that the observation window 3(a) Sensor-Augmented Prompt Injection (b) Temporal-Diversity Frame Selection (c) Memory-Augmented Success Verification  
+
+> …
+> Assistant Instruction Description Instruction
+> ……
+> IMU and depth
+> information
+
+LoRA MLLM      
+
+> Image Sequence
+> patch1 patch2 patch3 patch4
+> StepN
+> patch1 patch2 patch3 patch4 StepN-1
+> Minimum Patch-wise Cosine Similarity Similarity ≤Threshold Similarity>Threshold
+> √
+> Append StepN-1 to the history images Exclude StepN-1 to the history images
+> Old New
+> History Images Vision Image
+
+Vision Encoder Text Tokenizer    
+
+> Memory Bank
+> …
+> Input Images
+> Select & Incoporate
+> αmax
+> Pmem
+> Pcurr
+> if αmax >θ
+> success signal 2
+> Grounding
+> DINO success signal 1
+> blue mailbox black car green tent black car
+> Ⅱ. store views<5:
+
+{ 
+
+> Ⅰ. store views=5:
+> store new views stored views(max=5) Category
+> take off Success!
+> way point feature
+
+Trajectory Predictor and Completion 
+
+⋀
+
+Height Guidance Strategy      
+
+> IMU Δ=hcurr -hstart
+> Height Guidance Strategy
+
+Height Guidance Strategy        
+
+> Depth-based Obstacle
+> Avoidance Strategy
+> Multi-views depth images
+> front left right rear down Obstacle guidance: { left }direction has obstacle risk, please avoid.
+> Height guidance: current
+> altitude is too {high }, {descend }.
+
+Figure 1: Overview of STEMFly’s Navigation LLM framework. STEMFly integrates three components to support long-horizon UAV navigation. (a) Sensor-Augmented Prompt Injection 
+
+(SAPI) converts task instructions and IMU/depth readings into multimodal prompts for low-level guidance. (b) Temporal-Diversity Frame Selection (TDFS) incorporates only visually distinct frames to provide informative observations. (c) Memory-Augmented Success Verification (MASV) stores visual-semantic cues from successful terminations and cross-checks current observations to determine task completion. These inputs are fused by the LLM to predict waypoint features that guide UAV motion reliably. captures informative viewpoint transitions rather than redundant consecutive images. When the agent approaches a candidate stopping point, MASV retrieves representative frames from an episodic memory of previously successful trajectories to cross-verify the termination decision before a stop signal is issued. The enriched inputs from SAPI and TDFS are jointly fed into the backbone for waypoint prediction, while MASV operates as a post-hoc verifier that gates the final termination signal. Together, these three modules address contextual grounding across modality, time, and accumulated experience within a single unified framework. 
+
+3.1 Sensor-Augmented prompt injection 
+
+To compensate for the perceptual limitations of RGB-only visual inputs, SAPI incorporates depth and IMU signals as complementary sensing modalities. These are handled by two dedicated sub-modules: a Depth-Based Obstacle Avoidance submodule and an IMU Height Guidance submodule, each converting raw sensor readings into structured language prompts directly consumable by the navigation model. Both submodules operate in a training-free manner, requiring no architectural modification or additional fine-tuning to the base navigation model. At each timestep t, the outputs of both submodules are concatenated with the visual observations and task instruction to form the final augmented prompt Pt:
+
+Pt = [ Ptask , P visual , P depth , P IMU ] (1) where Ptask denotes the task instruction, Pvisual denotes the visual observation prompt, and Pdepth ,
+
+PIMU are the sensor-derived prompt segments generated by the two submodules respectively. When no hazard is detected, the corresponding segment is left empty, introducing no additional noise to the prompt. 
+
+Depth-Based Obstacle Avoidance Submodule. At each navigation step, the UAV cap-tures depth images from five onboard cameras, forming the depth observation set Dt =
+
+{Dfront 
+
+t , D left 
+
+t , D right 
+
+t , D down 
+
+t , D rear 
+
+t }. For each view c ∈ D t, a binary mask Mc(u, v ) is constructed 4to identify pixels where the depth value falls below a safety threshold τdist :
+
+Mc(u, v ) = 1[Dc(u, v ) ≤ τdist ] (2) The obstacle occupancy ratio Rc for view c is then computed as: 
+
+Rc = 1
+
+H × W
+
+X
+
+> u,v
+
+Mc(u, v ) (3) This process is applied independently to each of the five camera views. When Rc exceeds a predefined ratio threshold τratio , the corresponding viewing direction is flagged as hazardous, and a warning message is appended to Pdepth :“The {direction} view has obstacle risk, please avoid.” If multiple directions are simultaneously flagged, their respective warnings are concatenated into a single prompt segment. If no direction exceeds the threshold, Pdepth remains empty. This rule-based conversion integrates depth information into the navigation model’s input without requiring any training or architectural modification. 
+
+IMU Height Guidance Submodule. The framework uses the UAV’s relative height ht above its takeoff position for height guidance. Since low-altitude flight commonly encounters dense obstacles such as vegetation and ground-level structures, we constrain the UAV to operate within a predefined safe altitude range [Hmin , H max ], where Hmin and Hmax are fixed hyperparameters set prior to deployment. At each timestep, the submodule evaluates ht against this range and generates a corresponding height guidance prompt PIMU :
+
+PIMU =
+
+
+
+“Please ascend to a safe altitude.” , if ht < H min 
+
+“Please descend to a safe altitude.” , if ht > H max 
+
+∅, otherwise (4) During takeoff, when the UAV must rapidly gain altitude before initiating navigation, explicit height instructions are injected into the prompt, allowing the navigation model to adhere to altitude constraints without additional training. The Depth-Based Obstacle Avoidance and IMU Height Guidance submodules form a complementary sensing pipeline, providing spatially detailed obstacle awareness and global altitude safety to support robust and collision-aware navigation. The former provides spatially detailed obstacle warnings derived from dense depth perception, while the latter enforces global altitude safety through lightweight scalar-level reasoning. Their combined outputs enrich the navigation prompt with multi-modal situational awareness, allowing the UAV to navigate more safely and robustly in complex real-world environments. Fundamentally, explicit rule-based sensor injection offers an efficient paradigm for addressing spatial perception bottlenecks in VLMs, avoiding the need for complex implicit cross-modal alignment. The detailed pseudocode of SAPI is presented in Algorithm 1. 
+
+Algorithm 1 Sensor-Augmented Prompt Injection                                                                                       
+
+> 1def SAPI_Injection ( instruction , stage , delta_p , pos ,
+> 2depths , height_delta , selected_frames , config ) :
+> 3#height_delta =init_z -cur_z ; depths contain five camera views .
+> 4#Encode flight state and assemble the navigation prompt .
+> 5state_prompt =f " Stage : { stage }; Prev_disp : { delta_p }; Pos : { pos } "
+> 67prompt =f " { state_prompt }\ n "
+> 8prompt += " History : <his > , <wp >; Current : < image >\ n "
+> 9prompt += f " Instruction : { instruction } "
+> 10 11 #Convert sensor cues into obstacle and altitude guidance .
+> 12 if config . is_multimodal :
+> 13 warning =DepthIMUWarning ( depths , height_delta , stage )
+> 14 if warning :
+> 15 prompt += f " \ nNote : { warning } "
+> 16 17 #Attach the selected multi - view image sequence to the prompt .
+> 18 return tokenize_and_pack ( prompt , selected_frames )
+
+53.2 Temporal-Diversity frame selection 
+
+To increase the visual diversity of the agent’s temporal context, we propose TDFS. The model input 
+
+Vinput consists of the current visual observation Vt and history frame set H:
+
+Vinput = H ∪ { Vt} (5) Conventional approaches populate H with the most recent K frames, which frequently yields redundant observations when consecutive views are visually similar. TDFS instead selects historical frames based on visual diversity. Specifically, the front-view image at step t is encoded into a patch-level feature representation Ft ∈ RN ×d, where N denotes the number of patches. The patch-wise cosine similarity between consecutive frames is computed as: 
+
+Si(t) = F (i) 
+
+> t
+
+· F (i)
+
+> t−1
+
+F (i) 
+
+> t
+
+· F (i)
+
+> t−1
+
+, i ∈ { 1, . . . , N } (6) The minimum patch-wise similarity Mt is then taken as the diversity indicator: 
+
+Mt = min  
+
+> i
+
+Si(t) (7) A low value of Mt indicates that at least one image region has changed substantially between steps, signaling that frame Vt−1 carries information sufficiently distinct from Vt. Frame Vt−1 is therefore admitted into the history bank only when Mt < τ , ensuring H remains free of redundant observations. The complete input construction is formalized as: 
+
+Vinput =
+
+(Hold ∪ { Vt−1} ∪ { Vt}, if Mt < τ 
+
+Hold ∪ { Vt}, otherwise (8) By prioritizing visually diverse frames, TDFS ensures the model’s context window encodes richer spatiotemporal dynamics, leading to more context-aware instruction grounding and improved long-horizon navigation. 
+
+3.3 Memory-Augmented success verification 
+
+During navigation, a UAV naturally accumulates successful trajectory experiences that encode reliable visual patterns around target objects. Leveraging these experiences as episodic memory provides a principled mechanism for verifying termination decisions, directly addressing the false-positive stop problem. To this end, we propose MASV, as illustrated in part C of Fig. 1. Upon receiving a success signal, MASV extracts the corresponding view and organizes it into a structured memory bank M = {(Mj , C j )}|M|  
+
+> j=1
+
+indexed by object category, where Mj denotes the stored view and Cj
+
+the associated Grounding DINO detection confidence. When the bank reaches its maximum capacity 
+
+Kmax , the entry with the lowest confidence is evicted to maintain memory quality. At inference time, when Grounding DINO issues a success signal, the MASV score is computed as the maximum cosine similarity between the current view Vt and each category-matched memory frame Mj (ϕ(·) denotes the visual feature encoder): 
+
+SMASV = max 
+
+> j∈{ 1,..., |M|}
+
+ϕ(Vt) · ϕ(Mj )
+
+∥ϕ(Vt)∥ ∥ ϕ(Mj )∥ (9) A trajectory is declared successful only when both the Grounding DINO signal fires and SMASV >τmem , constituting a dual-verification termination condition. When the memory bank is empty, MASV defaults to the standard policy; empirically, the bank is populated within the first 1–2 successful trajectories, minimizing cold-start impact. By grounding termination decisions in accumulated episodic memory rather than instantaneous observation matching, MASV substantially reduces false-positive stops and improves long-horizon task completion. Ultimately, this validates that open-world navigation requires more than instantaneous matching. A dual-verification mechanism via episodic memory is pivotal for suppressing prevalent single-step decision hallucinations and false-positive terminations. 6Continued flight (b) Revised protocol Down Front Target 
+
+> “Collision” flag triggered
+> (a) Original protocol Down
+> Small downward-view depth change
+
+Figure 2: Qualitative comparison of evaluation protocols. (a) A small downward-view depth change triggers the original evaluator’s “collision” flag. (b) The revised protocol permits continued flight toward the target. The images show RGB observations; the criterion operates on depth changes. Trajectory: 72ed8c87-fc62-4057-9f1d-0ce91813bd3d. 
+
+3.4 Benchmark enhancement 
+
+The revised collision detection logic operates on three complementary conditions, any of which constitutes a collision event: (1) a direct collision signal from the simulation environment; (2) the obstacle occupancy ratio Rc of any single view exceeding 10% at depth below 1 unit; and (3) the simultaneous satisfaction of all five depth views falling below τcoll , targeting the systematic false-positive case identified in the original benchmark where downward depth alone triggered spurious collisions during normal horizontal flight. Condition (3) replaces the original single-view logic and is formalized as: Collision = 1
+
+
+
+Ssim ∨ max  
+
+> c∈C
+
+Rc > 0.10 ∨ max  
+
+> c∈C
+
+∆Dc < τ coll 
+
+
+
+(10) Notably, the benchmark revision was designed based solely on physical simulation logic and was finalized before any model evaluation was conducted, ensuring that the correction protocol is model-agnostic. In the appendix, we provide a quantitative comparison of collision event frequencies under the original and revised protocols, together with concrete case studies illustrating the false-positive scenarios corrected by this revision. Figure 2 illustrates the difference in termination behavior: the original evaluator raises its “collision” flag during ongoing flight, whereas the revised protocol allows the UAV to continue toward the target. Additional qualitative examples are provided in Appendix F. 
+
+## 4 Experiments 
+
+4.1 Experimental setup Datasets. To evaluate the performance in VLN tasks, we utilize the OpenUAV dataset as our primary benchmark. This dataset comprises 12,149 high-quality, human-collected trajectories. For each trajectory, the dataset provides a comprehensive suite of multimodal data, including five-view RGB and depth images (front, left, right, down, and rear), precise UAV coordinates, action spaces per step, and detailed object descriptions. The trajectory lengths predominantly range from 50 to 500 meters. Based on this, we categorize task difficulty by a 250-meter threshold, where paths under 250 meters are classified as ’easy’ and those exceeding it as ’difficult’. Featuring diverse targets such as humans, vehicles, and animals, so that the dataset closely replicates real-world environments. 
+
+Evaluation Metrics. To comprehensively evaluate navigation performance, we employ four stan-dard metrics: Navigation Error (NE), Success Rate (SR), Oracle Success Rate (OSR), and Success 7Table 1: Results on Test Unseen Object. ‘*’ denotes evaluation under the revised protocol. Other results are reproduced from LongFly [12]. STEMFly entries show the mean (upper line) and ±
+
+standard deviation (lower line) over three runs. Results without error bars are from single runs. Method Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑                                                              
+
+> TravelUAV 118.11 22.42 46.90 20.51 86.12 24.40 49.28 22.03 134.03 21.43 45.71 19.75 LongFly(BS) 96.13 23.84 37.83 20.96 68.06 26.37 42.28 22.16 98.84 23.57 37.25 21.49 NavFoM 108.04 29.83 47.99 27.20 70.51 32.54 50.72 29.54 133.01 28.03 46.18 25.64
+> STEMFly 108.86
+> ±1.32
+> 30.31
+> ±0.40
+> 48.38
+> ±0.33
+> 26.83
+> ±0.43
+> 73.97
+> ±1.68
+> 33.01
+> ±0.48
+> 50.88
+> ±0.55
+> 28.37
+> ±0.44
+> 126.22
+> ±2.61
+> 28.97
+> ±0.77
+> 47.14
+> ±0.71
+> 26.05
+> ±0.80
+> TravelUAV* 80.26 36.25 60.89 31.79 44.52 42.11 70.33 35.92 98.05 33.33 56.19 29.74 LongFly* 66.74 43.87 64.56 38.39 54.84 38.01 56.84 31.36 57.07 50.25 74.16 45.27 STEMFly *72.67
+> ±1.59
+> 43.03
+> ±0.49
+> 67.83
+> ±1.21
+> 37.90
+> ±0.21
+> 47.22
+> ±5.02
+> 48.17
+> ±1.81
+> 71.61
+> ±1.99
+> 41.13
+> ±1.72
+> 85.34
+> ±2.01
+> 40.48
+> ±1.33
+> 65.95
+> ±1.67
+> 36.30
+> ±1.04
+
+weighted by Path Length (SPL). These metrics are firmly established as benchmarks in both in-door and outdoor VLN research, providing a robust and accurate assessment of a method’s spatial reasoning and instruction-following capabilities. 
+
+Repeated-run evaluation. We evaluate STEMFly over three independent runs on both Test Unseen Object and Test Unseen Map under the original and revised protocols. The comparison tables report the mean and standard deviation for STEMFly, while baseline results retain their reported or reproduced point estimates. 
+
+Comparison Methods. We conduct extensive evaluations on unseen maps and unseen object trajectories to benchmark our proposed method against current approaches: • TravelUAV: A hierarchical navigation framework that leverages a Multimodal Large Language Model to generate continuous 6-DOF trajectories by fusing multi-view visual inputs, task descrip-tions, and dynamic assistant guidance to achieve precise aerial object search. • NavFoM [23]: A cross-embodiment and cross-task navigation foundation model that employs a unified transformer-based architecture to process multimodal inputs and generate generalized navigation plans across diverse robotic platforms and task horizons. • LongFly: A spatiotemporal context modeling framework for long-horizon UAV VLN that distills fragmented historical observations into compact, structured representations to achieve stable path planning and precise semantic alignment in complex environments. LongFly(BS) is the version without spatiotemporal context integration and can be seen as TravelUAV with Qwen-2.5-3b. 
+
+4.2 Experiment Results 4.2.1 Results on test unseen object Results on Original Benchmark. The evaluation results are summarized in Table 1. To isolate the contribution of architectural design from backbone capacity, we first compare STEMFly against LongFly(BS)—a strong baseline that adopts the substantially more capable Qwen-2.5-3B backbone while retaining no dedicated spatiotemporal or memory modules. Despite operating on the consider-ably weaker LLaVA-1.5-7B backbone, STEMFly achieves an SR of 30.31% against LongFly(BS)’s 23.84%, a margin of +6.47% . In contrast, upgrading the backbone alone from LLaVA-1.5-7B (TravelUAV, 22.42%) to Qwen-2.5-3B (LongFly(BS), 23.84%) yields only +1.42%. This controlled comparison directly demonstrates that modular contextual grounding constitutes a more effective performance axis than backbone scaling, and that STEMFly’s gains are attributable to its architectural design rather than model capacity. Compared to the direct baseline TravelUAV, STEMFly achieves comprehensive performance gains, with improvements of 7.89% in SR and 1.48% in OSR, alongside a reduction of 9.25 m in NE—confirming that holistic contextual grounding yields consistent gains across both path quality and termination precision. Compared with NavFoM’s reported results, STEMFly achieves higher mean SR and OSR by 0.48 and 0.39 percentage points, respectively. NavFoM retains a lower NE and a higher SPL on the Full split. Regarding the full LongFly model, we note that it combines both an upgraded backbone (Qwen-2.5-3B) and dedicated spatiotemporal 8Table 2: Results on Test Unseen Map. ‘*’ denotes evaluation under the revised protocol. Other results are reproduced from LongFly [12]. Method Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑                                                              
+
+> TravelUAV 138.80 4.18 20.77 3.84 102.94 4.63 22.82 4.24 189.46 3.53 17.88 3.28 NavFoM 125.10 6.30 18.95 5.68 102.41 6.77 20.07 6.04 170.58 5.36 15.71 4.97 LongFly(BS) 112.61 7.52 20.98 6.38 79.97 10.40 25.91 8.66 156.24 3.66 14.39 3.32
+> STEMFly 133.31
+> ±4.51
+> 6.82
+> ±0.64
+> 19.17
+> ±1.25
+> 5.98
+> ±0.66
+> 100.38
+> ±4.50
+> 7.37
+> ±0.63
+> 21.27
+> ±1.96
+> 6.28
+> ±0.67
+> 179.85
+> ±5.12
+> 6.05
+> ±0.67
+> 16.20
+> ±0.38
+> 5.54
+> ±0.65
+> TravelUAV* 108.45 9.29 32.36 7.93 80.95 10.52 37.08 8.84 147.33 7.56 25.69 6.65 LongFly* 108.32 11.27 30.27 9.32 78.56 12.96 34.31 10.32 148.10 9.02 24.88 7.98 STEMFly* 100.58
+> ±3.42
+> 9.85
+> ±0.34
+> 37.06
+> ±0.91
+> 8.62
+> ±0.34
+> 75.53
+> ±1.84
+> 10.99
+> ±0.84
+> 41.77
+> ±0.27
+> 9.41
+> ±0.75
+> 135.98
+> ±5.92
+> 8.23
+> ±0.38
+> 30.39
+> ±1.96
+> 7.50
+> ±0.28
+
+compression modules, making a direct comparison conflate two independent factors. STEMFly’s competitive performance relative to LongFly under this compound advantage further underscores the efficacy of our approach, though we refrain from claiming superiority given the backbone disparity. 
+
+Results under the Revised Protocol. We further evaluate STEMFly under the corrected benchmark protocol, with results reported in Table 1. Under this more rigorous evaluation, our framework yields substantial and consistent gains across all primary metrics: 6.78% in SR, 6.94% in OSR, and 6.11% in SPL, accompanied by a NE reduction of 7.59 m—indicating that the original evaluation criterion had suppressed the measurable benefit of reliable termination modeling, which our corrected protocol now faithfully captures. Notably, STEMFly achieves performance comparable to LongFly equipped with the Qwen-2.5-3B backbone, despite being built upon the considerably weaker LLaVA-1.5-7B. This result suggests that our proposed multi-modal augmentation and episodic memory strategies effectively compensate for backbone limitations, providing gains that are orthogonal to model scaling. 
+
+4.2.2 Results on test unseen map Results on Original Benchmark. As shown in Table 2, STEMFly outperforms TravelUAV on SR and SPL by 2.64% and 2.14% , respectively, and further surpasses NavFoM on both metrics. On the Full Test Unseen Map split, STEMFly achieves an SR of 6.82 ±0.64 % under the original protocol and 
+
+9.85 ± 0.34 % under the revised protocol. These repeated runs quantify the variability of STEMFly, while comparisons with other methods use their reported point estimates. The original-protocol mean SR remains below LongFly(BS)’s 7.52%. Here, TravelUAV † denotes our reproduction using the authors’ code updated after acceptance; it yields an SR of 4.70%, compared with the 4.18% reported in their paper. This code update explains the discrepancy with the published result. Under equal reproduction conditions, STEMFly surpasses TravelUAV † across all metrics (see Appendix E). 
+
+Results under the Revised Protocol. Under the corrected evaluation protocol, STEMFly consis-tently outperforms TravelUAV across all metrics on all three splits (Full, Easy, and Hard). Most notably, STEMFly achieves the highest OSR of 37.06% and the lowest NE of 100.58 m on the Full split, with the OSR improvement over TravelUAV (+4.70%) directly corroborating the effectiveness of MASV in reducing false-positive terminations. Despite the generation gap between LLaVA-1.5-7B and the Qwen-2.5-3B backbone used by LongFly, STEMFly surpasses LongFly on both NE and OSR, and remains competitive on SR and SPL, further reinforcing that STEMFly’s gains are attributable to architectural modules rather than base model capacity. 
+
+4.3 Ablation study 
+
+Table 3 presents a comprehensive ablation study examining both individual module contributions and their synergistic interactions. When each module is integrated independently into TravelUAV*, SAPI, TDFS, and MASV individually yield SR improvements of 1.91% , 2.54% , and 2.54% , respectively, confirming that each module addresses a distinct and complementary performance bottleneck. The in-system perspective—obtained by removing each module from the full STEMFly*—further reveals 9Table 3: Module ablation study. ‘*’ denotes evaluation under the revised protocol. Method Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑                                                                                     
+
+> TravelUAV* 80.26 36.25 60.89 31.79 44.52 42.11 70.33 35.92 98.05 33.33 56.19 29.74 w/ SAPI* 82.28 38.16 61.84 33.26 48.05 43.06 69.38 37.03 99.31 35.71 58.10 31.38 w/ TDFS* 81.24 38.79 62.48 33.80 48.72 41.63 68.90 35.39 97.42 37.38 59.29 33.01 w/ MASV* 80.99 38.79 62.64 34.01 46.31 42.58 70.81 36.98 98.25 36.90 58.57 32.53 w/o SAPI* 80.04 40.06 63.91 35.31 47.88 41.15 68.90 35.49 96.04 39.52 61.43 35.23 w/o TDFS* 74.32 41.18 64.55 36.57 43.53 45.45 72.25 40.20 89.64 39.05 60.71 34.76 w/o MASV* 74.61 39.75 65.02 35.10 45.27 43.06 71.29 37.23 89.21 38.10 61.90 34.04
+> STEMFly* 72.67
+> ±1.59
+> 43.03
+> ±0.49
+> 67.83
+> ±1.21
+> 37.90
+> ±0.21
+> 47.22
+> ±5.02
+> 48.17
+> ±1.81
+> 71.61
+> ±1.99
+> 41.13
+> ±1.72
+> 85.34
+> ±2.01
+> 40.48
+> ±1.33
+> 65.95
+> ±1.67
+> 36.30
+> ±1.04
+
+their contextual contributions: MASV delivers the largest SR gain ( +3.28% ), followed by SAPI (+2.97% ) and TDFS ( +1.85% ). Of particular note is TDFS’s contribution profile. In isolation, TDFS achieves SR gains comparable to MASV (+2.54% vs. +2.54%), yet its in-system contribution is relatively lower (+1.85% vs. +3.28% for MASV). We attribute this gap to a train-inference distribution shift: the backbone navigation model is fine-tuned exclusively on single-frame inputs, and TDFS’s dynamic extension of the context window to multiple diverse historical frames moves the input distribution away from the training regime. This mismatch constrains TDFS’s marginal contribution within a jointly optimized system, independent of any functional overlap with SAPI or MASV—a hypothesis supported by the fact that removing TDFS from the full system reduces SR on all three splits. Critically, we strategically accept this as the cost of plug-and-play deployability: by forgoing multi-frame fine-tuning, TDFS can be seamlessly integrated into any existing UAV-VLN architecture without retraining. We anticipate that targeted multi-frame fine-tuning would substantially increase TDFS’s in-system contribution, which we leave as a promising direction for future work. The plug-and-play nature of all three STEMFly modules enables immediate deployment on any existing UAV-VLN backbone without architectural modification or additional fine-tuning. This deployment flexibility, combined with the SR gains observed on the Full split across the evaluated module configurations, establishes modular contextual grounding as a practical and backbone-agnostic improvement paradigm for real-world UAV navigation. 
+
+## 5 Conclusion 
+
+We presented STEMFly, a unified UAV-VLN framework that enhances long-horizon navigation by fusing multimodal features, reducing temporal redundancy, and incorporating self-verification to ensure decision reliability. We also corrected a systematic collision-detection flaw in the OpenUAV benchmark, releasing a revised evaluation protocol for fair comparison. Experiments show that STEMFly consistently outperforms strong baselines, and controlled comparisons confirm that these gains stem from architectural innovations rather than increased backbone capacity, establishing an improvement direction orthogonal to model scaling. 
+
+## Acknowledgements 
+
+This work was supported in part by the China Postdoctoral Science Foundation (Grant No. 2026M794775), the Beijing Natural Science Foundation (Grant No. 4262074), the Shenzhen Science and Technology Program (Grant No. KQTD20251201091717003), the Guangdong Provincial Key Laboratory of Artificial General Intelligence and Large Models (Grant No. 2026B1212010005), the National Natural Science Foundation of China (Grant No. 62536003), and the Major Key Project of Pengcheng Laboratory (Grant No. PCL2025A14). The authors declare no competing interests. 10 References 
+
+[1] Peter Anderson, Qi Wu, Damien Teney, Jake Bruce, Mark Johnson, Niko Sünderhauf, Ian Reid, Stephen Gould, and Anton van den Hengel. Vision-and-Language Navigation: Interpreting Visually-Grounded Navigation Instructions in Real Environments. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition , pages 3674–3683, 2018. [2] Peter Anderson, Ayush Shrivastava, Joanne Truong, Arjun Majumdar, Devi Parikh, Dhruv Batra, and Stefan Lee. Sim-to-Real Transfer for Vision-and-Language Navigation. In Conference on Robot Learning , volume 155, pages 671–681. PMLR, 2021. [3] Gedas Bertasius, Heng Wang, and Lorenzo Torresani. Is Space-Time Attention All You Need for Video Understanding? In Proceedings of the 38th International Conference on Machine Learning , volume 139, pages 813–824. PMLR, 2021. [4] Hengxing Cai, Jinhan Dong, Jingjun Tan, Jingcheng Deng, Sihang Li, Zhifeng Gao, Haidong Wang, Zicheng Su, Agachai Sumalee, and Renxin Zhong. FlightGPT: Towards Generalizable and Interpretable UAV Vision-and-Language Navigation with Vision-Language Models. In 
+
+Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing ,pages 6670–6687, 2025. [5] Shizhe Chen, Pierre-Louis Guhur, Makarand Tapaswi, Cordelia Schmid, and Ivan Laptev. Think Global, Act Local: Dual-Scale Graph Transformer for Vision-and-Language Navigation. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 16537–16547, 2022. [6] Danny Driess, Fei Xia, Mehdi S. M. Sajjadi, Corey Lynch, Aakanksha Chowdhery, Brian Ichter, Ayzaan Wahid, Jonathan Tompson, Quan Vuong, Tianhe Yu, Wenlong Huang, Yevgen Chebotar, Pierre Sermanet, Daniel Duckworth, Sergey Levine, Vincent Vanhoucke, Karol Hausman, Marc Toussaint, Klaus Greff, Andy Zeng, Igor Mordatch, and Pete Florence. PaLM-E: An Embodied Multimodal Language Model. In Proceedings of the 40th International Conference on Machine Learning , volume 202, pages 8469–8488. PMLR, 2023. [7] Yue Fan, Winson Chen, Tongzhou Jiang, Chun Zhou, Yi Zhang, and Xin Wang. Aerial Vision-and-Dialog Navigation. In Findings of the Association for Computational Linguistics: ACL 2023 , pages 3043–3061, 2023. [8] Kuan Fang, Alexander Toshev, Li Fei-Fei, and Silvio Savarese. Scene Memory Transformer for Embodied Agents in Long-Horizon Tasks. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 538–547, 2019. [9] Yunpeng Gao, Zhigang Wang, Pengfei Han, Linglin Jing, Dong Wang, and Bin Zhao. Exploring Spatial Representation to Enhance LLM Reasoning in Aerial Vision-Language Navigation. 
+
+arXiv preprint arXiv:2410.08500 , 2024. [10] Rohit Girdhar, Alaaeldin El-Nouby, Zhuang Liu, Mannat Singh, Kalyan Vasudev Alwala, Armand Joulin, and Ishan Misra. ImageBind: One Embedding Space To Bind Them All. In 
+
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 15180–15190, 2023. [11] Yicong Hong, Qi Wu, Yuankai Qi, Cristian Rodriguez-Opazo, and Stephen Gould. VLN BERT: A Recurrent Vision-and-Language BERT for Navigation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 1643–1653, 2021. [12] Wen Jiang, Li Wang, Kangyao Huang, Wei Fan, Jinyuan Liu, Shaoyu Liu, Hongwei Duan, Bin Xu, and Xiangyang Ji. LongFly: Long-Horizon UAV Vision-and-Language Navigation with Spatiotemporal Context Integration. arXiv preprint arXiv:2512.22010 , 2025. [13] Jacob Krantz, Erik Wijmans, Arjun Majumdar, Dhruv Batra, and Stefan Lee. Beyond the Nav-Graph: Vision-and-Language Navigation in Continuous Environments. In European Conference on Computer Vision 2020 , pages 104–120. Springer, 2020. 11 [14] Jungdae Lee, Taiki Miyanishi, Shuhei Kurita, Koya Sakamoto, Daichi Azuma, Yutaka Matsuo, and Nakamasa Inoue. CityNav: A Large-Scale Dataset for Real-World Aerial Navigation. In 
+
+Proceedings of the IEEE/CVF International Conference on Computer Vision , pages 5912–5922, 2025. [15] Tianshun Li, Tianyi Huai, Zhen Li, Yichun Gao, Haoang Li, and Xinhu Zheng. SkyVLN: Vision-and-Language Navigation and NMPC Control for UAVs in Urban Environments. In 
+
+2025 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , pages 17199–17206. IEEE, 2025. [16] Shilong Liu, Zhaoyang Zeng, Tianhe Ren, Feng Li, Hao Zhang, Jie Yang, Qing Jiang, Chunyuan Li, Jianwei Yang, Hang Su, Jun Zhu, and Lei Zhang. Grounding DINO: Marrying DINO with Grounded Pre-training for Open-Set Object Detection. In European Conference on Computer Vision 2024 , volume 15105 of Lecture Notes in Computer Science , pages 38–55. Springer Nature Switzerland, 2025. doi: 10.1007/978-3-031-72970-6_3. [17] Shubo Liu, Hongsheng Zhang, Yuankai Qi, Peng Wang, Yanning Zhang, and Qi Wu. AerialVLN: Vision-and-Language Navigation for UAVs. In Proceedings of the IEEE/CVF International Conference on Computer Vision , pages 15384–15394, 2023. [18] So Yeon Min, Devendra Singh Chaplot, Pradeep Ravikumar, Yonatan Bisk, and Ruslan Salakhut-dinov. FILM: Following Instructions in Language with Modular Methods. In International Conference on Learning Representations , 2022. [19] Alexander Pashevich, Cordelia Schmid, and Chen Sun. Episodic Transformer for Vision-and-Language Navigation. In Proceedings of the IEEE/CVF International Conference on Computer Vision , pages 15942–15952, 2021. [20] Oleg Sautenkov, Yasheerah Yaqoot, Artem Lykov, Muhammad Ahsan Mustafa, Grik Tade-vosyan, Aibek Akhmetkazy, Miguel Altamirano Cabrera, Mikhail Martynov, Sausar Karaf, and Dzmitry Tsetserukou. UAV-VLA: Vision-Language-Action System for Large Scale Aerial Mission Generation. In 2025 20th ACM/IEEE International Conference on Human-Robot Interaction (HRI) , pages 1588–1592. IEEE, 2025. [21] Xiangyu Wang, Donglin Yang, Ziqin Wang, Hohin Kwan, Jinyu Chen, Wenjun Wu, Hongsheng Li, Yue Liao, and Si Liu. Towards Realistic UAV Vision-Language Navigation: Platform, Benchmark, and Methodology. In International Conference on Learning Representations , 2025. [22] Stephan Weiss, Markus W. Achtelik, Margarita Chli, and Roland Siegwart. Versatile Dis-tributed Pose Estimation and Sensor Self-Calibration for an Autonomous MAV. In 2012 IEEE International Conference on Robotics and Automation , pages 31–38, 2012. doi: 10.1109/ICRA.2012.6225002. [23] Jiazhao Zhang, Anqi Li, Yunpeng Qi, Minghan Li, Jiahang Liu, Shaoan Wang, Haoran Liu, Gengze Zhou, Yuze Wu, Xingxing Li, Yuxin Fan, Wenjun Li, Zhibo Chen, Fei Gao, Qi Wu, Zhizheng Zhang, and He Wang. Embodied Navigation Foundation Model. In International Conference on Learning Representations , 2026. [24] Weichen Zhang, Chen Gao, Shiquan Yu, Ruiying Peng, Baining Zhao, Qian Zhang, Jinqiang Cui, Xinlei Chen, and Yong Li. CityNavAgent: Aerial Vision-and-Language Navigation with Hierarchical Semantic Planning and Global Memory. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pages 31292–31309, 2025. [25] Xinyuan Zhang, Yonglin Tian, Fei Lin, Yue Liu, Jing Ma, Xiao Wang, Kornélia Sára Szatmáry, and Fei-Yue Wang. LogisticsVLN: Vision-Language Navigation for Low-Altitude Terminal Delivery Based on Agentic UAVs. In 2025 IEEE 28th International Conference on Intelligent Transportation Systems (ITSC) , pages 4437–4442. IEEE, 2025. [26] Gengze Zhou, Yicong Hong, and Qi Wu. NavGPT: Explicit Reasoning in Vision-and-Language Navigation with Large Language Models. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 38, pages 7641–7649, 2024. 12 A Limitations 
+
+While STEMFly demonstrates superior performance, we identify the following limitations that warrant future exploration: 
+
+Sim-to-Real Gap and Stochastic Noise. Our evaluations are conducted within high-fidelity AirSim environments. However, transitioning to real-world deployment presents a significant domain gap, including stochastic environmental disturbances (e.g., wind gusts) and sensor-level noise. Future efforts will focus on fine-tuning STEMFly via domain randomization and conducting field tests on physical UAV platforms to validate its robustness in unconstrained outdoor settings. 
+
+Trade-off Between Modularity and Global Alignment. STEMFly is designed as a modular, training-free framework, ensuring it is "plug-and-play" and backbone-agnostic. While this modularity significantly reduces the computational burden by avoiding expensive re-training, it may introduce a trade-off: a potential lack of deep, end-to-end task-specific alignment between the LLM and the sensor-grounding modules. Exploring light-weight parameter-efficient fine-tuning (e.g., LoRA) to further bridge the gap between general-purpose reasoning and specialized UAV control signals represents a promising direction. 
+
+Hardware-Specific Energy Optimization. Although our benchmarks on the NVIDIA A100 show a small incremental memory footprint, energy consumption on edge-computing devices (e.g., NVIDIA Jetson series) remains to be fully explored. Given that UAV missions are strictly battery-constrained, further optimizations such as INT8/FP16 quantization or structural pruning for the 7B backbone are essential for long-endurance autonomous flight. 
+
+## B Implementation Details and Hyperparameters 
+
+All experiments are conducted on an NVIDIA A100-PCIE-40GB GPU. For each target object, we set the image sampling interval to 4 steps and the maximum memory capacity to 5 frames. To ensure reproducibility and fairness, key hyperparameters are configured based on empirical validation or the original benchmark’s defaults: (1) Memory matching threshold : 0.4 (determined via training set averages); (2) History block grid size : 4 × 4 (to maintain consistency with visual encoding); (3) History similarity threshold : 0.80; (4) Relative altitude constraints : [Hmin , H max ] = [10 , 15] 
+
+meters above the takeoff position (tailored to typical obstacle heights in the dataset); (5) Depth warning threshold : 5 meters (aligned with the maximum step displacement); (6) Maximum memory capacity : 5 frames (designed to accommodate approximately three successful trajectories, typically yielding 1–2 informative images each). All other hyperparameters follow the original implementations to guarantee a fair comparison. With a single A100(40GB), it commonly takes 48 hours to evaluate the test unseen object split under the revised protocol and 36 hours under the original protocol. When it comes to the test unseen map split, the numbers are 18 hours and 60 hours respectively. 13 B.1 Hyperparameter Sensitivity 
+
+Tables 4–7 summarize sensitivity to the total number of TDFS input frames, MASV memory capacity, relative altitude bounds, and the depth warning threshold. All results use the revised protocol on Test Unseen Object. Each analysis varies one hyperparameter while holding the others at their default values; the default configuration is highlighted in blue. Table 4: Sensitivity to the total number of input frames in TDFS. K counts the selected historical frames and the current frame. Results use the revised protocol on Test Unseen Object. The default setting is highlighted in blue. Frames K Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑
+
+1 82.16 41.02 62.32 36.02 53.16 46.89 68.42 40.17 96.59 38.10 59.29 33.95 2 76.46 41.02 65.66 35.95 52.75 46.89 69.38 39.84 88.26 38.10 63.81 34.01 4 72.67 
+
+±1.59 
+
+43.03 
+
+±0.49 
+
+67.83 
+
+±1.21 
+
+37.90 
+
+±0.21 
+
+47.22 
+
+±5.02 
+
+48.17 
+
+±1.81 
+
+71.61 
+
+±1.99 
+
+41.13 
+
+±1.72 
+
+85.34 
+
+±2.01 
+
+40.48 
+
+±1.33 
+
+65.95 
+
+±1.67 
+
+36.30 
+
+±1.04 
+
+8 72.01 41.65 65.34 36.61 44.83 47.37 69.86 40.35 85.53 38.81 63.10 34.75 Table 5: Sensitivity to the memory capacity in MASV. The capacity is measured in frames. Results use the revised protocol on Test Unseen Object. The default setting is highlighted in blue. 
+
+Kmax 
+
+Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑
+
+3 76.38 41.49 65.18 36.49 48.36 50.72 71.77 43.75 90.32 36.90 61.90 32.87 5 72.67 
+
+±1.59 
+
+43.03 
+
+±0.49 
+
+67.83 
+
+±1.21 
+
+37.90 
+
+±0.21 
+
+47.22 
+
+±5.02 
+
+48.17 
+
+±1.81 
+
+71.61 
+
+±1.99 
+
+41.13 
+
+±1.72 
+
+85.34 
+
+±2.01 
+
+40.48 
+
+±1.33 
+
+65.95 
+
+±1.67 
+
+36.30 
+
+±1.04 
+
+7 78.68 40.22 66.14 35.29 51.67 49.28 73.21 42.30 92.12 35.71 62.62 31.80 Table 6: Sensitivity to the relative altitude bounds. Results use the revised protocol on Test Unseen Object. The default setting is highlighted in blue. Altitude (m) Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑
+
+[5 , 10] 73.91 42.45 66.93 37.46 46.78 48.33 70.81 41.25 87.42 39.52 65.00 35.57 
+
+[10 , 15] 72.67 
+
+±1.59 
+
+43.03 
+
+±0.49 
+
+67.83 
+
+±1.21 
+
+37.90 
+
+±0.21 
+
+47.22 
+
+±5.02 
+
+48.17 
+
+±1.81 
+
+71.61 
+
+±1.99 
+
+41.13 
+
+±1.72 
+
+85.34 
+
+±2.01 
+
+40.48 
+
+±1.33 
+
+65.95 
+
+±1.67 
+
+36.30 
+
+±1.04 [15 , 20] 74.78 42.29 67.73 38.14 49.52 49.28 71.29 41.99 87.35 38.81 65.95 36.23 Table 7: Sensitivity to the depth warning threshold. Results use the revised protocol on Test Unseen Object. The default setting is highlighted in blue. Threshold (m) Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑
+
+3 74.47 41.65 66.45 36.45 46.79 46.41 69.86 39.39 88.25 39.29 64.76 34.99 5 72.67 
+
+±1.59 
+
+43.03 
+
+±0.49 
+
+67.83 
+
+±1.21 
+
+37.90 
+
+±0.21 
+
+47.22 
+
+±5.02 
+
+48.17 
+
+±1.81 
+
+71.61 
+
+±1.99 
+
+41.13 
+
+±1.72 
+
+85.34 
+
+±2.01 
+
+40.48 
+
+±1.33 
+
+65.95 
+
+±1.67 
+
+36.30 
+
+±1.04 
+
+7 73.16 41.81 66.61 36.72 46.86 47.37 71.29 40.51 86.24 39.05 64.29 34.83 14 C GPU Memory Consumption 
+
+Table 8 details the VRAM footprint. While the base LLaVA-1.5-7B requires ∼18.8 GB for initial loading, STEMFly ( K = 4 ) introduces a negligible increment of only 24 MB ( ∼0.1%). Even at 
+
+K = 16 , VRAM growth is strictly bounded at 72 MB. These results confirm that our modular contextual grounding is a hardware-friendly paradigm for resource-constrained UAVs, providing substantial performance gains without the memory explosion typical of long-sequence multimodal transformers. In a real evaluation, there is another simulator memory consumption of around 2.0 GB. There exists fluctuation between different maps, so a GPU with at least 24 GB is required for reproducing our work, as is the case for our baseline, or 2 GPUs with 20GB may be feasible but not recommended. Table 8: VRAM Consumption Analysis. We report the peak Video RAM (VRAM) usage during inference. ∆ VRAM denotes the incremental memory consumption compared to the single-frame baseline ( K = 1 ). 
+
+Configuration Base (MB) Full VRAM (MB) ∆ VRAM (MB) 
+
+K = 1 (Baseline) 18854 19492 -
+
+K = 4 (STEMFly ) 18888 19516 +24 
+
+K = 8 18910 19530 +38 
+
+K = 16 18910 19564 +72 
+
+## D Failure Mode Analysis 
+
+As illustrated in Fig. 3, we provide a detailed statistical breakdown of trajectory outcomes to analyze the underlying causes of navigation failure. Upon rectifying the systematic benchmark inconsistencies, the Success Rate (SR) increases significantly from 30.7% to 43.6%, while the Oracle Success Rate (OSR) rises from 48.5% to 69.2%. Crucially, the rate of incorrect predictions is halved (from 5.2% to 2.4%), and collisions are substantially reduced from 40.5% to 22.4%. These results provide empirical evidence that the corrected evaluation protocol is essential for a truthful assessment of model capability. STEMFly 
+
+> 43.6%
+> success
+> 25.8%
+> oracle success
+> 2.4%
+> wrong predict
+> 22.4%
+> collision
+> 5.8%
+> distance increase
+> 30.7% 17.8% 5.2% 40.5% 5.8%
+> STEMFly*
+
+Figure 3: Breakdown of failure reasons across different experimental settings. 15 E Extended Results on Test Unseen Datasets 
+
+We further evaluate STEMFly on the Test Unseen Map and Test Unseen Object splits. 
+
+Test Unseen Map. As shown in Table 9, we compare our results against TravelUAV † (our re-production using the authors’ code updated after acceptance). While TravelUAV † shows a 0.52% improvement in SR, it suffers from a significant decline in OSR. In contrast, STEMFly consistently outperforms TravelUAV † across all metrics in the unseen map setting. Table 9: Results on Test Unseen Map. ‘*’ denotes evaluation under the revised protocol.‘ †’ denotes our reproduced results, other results are reproduced from LongFly [12]. Method Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑
+
+Random Action 202.98 0.00 0.00 0.00 158.46 0.00 0.00 0.00 265.88 0.00 0.00 0.00 Fixed Action 180.47 0.52 2.61 0.39 132.89 0.89 4.28 0.67 247.72 0.00 0.25 0.00 CMA 141.68 2.30 10.02 2.16 102.29 3.57 14.26 3.33 197.35 0.50 4.03 0.50 TravelUAV 138.80 4.18 20.77 3.84 102.94 4.63 22.82 4.24 189.46 3.53 17.88 3.28 TravelUAV † 140.57 4.70 15.76 3.97 105.99 5.17 18.18 4.38 189.42 4.03 12.34 3.40 NavFoM 125.10 6.30 18.95 5.68 102.41 6.77 20.07 6.04 170.58 5.36 15.71 4.97 LongFly(BS) 112.61 7.52 20.98 6.38 79.97 10.40 25.91 8.66 156.24 3.66 14.39 3.32 
+
+STEMFly 133.31 
+
+±4.51 
+
+6.82 
+
+±0.64 
+
+19.17 
+
+±1.25 
+
+5.98 
+
+±0.66 
+
+100.38 
+
+±4.50 
+
+7.37 
+
+±0.63 
+
+21.27 
+
+±1.96 
+
+6.28 
+
+±0.67 
+
+179.85 
+
+±5.12 
+
+6.05 
+
+±0.67 
+
+16.20 
+
+±0.38 
+
+5.54 
+
+±0.65 
+
+TravelUAV* 108.45 9.29 32.36 7.93 80.95 10.52 37.08 8.84 147.33 7.56 25.69 6.65 LongFly* 108.32 11.27 30.27 9.32 78.56 12.96 34.31 10.32 148.10 9.02 24.88 7.98 STEMFly* 100.58 
+
+±3.42 
+
+9.85 
+
+±0.34 
+
+37.06 
+
+±0.91 
+
+8.62 
+
+±0.34 
+
+75.53 
+
+±1.84 
+
+10.99 
+
+±0.84 
+
+41.77 
+
+±0.27 
+
+9.41 
+
+±0.75 
+
+135.98 
+
+±5.92 
+
+8.23 
+
+±0.38 
+
+30.39 
+
+±1.96 
+
+7.50 
+
+±0.28 
+
+Test Unseen Object. As shown in Table 10, performance on the unseen object split remains relatively stable, further validating the robust generalization capabilities of our proposed contextual grounding framework. Table 10: Results on Test Unseen Object. ‘*’ denotes evaluation under the revised protocol.‘ †’denotes our reproduced results, other results are reproduced from LongFly [12]. Method Full Easy Hard NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑ NE ↓ SR(%) ↑ OSR(%) ↑ SPL(%) ↑
+
+Random Action 260.14 0.16 0.16 0.16 174.10 0.48 0.48 0.48 302.96 0.00 0.00 0.00 Fixed Action 212.84 3.66 9.54 2.16 151.66 6.70 13.88 3.72 243.29 2.14 7.38 1.38 CMA 155.79 9.06 16.06 8.68 102.92 14.83 22.49 13.90 182.09 6.19 12.86 6.08 TravelUAV 118.11 22.42 46.90 20.51 86.12 24.40 49.28 22.03 134.03 21.43 45.71 19.75 TravelUAV † 117.25 24.64 45.95 21.45 83.75 26.32 49.76 23.83 133.92 23.81 44.05 20.26 NavFoM 108.04 29.83 47.99 27.20 70.51 32.54 50.72 29.54 133.01 28.03 46.18 25.64 LongFly(BS) 96.13 23.84 37.83 20.96 68.06 26.37 42.28 22.16 98.84 23.57 37.25 21.49 
+
+STEMFly 108.86 
+
+±1.32 
+
+30.31 
+
+±0.40 
+
+48.38 
+
+±0.33 
+
+26.83 
+
+±0.43 
+
+73.97 
+
+±1.68 
+
+33.01 
+
+±0.48 
+
+50.88 
+
+±0.55 
+
+28.37 
+
+±0.44 
+
+126.22 
+
+±2.61 
+
+28.97 
+
+±0.77 
+
+47.14 
+
+±0.71 
+
+26.05 
+
+±0.80 
+
+TravelUAV* 80.26 36.25 60.89 31.79 44.52 42.11 70.33 35.92 98.05 33.33 56.19 29.74 LongFly* 66.74 43.87 64.56 38.39 54.84 38.01 56.84 31.36 57.07 50.25 74.16 45.27 STEMFly * 72.67 
+
+±1.59 
+
+43.03 
+
+±0.49 
+
+67.83 
+
+±1.21 
+
+37.90 
+
+±0.21 
+
+47.22 
+
+±5.02 
+
+48.17 
+
+±1.81 
+
+71.61 
+
+±1.99 
+
+41.13 
+
+±1.72 
+
+85.34 
+
+±2.01 
+
+40.48 
+
+±1.33 
+
+65.95 
+
+±1.67 
+
+36.30 
+
+±1.04 
+
+16 F Qualitative Case Studies 
+
+We present selected qualitative examples illustrating the revised evaluation protocol, MASV, and SAPI. Figure 4 complements the protocol comparison in Fig. 2, while Figs. 5 and 6 illustrate termination verification and obstacle-aware navigation, respectively. 
+
+Evaluation protocol. Figure 4 shows an example in which the original evaluator’s “collision” flag prematurely terminates flight. The revised protocol allows the UAV to continue toward the target. Continued flight (b) Revised protocol Down Front Target 
+
+“Collision” flag triggered 
+
+(a) Original protocol Down 
+
+> Small downward-view depth change
+
+Figure 4: Additional example of the revised evaluation protocol. (a) A small downward-view depth change triggers the original evaluator’s “collision” flag. (b) Under the revised protocol, the UAV continues toward the target. The panels show RGB observations rather than depth maps. Trajectory: 47703e1e-b8bb-49d3-ba51-d07f7ecae00d. 17 MASV. In Fig. 5, an incorrect object triggers a candidate stop. MASV rejects this stop, allowing the UAV to continue toward the intended target. False-positive stop (a) Without MASV Front Wrong 
+
+> Target
+
+Continued 
+
+flight 
+
+(b) With MASV Front 
+
+> Target
+
+Down 
+
+Figure 5: MASV rejects a false-positive stop. (a) Without MASV, the UAV stops at an incorrect object. (b) MASV rejects this stop, allowing continued flight toward the target. Cyan and red boxes mark the incorrect object and the target, respectively. Trajectory: c35c6d3e-51dd-4f0a-a766-4004039d9d2b. 
+
+SAPI. Figure 6 contrasts navigation with and without sensor prompts near a bridge structure. With SAPI, the UAV follows a path past the structure and continues toward the target. Continued 
+
+flight (b) With SAPI Front (a) Without SAPI Front 
+
+> Target
+
+“Collision” flag triggered 
+
+Figure 6: SAPI supports obstacle-aware navigation. (a) The run without SAPI approaches a bridge cable and triggers the evaluator’s “collision” flag. (b) With SAPI, the UAV follows a different path past the bridge structure and continues toward the target. The red box marks the target. Trajectory: 2b562e4d-dcaf-4364-873a-544a613c99c3. 18 G Algorithms for TDFS and MASV 
+
+Detailed pseudocode for TDFS and MASV is provided in Algorithms 2 and 3, respectively. 
+
+Algorithm 2 Temporal-Diversity Frame Selection 
+
+1 def TDFS ( visual_sequence , K , patch_grid , tau ) : 
+
+2 # K counts the current observation and selected history . 
+
+3 valid_idx = get_valid_indices ( visual_sequence ) 
+
+4 if not valid_idx : 
+
+5 return [] 
+
+67 # Reserve one slot for the current observation . 
+
+8 t_cur = valid_idx [ -1] 
+
+9 if K <= 1: 
+
+10 return [ t_cur ] 
+
+11 if len ( valid_idx ) <= K : 
+
+12 return valid_idx 
+
+13 14 # Seed the history buffer with the earliest K -1 steps . 
+
+15 buffer = valid_idx [: K -1] 
+
+16 17 for t in valid_idx [K -1: -1]: 
+
+18 # Score diversity using only the front - view image at each step . 
+
+19 sims = [ MinPatchCosine ( visual_sequence [ t ][ ’ rgb ’ ][0] , 
+
+20 visual_sequence [ bj ][ ’ rgb ’ ][0] , patch_grid ) 
+
+21 for bj in buffer ] 
+
+22 23 # If novel to every buffered step , replace its closest match . 
+
+24 if max ( sims ) <= tau : 
+
+25 buffer [ argmax ( sims ) ] = t
+
+26 27 # Return history in time order , followed by the current step . 
+
+28 return sorted ( buffer ) + [ t_cur ] 
+
+Algorithm 3 Memory-Augmented Success Verification 
+
+1 def MASV_Verify ( det_flag , crops , map_name , object_name , 
+
+2 mem_bank , config ) : 
+
+3 # Verify a candidate stop proposed by the original policy . 
+
+4 if not det_flag : 
+
+5 return False 
+
+67 if not config . memory_enable : 
+
+8 return det_flag 
+
+910 if map_name is None or object_name is None : 
+
+11 return det_flag 
+
+12 13 # Choose the matching threshold for the current target category . 
+
+14 tau_o , _ = g e t _ m e m o r y _ m a t c h _ t h r e s h o l d ( 
+
+15 object_name , config . m e mo r y_ ma t ch _ th r es ho l d 
+
+16 )
+
+17 18 # Compare detected crops with memory for this map and category . 
+
+19 match , _ , has_mem = mem_bank . ma tch_d etecte d_cro ps ( 
+
+20 crops , map_name , object_name , threshold_override = tau_o 
+
+21 )
+
+22 23 if not has_mem : 
+
+24 return det_flag 
+
+25 26 # With memory , require both detection and a memory match . 
+
+27 return det_flag and match 
+
+19 NeurIPS Paper Checklist 
+
+1. Claims 
+
+Question: Do the main claims made in the abstract and introduction accurately reflect the paper’s contributions and scope? Answer: [Yes] Justification: All the claims in the abstract and introduction are accurately supported by experiment results (Sec. 4.2) and ablation experiment (Sec. 4.3). Limitations are discussed in Appendix A. Guidelines: • The answer [N/A] means that the abstract and introduction do not include the claims made in the paper. • The abstract and/or introduction should clearly state the claims made, including the contributions made in the paper and important assumptions and limitations. A [No] or [N/A] answer to this question will not be perceived well by the reviewers. • The claims made should match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings. • It is fine to include aspirational goals as motivation as long as it is clear that these goals are not attained by the paper. 2. Limitations 
+
+Question: Does the paper discuss the limitations of the work performed by the authors? Answer: [Yes] Justification: Limitations are discussed in Appendix A, including various aspects. Guidelines: • The answer [N/A] means that the paper has no limitation while the answer [No] means that the paper has limitations, but those are not discussed in the paper. • The authors are encouraged to create a separate “Limitations” section in their paper. • The paper should point out any strong assumptions and how robust the results are to violations of these assumptions (e.g., independence assumptions, noiseless settings, model well-specification, asymptotic approximations only holding locally). The authors should reflect on how these assumptions might be violated in practice and what the implications would be. • The authors should reflect on the scope of the claims made, e.g., if the approach was only tested on a few datasets or with a few runs. In general, empirical results often depend on implicit assumptions, which should be articulated. • The authors should reflect on the factors that influence the performance of the approach. For example, a facial recognition algorithm may perform poorly when image resolution is low or images are taken in low lighting. Or a speech-to-text system might not be used reliably to provide closed captions for online lectures because it fails to handle technical jargon. • The authors should discuss the computational efficiency of the proposed algorithms and how they scale with dataset size. • If applicable, the authors should discuss possible limitations of their approach to address problems of privacy and fairness. • While the authors might fear that complete honesty about limitations might be used by reviewers as grounds for rejection, a worse outcome might be that reviewers discover limitations that aren’t acknowledged in the paper. The authors should use their best judgment and recognize that individual actions in favor of transparency play an impor-tant role in developing norms that preserve the integrity of the community. Reviewers will be specifically instructed to not penalize honesty concerning limitations. 3. Theory assumptions and proofs 
+
+Question: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof? 20 Answer: [N/A] Justification: Our work does not include theoretical results. Guidelines: • The answer [N/A] means that the paper does not include theoretical results. • All the theorems, formulas, and proofs in the paper should be numbered and cross-referenced. • All assumptions should be clearly stated or referenced in the statement of any theorems. • The proofs can either appear in the main paper or the supplemental material, but if they appear in the supplemental material, the authors are encouraged to provide a short proof sketch to provide intuition. • Inversely, any informal proof provided in the core of the paper should be complemented by formal proofs provided in appendix or supplemental material. • Theorems and Lemmas that the proof relies upon should be properly referenced. 4. Experimental result reproducibility 
+
+Question: Does the paper fully disclose all the information needed to reproduce the main ex-perimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)? Answer: [Yes] Justification: Implementation details and hyperparameters are provided in Appendix B, and pseudocode is provided in Appendix G. The implementation and revised evaluation protocol are available through the code link in the abstract. Guidelines: • The answer [N/A] means that the paper does not include experiments. • If the paper includes experiments, a [No] answer to this question will not be perceived well by the reviewers: Making the paper reproducible is important, regardless of whether the code and data are provided or not. • If the contribution is a dataset and/or model, the authors should describe the steps taken to make their results reproducible or verifiable. • Depending on the contribution, reproducibility can be accomplished in various ways. For example, if the contribution is a novel architecture, describing the architecture fully might suffice, or if the contribution is a specific model and empirical evaluation, it may be necessary to either make it possible for others to replicate the model with the same dataset, or provide access to the model. In general. releasing code and data is often one good way to accomplish this, but reproducibility can also be provided via detailed instructions for how to replicate the results, access to a hosted model (e.g., in the case of a large language model), releasing of a model checkpoint, or other means that are appropriate to the research performed. • While NeurIPS does not require releasing code, the conference does require all submis-sions to provide some reasonable avenue for reproducibility, which may depend on the nature of the contribution. For example (a) If the contribution is primarily a new algorithm, the paper should make it clear how to reproduce that algorithm. (b) If the contribution is primarily a new model architecture, the paper should describe the architecture clearly and fully. (c) If the contribution is a new model (e.g., a large language model), then there should either be a way to access this model for reproducing the results or a way to reproduce the model (e.g., with an open-source dataset or instructions for how to construct the dataset). (d) We recognize that reproducibility may be tricky in some cases, in which case authors are welcome to describe the particular way they provide for reproducibility. In the case of closed-source models, it may be that access to the model is limited in some way (e.g., to registered users), but it should be possible for other researchers to have some path to reproducing or verifying the results. 5. Open access to data and code 
+
+21 Question: Does the paper provide open access to the data and code, with sufficient instruc-tions to faithfully reproduce the main experimental results, as described in supplemental material? Answer: [Yes] Justification: The dataset is public, and our implementation and revised evaluation protocol are available through the code link in the abstract. Experimental settings are provided in Appendix B. Guidelines: • The answer [N/A] means that paper does not include experiments requiring code. • Please see the NeurIPS code and data submission guidelines ( https://neurips.cc/ public/guides/CodeSubmissionPolicy ) for more details. • While we encourage the release of code and data, we understand that this might not be possible, so [No] is an acceptable answer. Papers cannot be rejected simply for not including code, unless this is central to the contribution (e.g., for a new open-source benchmark). • The instructions should contain the exact command and environment needed to run to reproduce the results. See the NeurIPS code and data submission guidelines ( https: //neurips.cc/public/guides/CodeSubmissionPolicy ) for more details. • The authors should provide instructions on data access and preparation, including how to access the raw data, preprocessed data, intermediate data, and generated data, etc. • The authors should provide scripts to reproduce all experimental results for the new proposed method and baselines. If only a subset of experiments are reproducible, they should state which ones are omitted from the script and why. • At submission time, to preserve anonymity, the authors should release anonymized versions (if applicable). • Providing as much information as possible in supplemental material (appended to the paper) is recommended, but including URLs to data and code is permitted. 6. Experimental setting/details 
+
+Question: Does the paper specify all the training and test details (e.g., data splits, hyperpa-rameters, how they were chosen, type of optimizer) necessary to understand the results? Answer: [Yes] Justification: The specification is in Appendix B. Guidelines: • The answer [N/A] means that the paper does not include experiments. • The experimental setting should be presented in the core of the paper to a level of detail that is necessary to appreciate the results and make sense of them. • The full details can be provided either with the code, in appendix, or as supplemental material. 7. Experiment statistical significance 
+
+Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments? Answer: [Yes] Justification: We report mean and sample standard deviation over three independent runs for STEMFly on both Test Unseen Object and Test Unseen Map under both protocols (Sec. 4.1 and comparison tables). Results without error bars are single-run point estimates. Guidelines: • The answer [N/A] means that the paper does not include experiments. • The authors should answer [Yes] if the results are accompanied by error bars, confidence intervals, or statistical significance tests, at least for the experiments that support the main claims of the paper. 22 • The factors of variability that the error bars are capturing should be clearly stated (for example, train/test split, initialization, random drawing of some parameter, or overall run with given experimental conditions). • The method for calculating the error bars should be explained (closed form formula, call to a library function, bootstrap, etc.) • The assumptions made should be given (e.g., Normally distributed errors). • It should be clear whether the error bar is the standard deviation or the standard error of the mean. • It is OK to report 1-sigma error bars, but one should state it. The authors should preferably report a 2-sigma error bar than state that they have a 96% CI, if the hypothesis of Normality of errors is not verified. • For asymmetric distributions, the authors should be careful not to show in tables or figures symmetric error bars that would yield results that are out of range (e.g., negative error rates). • If error bars are reported in tables or plots, the authors should explain in the text how they were calculated and reference the corresponding figures or tables in the text. 8. Experiments compute resources 
+
+Question: For each experiment, does the paper provide sufficient information on the com-puter resources (type of compute workers, memory, time of execution) needed to reproduce the experiments? Answer: [Yes] Justification: The related information is explained in Appendices B and C. Guidelines: • The answer [N/A] means that the paper does not include experiments. • The paper should indicate the type of compute workers CPU or GPU, internal cluster, or cloud provider, including relevant memory and storage. • The paper should provide the amount of compute required for each of the individual experimental runs as well as estimate the total compute. • The paper should disclose whether the full research project required more compute than the experiments reported in the paper (e.g., preliminary or failed experiments that didn’t make it into the paper). 9. Code of ethics 
+
+Question: Does the research conducted in the paper conform, in every respect, with the NeurIPS Code of Ethics https://neurips.cc/public/EthicsGuidelines ?Answer: [Yes] Justification: The research complies with the NeurIPS Code of Ethics. Guidelines: • The answer [N/A] means that the authors have not reviewed the NeurIPS Code of Ethics. • If the authors answer [No], they should explain the special circumstances that require a deviation from the Code of Ethics. • The authors should make sure to preserve anonymity (e.g., if there is a special consid-eration due to laws or regulations in their jurisdiction). 10. Broader impacts 
+
+Question: Does the paper discuss both potential positive societal impacts and negative societal impacts of the work performed? Answer: [N/A] Justification: There is no direct or indirect societal impact of the work performed. Guidelines: • The answer [N/A] means that there is no societal impact of the work performed. 23 • If the authors answer [N/A] or [No], they should explain why their work has no societal impact or why the paper does not address societal impact. • Examples of negative societal impacts include potential malicious or unintended uses (e.g., disinformation, generating fake profiles, surveillance), fairness considerations (e.g., deployment of technologies that could make decisions that unfairly impact specific groups), privacy considerations, and security considerations. • The conference expects that many papers will be foundational research and not tied to particular applications, let alone deployments. However, if there is a direct path to any negative applications, the authors should point it out. For example, it is legitimate to point out that an improvement in the quality of generative models could be used to generate Deepfakes for disinformation. On the other hand, it is not needed to point out that a generic algorithm for optimizing neural networks could enable people to train models that generate Deepfakes faster. • The authors should consider possible harms that could arise when the technology is being used as intended and functioning correctly, harms that could arise when the technology is being used as intended but gives incorrect results, and harms following from (intentional or unintentional) misuse of the technology. • If there are negative societal impacts, the authors could also discuss possible mitigation strategies (e.g., gated release of models, providing defenses in addition to attacks, mechanisms for monitoring misuse, mechanisms to monitor how a system learns from feedback over time, improving the efficiency and accessibility of ML). 11. Safeguards 
+
+Question: Does the paper describe safeguards that have been put in place for responsible release of data or models that have a high risk for misuse (e.g., pre-trained language models, image generators, or scraped datasets)? Answer: [N/A] Justification: Our work does not have such risks. Guidelines: • The answer [N/A] means that the paper poses no such risks. • Released models that have a high risk for misuse or dual-use should be released with necessary safeguards to allow for controlled use of the model, for example by requiring that users adhere to usage guidelines or restrictions to access the model or implementing safety filters. • Datasets that have been scraped from the Internet could pose safety risks. The authors should describe how they avoided releasing unsafe images. • We recognize that providing effective safeguards is challenging, and many papers do not require this, but we encourage authors to take this into account and make a best faith effort. 12. Licenses for existing assets 
+
+Question: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected? Answer: [Yes] Justification: All datasets we use are properly cited. Guidelines: • The answer [N/A] means that the paper does not use existing assets. • The authors should cite the original paper that produced the code package or dataset. • The authors should state which version of the asset is used and, if possible, include a URL. • The name of the license (e.g., CC-BY 4.0) should be included for each asset. • For scraped data from a particular source (e.g., website), the copyright and terms of service of that source should be provided. 24 • If assets are released, the license, copyright information, and terms of use in the package should be provided. For popular datasets, paperswithcode.com/datasets 
+
+has curated licenses for some datasets. Their licensing guide can help determine the license of a dataset. • For existing datasets that are re-packaged, both the original license and the license of the derived asset (if it has changed) should be provided. • If this information is not available online, the authors are encouraged to reach out to the asset’s creators. 13. New assets 
+
+Question: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets? Answer: [Yes] Justification: We release the STEMFly implementation and revised evaluation protocol. Their methodology and implementation details are described in Sec. 3 and Appendices B and G; the code link is provided in the abstract. Guidelines: • The answer [N/A] means that the paper does not release new assets. • Researchers should communicate the details of the dataset/code/model as part of their submissions via structured templates. This includes details about training, license, limitations, etc. • The paper should discuss whether and how consent was obtained from people whose asset is used. • At submission time, remember to anonymize your assets (if applicable). You can either create an anonymized URL or include an anonymized zip file. 14. Crowdsourcing and research with human subjects 
+
+Question: For crowdsourcing experiments and research with human subjects, does the paper include the full text of instructions given to participants and screenshots, if applicable, as well as details about compensation (if any)? Answer: [N/A] Justification: Our work does not involve this issue. Guidelines: • The answer [N/A] means that the paper does not involve crowdsourcing nor research with human subjects. • Including this information in the supplemental material is fine, but if the main contribu-tion of the paper involves human subjects, then as much detail as possible should be included in the main paper. • According to the NeurIPS Code of Ethics, workers involved in data collection, curation, or other labor should be paid at least the minimum wage in the country of the data collector. 15. Institutional review board (IRB) approvals or equivalent for research with human subjects 
+
+Question: Does the paper describe potential risks incurred by study participants, whether such risks were disclosed to the subjects, and whether Institutional Review Board (IRB) approvals (or an equivalent approval/review based on the requirements of your country or institution) were obtained? Answer: [N/A] Justification: Our work does not involve this issue. Guidelines: • The answer [N/A] means that the paper does not involve crowdsourcing nor research with human subjects. 25 • Depending on the country in which research is conducted, IRB approval (or equivalent) may be required for any human subjects research. If you obtained IRB approval, you should clearly state this in the paper. • We recognize that the procedures for this may vary significantly between institutions and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the guidelines for their institution. • For initial submissions, do not include any information that would break anonymity (if applicable), such as the institution conducting the review. 16. Declaration of LLM usage 
+
+Question: Does the paper describe the usage of LLMs if it is an important, original, or non-standard component of the core methods in this research? Note that if the LLM is used only for writing, editing, or formatting purposes and does not impact the core methodology, scientific rigor, or originality of the research, declaration is not required. Answer: [Yes] Justification: LLMs work as a vital part of our work. The detailed usages are shown in Sec.3 Guidelines: • The answer [N/A] means that the core method development in this research does not involve LLMs as any important, original, or non-standard components. • Please refer to our LLM policy in the NeurIPS handbook for what should or should not be described. 26

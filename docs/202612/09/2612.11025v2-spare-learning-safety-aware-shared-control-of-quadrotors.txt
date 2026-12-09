@@ -1,0 +1,817 @@
+Title: SPARE: Learning Safety-Aware Shared Control of Quadrotors
+
+URL Source: https://arxiv.org/pdf/2612.11025v2
+
+Published Time: Wed, 09 Dec 2026 02:38:53 GMT
+
+Number of Pages: 16
+
+Markdown Content:
+# SPARE: Learning Safety-Aware Shared Control of Quadrotors 
+
+## Haotian Wang 1,2 , Zhonghan Tang 3,2 , Chenhui Li 2, Yubo Dong 4,2 , Yuyang Tian 3,2 ,Zhen Dong 1, Xin Peng 1, Jianan Li 2, Bin Zhao 5,2 , Zhigang Wang 2∗
+
+> 1
+
+Fudan University 2Shanghai AI Laboratory 3University of Science and Technology of China 
+
+> 4
+
+Shanghai Jiao Tong University 5Northwestern Polytechnical University 23110240134@m.fudan.edu.cn, {zhendong, pengxin}@fudan.edu.cn, dongyubo@sjtu.edu.cn, tianyuyang@mail.ustc.edu.cn {tangzhonghan, lichenhui, lijianan, zhaobin, wangzhigang}@pjlab.org.cn 
+
+Abstract 
+
+Quadrotor teleoperation in dense, unstructured environments is challenging because pilots must issue velocity commands while continuously managing local collision risk. Shared con-trol can reduce this burden where control authority is dis-tributed between a pilot and an autonomous system to achieve safer execution. Existing methods, like shared control in nav-igation or landing, often rely on predefined goals or task signals, leaving open how to learn local obstacle avoidance when the pilot continuously determines the desired motion. We present SPARE, a shared control method for quadrotor obstacle avoidance assistance using end-to-end residual re-inforcement learning. Given local LiDAR observations and proprioceptive state, SPARE directly predicts a velocity cor-rection and adds it to the original pilot command to form the assisted command. SPARE therefore requires no intent infer-ence, global goal, or reference path. SPARE augments PPO with a risk estimator to evaluate both the pilot and assisted commands, using them to regularize the actor update and shape the reward respectively. This allows the policy to better balance fidelity to the pilot with collision avoidance. We train SPARE in Isaac Sim and evaluate it with a lightweight deploy-ment velocity guard in Gazebo and on a physical quadrotor. Across 600 simulation trials, SPARE achieves 88.0% suc-cess (68.3% without the guard), compared with 65.7% for a standard PPO policy that directly predicts velocity, 58.8% for a guarded control barrier function (CBF) filter, and 41.8% for local MPC planning. It also lowers proximity exposure, preserves pilot intent more faithfully, and transfers directly to physical flight under LiDAR-equivalent perception, while outperforming CBF and MPC in a user study. 
+
+Code — https://github.com/SHAILAB-IPEC/SPARE 
+
+## 1 Introduction 
+
+Unmanned aerial vehicles (UAVs) are increasingly expected to operate in unstructured environments, such as narrow pas-sages, inspection sites, and collapsed buildings, where a hu-man pilot may still need to determine the direction of flight as the task unfolds. In dense obstacle fields, however, avoid-ing nearby obstacles places a substantial burden on the pilot, especially when the pilot has limited experience, visibility is degraded, or clearance is narrow. Shared control provides a natural way to reduce this burden by allowing the pilot 
+
+> ∗
+
+Corresponding author. 
+
+to specify the desired motion while an assistive controller adjusts each command based on nearby obstacles. In gen-eral quadrotor teleoperation, these commands may be issued without a predefined global goal or route. The central chal-lenge is therefore to learn corrections from local observations that reduce collision risk while preserving the requested mo-tion whenever the original command is safe. Existing methods address only part of this problem. Meth-ods based on geometric models and online optimization construct local free-space representations, safe corridors, or command filters and then combine them with planning or control to produce safe motions (Xu and Sreenath 2018; Liu et al. 2017; Zhou et al. 2021; Tordesillas et al. 2022; Liu et al. 2025). These methods provide explicit safety structures, but predefined planning objectives or control rules determine how the input command is modified. Learning methods for shared control can instead acquire assistance policies from interaction and reduce the need to specify this relation manu-ally. However, many of these methods assume that the policy can infer a goal, observe a known task state, or reason over a structured set of user intentions (Dragan and Srinivasa 2013; Javdani, Srinivasa, and Bagnell 2018; Backman, Kulić, and Chung 2025). This assumption does not hold when the pilot continuously determines the desired motion through veloc-ity commands and the assistance system observes only the current command and the local environment. To address this gap, we present Shared Pilot Assistance through Risk Estimation (SPARE) , a safety-aware shared control method that learns a bounded correction to the pi-lot’s current velocity command. The policy receives the pilot command together with local LiDAR observations and the proprioceptive state, and adds the predicted correction to the original command to produce the assisted velocity. This residual formulation retains the pilot command as the ba-sis of control and requires no intent inference, global goal, or reference path. SPARE learns the correction using sepa-rate estimates of the risks associated with executing the pilot and assisted commands under the same observation. During training, the risk of the pilot command adjusts the penalty for changing it, so safe commands remain largely unaltered while riskier commands can receive stronger corrections. The risk of the assisted command encourages the policy to produce modifications that make the resulting motion safer. We optimize the residual policy in Isaac Sim using proxi-arXiv:2612.11025v2 [cs.RO] 8 Dec 2026 mal policy optimization (PPO) (Schulman et al. 2017), with the two risk estimates used to shape the reward and regu-larize the residual action. A procedural generator produces smooth command sequences independently of obstacle ge-ometry to expose the policy to varied conflicts, while a curriculum gradually increases clutter density and rollout length. We evaluate the learned policy in Gazebo and deploy it on a physical quadrotor without further policy adaptation. During deployment, the assisted command passes through a lightweight distance-based velocity guard, which is not used during training and serves only as a final protective layer. We evaluate SPARE in Gazebo against direct and guarded execution, a guarded CBF filter, an adapted Integrated Plan-ning and Control (IPC) baseline (Liu et al. 2025), and a PPO baseline adapted from NavRL (Xu et al. 2025). Across 600 paired trials, SPARE achieves 88.0% success (68.3% with-out the guard), compared with 65.7% for NavRL †, 58.8% for CBF, and 41.8% for IPC, while reducing proximity ex-posure and preserving the requested motion more faithfully. An interactive user study and physical experiments under LiDAR-equivalent perception further validate the method. We make the following contributions: 
+
+• We formulate local safety assistance for quadrotor veloc-ity teleoperation as a shared control problem that requires no intent inference or predefined targets. 
+
+• We propose SPARE, a residual control method that uses paired risk estimates to reduce proximity exposure and improve completion while preserving the motion re-quested by the pilot. 
+
+• We show that SPARE outperforms learning, CBF, and planning baselines in simulation and a user study, and transfers to real flight under LiDAR-equivalent percep-tion. 
+
+## 2 Related Work 
+
+Shared Control and Shared Autonomy. Shared con-trol dynamically blends continuous human inputs with au-tonomous assistive commands to achieve a common task objective (Abbink et al. 2018; Marcano et al. 2020). It has been widely studied in assisted driving (Wang et al. 2018; Li et al. 2020; Wang et al. 2026) and robotic manipula-tion (Rakita et al. 2019; Yow, Garg, and Ang 2023; Chaubey et al. 2025). Classical methods commonly rely on predicting the operator’s intent or goal from control inputs and blending autonomous assistance with the operator command (Dragan and Srinivasa 2013; Javdani, Srinivasa, and Bagnell 2018; Shi et al. 2024). More recent approaches use learning to re-duce reliance on handcrafted arbitration or to adapt assistance through interaction (Reddy, Dragan, and Levine 2018; Brilli et al. 2023; Tan et al. 2025; Yousefi, Chen, and Sharf 2025). Imitation and diffusion methods such as IDA (McMahan et al. 2024) and FlashBack (Sun et al. 2025) learn assistance from offline demonstrations, which are difficult to collect broadly in cluttered flight where many safe maneuvers are valid. For UAV shared control, existing methods nevertheless often optimize task-specific objectives, including inspecting specific targets or landing at selected destinations (Backman, Kulić, and Chung 2023, 2025). SPARE instead assists the pi-lot’s current velocity command using local sensing without requiring a predefined goal, route, or offline demonstrations. 
+
+Safety Assistance in UAV Control. A complementary line of work improves UAV teleoperation safety by filtering or re-shaping pilot commands through explicitly designed safety mechanisms (Xu and Sreenath 2018; Zhang, Yang, and Khur-shid 2020). Existing systems have used visual servoing, hap-tic feedback, control barrier functions, and MPC-style fil-ters to preserve pilot authority while enforcing local safety constraints (Wang and Voos 2020; Zhang and Tron 2025; Liu, Ibuki, and Liu 2023). Planning and integrated control methods further construct safe corridors or trajectory plans for cluttered and dynamic flight, including corridor plan-ners (Liu et al. 2017; Gao et al. 2019; Ding et al. 2019), EGO-Planner (Zhou et al. 2021), FASTER (Tordesillas et al. 2022), EVA-Planner (Quan et al. 2021), RAS (Chen et al. 2023), IPC (Liu et al. 2025), and DR-IPC (Liu et al. 2026). These approaches provide interpretable safety structures, but their reliance on explicit geometry or online optimization can lead to conservative behavior or deadlocks in dense clut-ter (Tordesillas et al. 2022), where command filtering may stall the vehicle or impede progress. SPARE instead learns local corrections directly from pilot commands and local observations rather than solving an explicit trajectory opti-mization problem online. 
+
+Learning-Based UAV Control. UAV control learning has demonstrated strong reactive flight capabilities from local observations in cluttered environments (Ross et al. 2013; Loquercio et al. 2018). Imitation learning and reinforcement learning have been applied to monocular collision avoidance, high-speed flight, path following, and time-optimal naviga-tion in dynamic scenes (Sadeghi and Levine 2017; Loquercio et al. 2021; Rubi, Morcego, and Perez 2021; Xu et al. 2025; Xiao et al. 2025; Gao et al. 2025). These works show that learned policies can reduce hand-engineered planning com-plexity and react rapidly to complex local geometry. How-ever, they are typically formulated for autonomous flight, where the policy directly selects the vehicle action, rather than assistance that must respect pilot commands. To incor-porate learning into assistive control, our work builds on residual policy learning (Johannink et al. 2019; Wen et al. 2025), where a learned policy predicts a correction to an existing command rather than replacing it. Residual learning has also been applied to robust quadrotor control and close-proximity docking (Zhang, Zhang, and Mueller 2025). The residual parameterization makes intervention magnitude ex-plicit and therefore directly regularizable. Prior residual pol-icy learning for UAV shared autonomy (Schaff and Walter 2020) also enforces general safety constraints such as avoid-ing crashes, but it relies on a co-trained virtual pilot with a known goal and applies uniform penalties on intervention. In contrast, SPARE operates without goal assumptions and couples local LiDAR risk estimation with risk-gated regular-ization to balance collision avoidance and command fidelity. Pilot  Command 
+
+> LiDAR State
+> Risk Estimation
+> Environment
+> 𝑜 𝑡
+> Deploying
+> Training
+> (a) Raw Velocity Control
+> (c) Proposed Pipeline
+
+𝜋 𝜃               
+
+> 𝑎 𝑡
+> (b) Shared Control (SPARE)
+> Low level
+> Controller
+> Distance -based
+> Safety Guard
+> 𝐺 ƶ𝑎 𝑡 , 𝑑 𝑡
+> ƶ𝑎 𝑡 𝑎 𝑡 𝑒𝑥𝑒𝑐
+> 𝑢 𝑡
+> Real
+> Simulated
+> 𝑎 𝑡 = 𝑢 𝑡 + Δ 𝜃 𝑜 𝑡
+> Pilot
+> Risk
+> 𝜌 𝑡
+> 𝑢
+> (Critic) (Actor)
+> Residual PPO Network
+> Assisted
+> Risk
+> 𝜌 𝑡
+> 𝑎
+> Reward Shaping
+> 𝜌 𝑡 𝑎,full Risk -Gated Regularization
+> Actor 𝜃 Update
+> Risk penalties
+> Command
+> realization
+> 𝜌 𝑡 𝑢 ↑𝜌 𝑡 𝑢 ↓Deviation Cost ↓↑
+> 𝑢 𝑡
+> +
+> -
+> Isaac Sim
+> Real
+
+Figure 1: Overview of the proposed SPARE framework. (a) Direct execution of a pilot command can incur substantial local collision risk in clutter. (b) The learned policy assists the pilot by adding a correction in velocity-command space. (c) The proposed risk-gated residual reinforcement learning pipeline. One pilot stream ut is active at a time (simulated in training or human RC at deployment). 
+
+## 3 Method 
+
+3.1 Overview of SPARE 
+
+Figure 1(c) summarizes the SPARE pipeline during training and deployment. At time t, a single pilot velocity command 
+
+ut (procedurally simulated during training, or issued by a human operator at deployment) is combined with the LiDAR measurements and the proprioceptive state of the quadrotor to form the observation ot. The residual policy πθ uses this observation to parameterize a correction ∆θ (ot). At both training and deployment, SPARE combines ∆θ (ot) with ut
+
+and maps the result through the bounded action distribution to obtain the assisted physical velocity command, denoted at
+
+in training and ˆat in deployment. During training, the original command ut and assisted command at are processed by the risk estimation and reward computation modules, which provide the signals used to update the PPO actor and critic. During deployment, a safety guard uses the obstacle distance 
+
+dt to convert ˆat into the final command aexec  
+
+> t
+
+sent to the low-level controller. Risk estimation and the critic are not required at deployment. 
+
+3.2 Residual Assistance Policy 
+
+Within the actor–critic framework of PPO, we parameterize the actor as a residual policy over the pilot command. Rather than predicting a complete velocity command, the actor pre-dicts a correction in normalized velocity space. Let N map each component of a physical velocity command to [0 , 1] ,and let N −1 denote the corresponding inverse mapping. We represent each component of the assisted command with a Beta distribution, which keeps the sampled action within the prescribed velocity limits. Given the observation ot, the actor outputs a residual ∆θ (ot). Adding this residual to the nor-malized pilot command determines the mode of the action distribution, 
+
+mt = clip( N (ut) + ∆ θ (ot), ϵ, 1 − ϵ) , (1) where ϵ keeps the mode away from the boundaries of the Beta distribution. This construction makes ut the explicit reference for assistance. A zero residual recovers the pilot command, while a nonzero residual represents the correction introduced by the actor. During training, the policy samples a normalized action 
+
+¯at ∼ πθ (· | ot) and maps it to the physical velocity space as at = N −1(¯ at). During deployment, we use the mode of the distribution and obtain ˆat = N −1(mt). At each step, we measure the systematic deviation from the pilot command using 
+
+Dt = ∥mt − N (ut)∥22 . (2) Unlike sampling variation during training, Dt is evaluated from the deterministic mode mt of the Beta policy condi-tioned on (ot, u t) rather than a sampled action ¯at. It therefore directly measures the correction encoded by the actor without requiring a separate pilot distribution. Section 3.4 uses this quantity to regulate the magnitude of assistance according to the estimated risk of the pilot command. Following prior work on bounded continuous policies (Chou, Maturana, and Scherer 2017; Xu et al. 2025), we derive the Beta parameters from mt. The parameter conversion and the definition of N
+
+are provided in Appendix A. 
+
+3.3 Paired Command Risk Estimation 
+
+SPARE evaluates the local collision risk associated with a candidate velocity command q from the current LiDAR ob-servation and vehicle motion in the same yaw-aligned local frame. We separate the risk induced by q from the immedi-ate risk inherited from the current state. The first component allows different commands to be compared under the same observation, while the second accounts for limited clearance and ongoing motion that cannot be removed immediately. Each LiDAR return j is represented by its range rt,j 
+
+and unit direction et,j . For nonzero q, we consider rays whose angular separation from the direction of q, denoted by ∠(et,j , q ), does not exceed the cone half-width ϕ. The projected speed q⊤et,j determines how quickly the com-mand reduces the clearance along ray j. We estimate the corresponding time to contact and command risk as 
+
+τt,j (q) = [rt,j − dsafe ]+
+
+max {q⊤et,j , ε c} ,ρt(q) = max    
+
+> j:∠(et,j ,q )≤ϕ
+
+ωt,j (q) max {Rd(rt,j ), R τ (τt,j (q)) } .
+
+(3) Here, dsafe is the desired obstacle clearance, [x]+ =max {x, 0}, and εc > 0 keeps the denominator positive. The functions Rd and Rτ map distance and time-to-contact val-ues in [0 , 1] , with smaller values producing higher risk. The alignment weight ωt,j (q) ∈ [0 , 1] decreases with the angular separation from q. When ∥q∥2 = 0 or the cone contains no rays, we set ρt(q) = 0 . Taking the maximum prevents a criti-cal obstacle from being obscured by safer LiDAR returns. All risk parameters are determined by quadrotor geometry and braking kinematics and remain fixed across all simulation and physical experiments. The command risk does not capture danger that per-sists before a new command takes effect. Let ρprox ,t =max j Rd(rt,j ) denote the proximity risk over all LiDAR returns. We denote the current vehicle velocity by vt and define ρvel ,t = ρt(vt), which measures the risk associated with the ongoing motion. The resulting delay risk and the full risk of a candidate command are 
+
+ρdelay ,t = max {ρprox ,t , ρ vel ,t },ρfull  
+
+> t
+
+(q) = max {ρt(q), ρ delay ,t }. (4) The delay risk depends only on the current state and is there-fore shared by the commands evaluated at time t.SPARE applies the same command risk estimator to the pilot command ut and the assisted command at in training: 
+
+ρut = ρt(ut), ρat = ρt(at), ρa, full  
+
+> t
+
+= ρfull  
+
+> t
+
+(at).
+
+(5) The superscripts u and a identify the pilot and assisted com-mands, respectively. Because ρut and ρat exclude the delay risk, their comparison isolates the effect of the actor correc-tion. The full assisted risk ρa, full  
+
+> t
+
+instead measures the total danger that remains when at is executed, preventing an as-sisted command from being treated as safe merely because it improves upon a more dangerous pilot input. 
+
+3.4 Risk-Gated Residual Policy Learning 
+
+SPARE uses the estimated risks in two complementary train-ing signals. The rollout reward evaluates the assisted com-mand sampled during interaction to encourage safe execution of the requested motion, while a separate regularizer deter-mines how strongly the actor remains anchored to the pilot command. Let rtask ,t measure how closely the current vehicle ve-locity realizes the pilot command in the world frame. We modulate this term using gf (ρut ) = clip(1 − 0.5ρut , 0.35 , 1) ,a nonnegative function that decreases as the risk of the pilot command increases. The rollout reward is 
+
+rt = gf (ρut )rtask ,t − wrel [ρat − ρut ]+
+
+− wabs ρa, full  
+
+> t
+
+− wdelay ρdelay ,t + raux ,t . (6) The weights wrel = 1 .5, wabs = 0 .4, and wdelay = 0 .3
+
+scale the relative, full, and delay risk penalties, respectively. The relative term discourages corrections that are more dan-gerous than the original pilot input. The full risk penalizes the danger that remains when the assisted command is ex-ecuted, while the delay term places additional emphasis on imminent risk caused by the current motion. The auxiliary reward raux ,t contains the standard terms for stable flight and episode termination. The rollout reward evaluates sampled actions through their returns, but it does not directly constrain the center of the pol-icy distribution. We therefore weight the modal deviation Dt,defined in Eq. (2), using a separate gate g∆(ρut ). Let θ denote the actor parameters, and let J clip PPO (θ) denote the standard clipped PPO surrogate objective to be maximized (Schulman et al. 2017). The actor loss minimized during training is 
+
+Lπ (θ) = −J clip PPO (θ) + λ∆Et [g∆(ρut )Dt] . (7) Here, λ∆ ≥ 0 controls the strength of residual regularization. Both gf and g∆ decrease with ρut using different func-tional forms. The reward gate gf adjusts the emphasis on command realization, whereas the deviation gate g∆ con-trols how strongly the actor is anchored to ut. Because Dt
+
+is computed from the distribution mode rather than a sam-pled action, the regularizer constrains systematic corrections without penalizing stochastic exploration. A safe pilot com-mand incurs a larger deviation cost and keeps the policy close to the requested motion, whereas riskier commands relax this constraint so that the actor can apply stronger corrections. Since g∆ depends only on ρut , the actor cannot reduce its intervention cost by altering its own output. The regularizer affects only the actor, while the critic and advantage esti-mates remain determined by the rollout reward. Definitions of g∆, rtask ,t , and raux ,t are provided in Appendix C. 
+
+3.5 Training and Deployment 
+
+We train SPARE in Isaac Sim via OmniDrones (Xu et al. 2024) in tunnels with randomized vertical obstacles. 
+
+Simulated Pilot Commands. Collecting large-scale hu-man teleoperation across more than 10 9 reinforcement learn-ing steps is impractical, and human pilots instinctively avoid obstacles, which leaves high-risk conflict states undersam-pled. Training therefore requires synthetic pilot commands that are smooth enough to resemble joystick input while cov-ering a broad 3D velocity space. We generate these com-mands using temporally correlated Perlin noise (Lagae et al. 2010), with independent channels controlling the three veloc-ity components. Varying the frequency, filtering strength, and joystick deadband produces diverse command sequences, while a persistent longitudinal bias keeps the quadrotor mov-ing forward without a target or route. Because the generator operates independently of obstacle geometry, the resulting traces naturally produce conflicts in which the policy must learn whether to preserve or correct the pilot command. 
+
+Curriculum Training. Training begins in environments with sparse clutter, where the policy first learns stable com-mand realization and basic obstacle response. The obstacle density is then increased, and the final stage uses the densest training environments and longer rollouts to expose the pol-icy to sustained sequences of command conflicts. The reward structure and risk estimator remain unchanged throughout the curriculum, while selected PPO parameters and the reg-ularization weight are scheduled to maintain stable learning. The detailed environment construction, stage definitions, and hyperparameter schedules are included in Appendix E. 
+
+Post-Policy Guard at Deployment. At deployment, the deterministic modal command ˆat is processed by alightweight distance-based velocity guard aexec  
+
+> t
+
+= G(ˆ at, d t)
+
+before being sent to the low-level controller. Here, dt is the obstacle clearance in the forward sector of ˆat. When this clearance enters the guard region, G suppresses the compo-nent of the current command that would further reduce clear-ance and, as the obstacle is approached, forces the quadrotor to decelerate to a hover. Clearance-increasing motion re-mains admissible, and full policy execution resumes once 
+
+dt rises above the intervention threshold. The guard serves only as a final protective layer in near-obstacle emergencies. It neither generates escape maneuvers nor provides a stan-dalone guarantee of collision avoidance, leaving sustained directional corrections to the learned policy. 
+
+## 4 Experiments 
+
+We evaluate SPARE in unseen cluttered simulation environ-ments, an interactive user study, and physical flight experi-ments. Our evaluation investigates whether SPARE resolves local conflicts between pilot commands and nearby obsta-cles while preserving safe motion, how it compares with learning, safety filter, and planning baselines, and how each component contributes to overall performance. 
+
+4.1 Experimental Setup and Metrics 
+
+Simulation Benchmark. Inspired by the cluttered naviga-tion and inspection settings in (Xu et al. 2025; Liu et al. 2025), we construct a Gazebo tunnel-traversal benchmark spanning 20 m × 12 m × 10 m with 13–15 randomly placed cylindrical and box obstacles and a 3 m obstacle-free buffer around the initial position. A trial succeeds if the quadrotor crosses the terminal plane at x = 18 m before collision or a 
+
+60 s timeout. This condition is used only for evaluation and is not provided to any method. We generate held-out command streams using the same procedural generator as in training, combining a positive longitudinal tendency with smooth lat-eral and vertical variations. All methods are evaluated on Table 1: Main results across 600 paired Gazebo trials.                                                 
+
+> Method SR(%) ↑TCR@ ρCRR ↓AST ↓
+> 1m2m5mSPARE (full) 88.0 0.23 0.27 0.67 0.216 20.26
+> SPARE w/o Guard 68.3 0.28 0.32 0.65 0.257 21.42 NavRL †65.7 0.15 0.18 0.42 0.448 29.70 CBF (Guarded) 58.8 0.14 0.16 0.41 0.560 40.04 IPC 41.8 0.05 0.11 0.29 0.493 47.86 Guarded Exec. 18.5 0.10 0.12 0.42 0.751 28.18 Direct Exec. 17.7 0.10 0.12 0.42 0.752 27.55
+
+600 paired trials across 60 independently generated Gazebo maps and 10 command streams, with a maximum command speed of 2.0 m /s. To filter rare Gazebo and PX4 middleware stalls equally across methods, we record the better of two identical runs per trial. 
+
+Baselines. We compare SPARE (both full and without its deployment guard) against five baselines spanning no assis-tance, lightweight protection, safety filtering, planning and control, and learning-based control: 
+
+• Direct Execution applies the pilot velocity command without modification. 
+
+• Guarded Execution applies only SPARE’s deployment guard, isolating final-layer protection. 
+
+• CBF (Guarded) applies a myopic control barrier function filter in velocity space, paired with the same guard as SPARE. 
+
+• IPC adapts a strong obstacle avoidance pipeline (Liu et al. 2025) with native planning and MPC safety constraints. 
+
+• NavRL † is adapted from NavRL (Xu et al. 2025) by treat-ing the pilot command as a local target for a PPO policy that predicts the full velocity, using the same observations, training setup, and guard as SPARE. 
+
+Evaluation Metrics. We evaluate each method in terms of task completion, local proximity exposure, and preservation of the commanded motion. Success rate (SR) is the fraction of trials completed without collision or timeout, while average success time (AST) is the mean traversal time over successful trials. To capture local proximity exposure beyond terminal collisions, collision-risk rate (CRR) records the fraction of flight time for which the nearest obstacle lies within 1.0 m .Furthermore, we adapt trajectory coverage rate (TCR) from HUGE-Bench (Guo et al. 2026) to measure spatial agreement with the commanded motion over all trials: 
+
+TCR@ ρ = 1
+
+N
+
+> N
+
+X
+
+> i=1
+
+1
+
+
+
+min 
+
+> q∈Texec
+
+∥pi − q∥2 < ρ 
+
+
+
+, (8) where Tcmd = {pi}Ni=1 is the command-induced reference trajectory and Texec is the executed trajectory. 
+
+4.2 Main Results 
+
+Overall Performance. Table 1 reveals a clear performance hierarchy across the assistance strategies. Guarded Execution Table 2: Ablation results (5 seeds × 200 paired trials, mean 
+
+± SD).                                    
+
+> Variant SR (%) ↑TCR@ ρCRR ↓
+> 1m2m5m
+> SPARE (full) 82.5 ±7.8 .245 ±.022 .285 ±.022 .683 ±.019 .250 ±.048 Fixed-weight reg. 72.8 ±6.9 .221 ±.100 .317 ±.024 .614 ±.008 .230 ±.014
+> No regularizer 64.1 ±21.3 .231 ±.142 .311 ±.100 .618 ±.138 .258 ±.021 No curriculum 71.6 ±6.2 .188 ±.110 .253 ±.075 .481 ±.071 .266 ±.026 No follow term 45.9 ±26.7 .140 ±.128 .183 ±.118 .419 ±.012 .337 ±.042 No risk terms 58.5 ±13.5 .221 ±.016 .308 ±.059 .530 ±.113 .325 ±.071
+
+improves completion only marginally over Direct Execution, confirming that passive braking alone cannot resolve sus-tained conflicts in clutter. IPC improves safety (41.8% SR), but its conservative detours lead to the lowest trajectory cov-erage and slowest traversal. Guarded CBF prevents collisions altogether (0 crashes), yet suffers 247 timeouts and high prox-imity exposure; under persistent conflicting inputs, reactive filtering repeatedly brakes or stalls into deadlocks. Among learning methods, NavRL † raises completion to 65.7% but still leaves high proximity exposure. Even with-out the deployment guard, SPARE reaches 68.3% SR (186 crashes and 4 timeouts), outperforming every guarded base-line while achieving the highest TCR@1 m and 2 m. The learned residual policy thus avoids obstacles independently through proactive detours rather than stalling. Adding the deployment guard raises full SPARE to 88.0% SR (22 crashes and 50 timeouts) with the lowest CRR and shortest traversal time, confirming that emergency braking comple-ments the learned policy. All 95% paired bootstrap inter-vals on continuous metrics exclude zero, and the completion gain over NavRL † is statistically significant (McNemar test, 
+
+p = 1 .47 × 10 −18 ). 
+
+Qualitative Analysis. Figure 2 compares executed trajec-tories with the command-induced references. Direct Execu-tion collides in Cases 2–4, while Guarded Execution handles Case 2 but cannot sustain the corrections required in Cases 3– 4. NavRL † succeeds in three cases, but collides in Case 2 and exhibits a pronounced spatiotemporal mismatch in Case 4; directly predicting the full velocity can avoid some obstacles, yet it is more prone to unnecessary deviations from pilot commands. IPC remains collision-free, but slow detours and local backtracking in Cases 3–4 cause the trajectory to lag behind the changing reference and time out. SPARE remains close to the command-induced references where feasible. It applies decisive local corrections when conflicts arise and re-turns toward the commanded motion after passing obstacles, completing all four cases. 
+
+4.3 Ablation Study 
+
+Table 2 reports ablation results averaged over five indepen-dent training seeds on a shared 200-trial subset. Replacing the risk-gated regularizer with a fixed weight, analogous to the uniform penalty of Schaff and Walter (2020), reduces completion and coverage at 5 m despite slightly lower CRR Table 3: User study ( N = 10 , 1–7 scale): mean (median) for Control, Safety, Effort; mean ± SD for composite score.                 
+
+> Method Control ↑Safety ↑Effort ↓Composite ↑
+> SPARE 5.3 (6.0) 5.5 (6.0) 2.5 (2.0) 16.30 ±3.20
+> CBF 4.4 (5.0) 5.3 (5.5) 3.3 (3.0) 14.40 ±3.31 IPC 3.7 (3.0) 3.5 (2.5) 4.4 (4.5) 10.80 ±4.87
+
+from uniform conservatism. Removing the regularizer alto-gether lowers completion further and introduces large vari-ance across seeds, showing that risk-conditioned gating sta-bilizes training. Omitting curriculum training degrades both completion and coverage across all thresholds. Finally, re-moving either the command realization reward or the risk penalties causes the largest drops in performance, confirm-ing that both terms are essential for balancing safety and intent preservation. 
+
+4.4 Interactive Human User Study 
+
+Procedural command streams provide controlled evaluation across large benchmarks, but they do not capture human adaptation or perceived workload during live teleoperation. We therefore conducted an exploratory interactive simulation study with 10 participants, comprising 6 novices and 4 expe-rienced UAV operators. Each participant flew three cluttered tunnel trials per method under SPARE, guarded CBF, and IPC. After each condition, participants rated the assistance on 7-point Likert scales across Control (alignment with pilot intent, higher is better), Safety (reliable obstacle avoidance without active intervention, higher is better), and Effort (per-ceived operator workload, lower is better). We also report a composite score defined as Control + Safety + (8 − Effort ),with a maximum value of 21. As summarized in Table 3, SPARE ranks highest across all dimensions and achieves the strongest composite score (16.30 compared with 14.40 for CBF and 10.80 for IPC). While CBF provides strong perceived safety, participants re-ported lower control alignment and higher effort, reflecting its intrusive braking and frequent stalling in clutter. IPC re-ceived the lowest ratings across all metrics, consistent with its sluggish detours and response lag. By contrast, SPARE matches and slightly exceeds CBF in perceived safety while preserving pilot intent more faithfully and reducing workload for both novice and experienced pilots. 
+
+4.5 Real-World Flight Validation 
+
+To examine direct control transfer from simulation, we deploy SPARE on the quadrotor shown in Figure 3(a) without any policy adaptation beyond training in Isaac Sim, using 30 Hz live human RC joystick commands. 
+
+Experimental Setup. We focus on planar flight valida-tion, zeroing the vertical components of both pilot and as-sisted commands so the low-level controller maintains a fixed altitude. Given the payload constraints of the lightweight quadrotor, a motion-capture system converts tracked poses into the LiDAR-equivalent observations and odometry in-puts required by SPARE, without exposing obstacle coordi-−5 05                                    
+
+> Case 1 Case 2 Case 3 Case 4
+> −5 05
+> C[D] [D]
+> −5 05
+> [D] T[D] T[D]
+> −5 05
+> CCC
+> 0612 18 −5 05
+> 0612 18 0612 18
+> C[D]
+> 0612 18
+> C[D]
+> 01234567
+> Height  z (m)
+> Actual trajectory Time sync marks (Δ τ=10 s) Success finish line Collision Command-induced ref. traj. Start Stop Success CCollision TTimeout
+> SPARE NavRL †
+> IPC Direct Execution Guarded Execution
+> y (m) x (m)
+
+Figure 2: Qualitative comparison under increasing conflicts between commanded motion and local obstacles. Executed trajectories are shown as solid curves colored by height, and command-induced reference trajectories as dashed curves. Open circles mark 10 s intervals from the start of each trial, and more markers indicate a longer execution. Outcome badges denote success ( ✓), collision (C), and timeout (T), with “[D]” marking a pronounced spatiotemporal mismatch. Direct Execution SPARE Pilot Command Collision Point            
+
+> Norm. residual mag. Obstacle clearance [m] 0.0 0.3 0.6 0.0 0.5 1.0 Clearance [m] 0246810 Time [s] 0.0 0.5 1.0 Residual mag.
+> 123
+> 0246Time [s]
+> 1
+> (c) (b) (a)
+> 1123
+
+Figure 3: Physical flight validation with 30 Hz live human RC input. (a) Lightweight quadrotor platform and pilot in-terface. (b–c) Oblique and top-down views of two scenarios. Normalized residual (solid blue) and clearance (dashed or-ange) are plotted below, with darker shading for higher risk and numbered circles for command events. nates or a global structured map. Flights are conducted in a 
+
+6 m × 5 m indoor area using two complementary scenarios. The first places a central obstacle directly along the requested motion to test whether SPARE can produce a local detour and then return toward the commanded direction. The sec-ond combines three successive changes in command direc-tion with several densely arranged obstacle regions. Separate Direct Execution flights provide qualitative references. 
+
+Results and Analysis. SPARE completes both scenarios, whereas the Direct Execution reference flights collide. In the first scenario, SPARE departs from the collision course, passes around the central obstacle, and converges back to-ward the requested motion. In the second, the executed trajec-tory realizes all three marked command changes and passes through a narrow gap between two obstacles while remain-ing responsive to the final command issued under visual occlusion. Figure 3 associates these maneuvers with the cor-responding command corrections and shows that obstacle clearance recovers after each closest approach, confirming direct control transfer under live human inputs. 
+
+## 5 Conclusion 
+
+We presented SPARE, a safety-aware shared control method that learns residual corrections for pilot velocity commands from local sensing without a predefined global goal or route. Its central principle is to regulate intervention by the risk of directly executing the pilot command, preserving locally feasible commands while retaining authority for decisive cor-rections in clutter. Simulation experiments, ablations, and an interactive human user study support the effectiveness of the residual formulation and risk-aware reinforcement learning design. Physical flights further demonstrate direct control transfer under live human inputs and LiDAR-equivalent per-ception without fine-tuning. Future work will integrate on-board LiDAR perception and extend this approach to more diverse user behaviors and dynamic environments. More broadly, the risk-conditioned residual assistance framework can be adapted beyond aerial robots to other shared control systems. Acknowledgments 
+
+This work was supported by Shanghai Artificial Intelli-gence Laboratory, the National Natural Science Foundation of China (No. 62622613), and the Natural Science Basic Re-search Program of Shaanxi (Nos. 2026JC-YXQN-220 and 2025JC-TBZC-07). 
+
+## References 
+
+Abbink, D. A.; Carlson, T.; Mulder, M.; de Winter, J. C. F.; Aminravan, F.; Gibo, T. L.; and Boer, E. R. 2018. A Topology of Shared Control Systems—Finding Common Ground in Diversity. IEEE Transactions on Human-Machine Systems ,48(5): 509–525. Backman, K.; Kulić, D.; and Chung, H. 2023. Reinforce-ment Learning for Shared Autonomy Drone Landings. Au-tonomous Robots , 47(8): 1419–1438. Backman, K.; Kulić, D.; and Chung, H. 2025. From Novice to Skilled: RL-Based Shared Autonomy Communicating with Pilots in UAV Multi-Task Missions. ACM Journal on Human-Robot Interaction , 14(2): 37:1–37:37. Brilli, R.; Legittimo, M.; Crocetti, F.; Leomanni, M.; Fravolini, M. L.; and Costante, G. 2023. Monocular re-active collision avoidance for mav teleoperation with deep reinforcement learning. In 2023 IEEE International Con-ference on Robotics and Automation (ICRA) , 12535–12541. IEEE. Chaubey, S.; Verdoja, F.; Deka, S.; and Kyrki, V. 2025. Min-imal Intervention Shared Control with Guaranteed Safety under Non-Convex Constraints. In 2026 IEEE International Conference on Robotics & Automation (ICRA) . IEEE. Chen, G.; Peng, P.; Zhang, P.; and Dong, W. 2023. Risk-Aware Trajectory Sampling for Quadrotor Obstacle Avoid-ance in Dynamic Environments. IEEE Transactions on In-dustrial Electronics , 70(12): 12606–12615. Chou, P.-W.; Maturana, D.; and Scherer, S. 2017. Improv-ing Stochastic Policy Gradients in Continuous Control with Deep Reinforcement Learning using the Beta Distribution. In Precup, D.; and Teh, Y. W., eds., Proceedings of the 34th International Conference on Machine Learning , volume 70 of Proceedings of Machine Learning Research , 834–843. PMLR. Ding, W.; Gao, W.; Wang, K.; and Shen, S. 2019. An Effi-cient B-Spline-Based Kinodynamic Replanning Framework for Quadrotors. IEEE Transactions on Robotics , 35(6): 1287– 1306. Dragan, A. D.; and Srinivasa, S. S. 2013. A policy-blending formalism for shared control. The International Journal of Robotics Research , 32(7): 790–805. Gao, F.; Wu, W.; Gao, W.; and Shen, S. 2019. Flying on Point Clouds: Online Trajectory Generation and Autonomous Nav-igation for Quadrotors in Cluttered Environments. Journal of Field Robotics , 36: 710–733. Gao, Y.; Li, C.; You, Z.; Liu, J.; Li, Z.; Chen, P.; Chen, Q.; Tang, Z.; Wang, L.; Yang, P.; et al. 2025. OpenFly: A com-prehensive platform for aerial vision-language navigation. 
+
+arXiv preprint arXiv:2502.18041 .Guo, J.; Chen, Z.; Li, Z.; Gao, Z.; Huang, J.; Zhang, H.; Huang, F.; Yao, Y.; Liu, T.; and Gong, M. 2026. HUGE-Bench: A Benchmark for High-Level UAV Vision-Language-Action Tasks. arXiv preprint arXiv:2603.19822 .Javdani, S.; Srinivasa, S. S.; and Bagnell, J. A. 2018. Shared Autonomy via Hindsight Optimization for Teleoperation and Teaming. The International Journal of Robotics Research ,37(7): 717–742. Johannink, T.; Bahl, S.; Nair, A.; Luo, J.; Kumar, A.; Loskyll, M.; Ojea, J. A.; Solowjow, E.; and Levine, S. 2019. Residual Reinforcement Learning for Robot Control. In 2019 Inter-national Conference on Robotics and Automation (ICRA) ,6023–6029. Lagae, A.; Lefebvre, S.; Cook, R.; DeRose, T.; Drettakis, G.; Ebert, D. S.; Lewis, J. P.; Perlin, K.; and Zwicker, M. 2010. A survey of procedural noise functions. Computer Graphics Forum , 29(8): 2579–2600. Li, R.; Li, Y.; Li, S. E.; Zhang, C.; Burdet, E.; and Cheng, B. 2020. Indirect shared control for cooperative driving be-tween driver and automation in steer-by-wire vehicles. IEEE Transactions on Intelligent Transportation Systems , 22(12): 7826–7836. Liu, K.-Y.; Ibuki, T.; and Liu, Y.-C. 2023. Safe Bilateral Teleoperation for a UAV Using Control Barrier Functions and Passivity. In 2023 IEEE International Conference on Systems, Man, and Cybernetics (SMC) , 1494–1499. Liu, P.; Wang, J.; Ye, Q.; Li, W.; Su, J.; Wang, Z.; Li, S.; and Yan, Y. 2026. DR-IPC: Disturbance-Resilient Integrated Planning and Control for LiDAR-Based Quadrotor Naviga-tion. arXiv preprint arXiv:2610.03530 .Liu, S.; Watterson, M.; Mohta, K.; Sun, K.; Bhattacharya, S.; Taylor, C. J.; and Kumar, V. 2017. Planning Dynamically Feasible Trajectories for Quadrotors Using Safe Flight Cor-ridors in 3-D Complex Environments. IEEE Robotics and Automation Letters , 2(3): 1688–1695. Liu, W.; Ren, Y.; Guo, R.; Kong, V. W.; Hung, A. S.; Zhu, F.; Cai, Y.; Wu, H.; Zou, Y.; and Zhang, F. 2025. Slope inspec-tion under dense vegetation using LiDAR-based quadrotors. 
+
+Nature Communications , 16(1): 7411. Loquercio, A.; Kaufmann, E.; Ranftl, R.; Dosovitskiy, A.; Koltun, V.; and Scaramuzza, D. 2021. Learning High-Speed Flight in the Wild. Science Robotics , 6(59): eabg5810. Loquercio, A.; Maqueda, A. I.; del Blanco, C. R.; and Scara-muzza, D. 2018. DroNet: Learning to Fly by Driving. IEEE Robotics and Automation Letters , 3(2): 1088–1095. Marcano, M.; Díaz, S.; Pérez, J.; and Irigoyen, E. 2020. A Review of Shared Control for Automated Vehicles: Theory and Applications. IEEE Transactions on Human-Machine Systems , 50(6): 475–491. McMahan, B. J.; Peng, Z.; Zhou, B.; and Kao, J. C. 2024. Shared Autonomy with IDA: Interventional Diffusion Assis-tance. In Advances in Neural Information Processing Systems (NeurIPS) , volume 37, 128330–128354. Quan, L.; Zhang, Z.; Zhong, X.; Xu, C.; and Gao, F. 2021. EVA-Planner: Environmental Adaptive Quadrotor Planning. In 2021 IEEE International Conference on Robotics and Automation (ICRA) , 398–404. IEEE. Rakita, D.; Mutlu, B.; Gleicher, M.; and Hiatt, L. M. 2019. Shared control–based bimanual robot manipulation. Science Robotics , 4(30): eaaw0955. Reddy, S.; Dragan, A. D.; and Levine, S. 2018. Shared Autonomy via Deep Reinforcement Learning. arXiv preprint arXiv:1802.01744 .Ross, S.; Melik-Barkhudarov, N.; Shankar, K. S.; Wendel, A.; Dey, D.; Bagnell, J. A.; and Hebert, M. 2013. Learn-ing Monocular Reactive UAV Control in Cluttered Natural Environments. In 2013 IEEE International Conference on Robotics and Automation (ICRA) , 1765–1772. Rubi, B.; Morcego, B.; and Perez, R. 2021. Quadrotor Path Following and Reactive Obstacle Avoidance with Deep Re-inforcement Learning. Journal of Intelligent & Robotic Sys-tems , 103(4). Sadeghi, F.; and Levine, S. 2017. CAD2RL: Real Single-Image Flight without a Single Real Image. In Robotics: Science and Systems .Schaff, C.; and Walter, M. R. 2020. Residual Policy Learning for Shared Autonomy. In Proceedings of Robotics: Science and Systems XVI .Schulman, J.; Wolski, F.; Dhariwal, P.; Radford, A.; and Klimov, O. 2017. Proximal Policy Optimization Algorithms. 
+
+arXiv preprint arXiv:1707.06347 .Shi, H.; Luo, L.; Gao, S.; Yu, Q.; and Hu, S. 2024. Human-guided motion planner with perception awareness for assis-tive aerial teleoperation. Advanced Robotics , 38(3): 152– 167. Sun, L.; Ji, J.; Tan, X.; and Walter, M. R. 2025. FlashBack: Consistency Model-Accelerated Shared Autonomy. In Con-ference on Robot Learning (CoRL) , 924–940. Tan, J.; Xue, S.; Guo, Z.; Li, H.; Cao, H.; and Chen, B. 2025. Data-driven optimal shared control of unmanned aerial vehicles. Neurocomputing , 622: 129428. Tordesillas, J.; Lopez, B. T.; Everett, M.; and How, J. P. 2022. FASTER: Fast and Safe Trajectory Planner for Navigation in Unknown Environments. IEEE Transactions on Robotics ,38(2): 922–938. Wang, M.; and Voos, H. 2020. An Integrated Teleoperation Assistance System for Collision Avoidance of High-Speed UAVs in Complex Environments. In 2020 17th International Conference on Ubiquitous Robots (UR) , 290–296. Wang, Q.; Pang, S.; Fang, J.; Dong, S.; Liu, F.; Xue, J.; and Lv, C. 2026. A Human-Oriented Cooperative Driving Approach: Integrating Driving Intention, State, and Conflict. 
+
+IEEE Transactions on Intelligent Transportation Systems .Wang, Z.; Zheng, R.; Kaizuka, T.; and Nakano, K. 2018. A driver-automation shared control for forward collision avoid-ance while automation failure. In 2018 IEEE International Conference on Intelligence and Safety for Robotics (ISR) ,93–98. IEEE. Wen, S.; Shu, Y.; Rad, A.; Wen, Z.; Guo, Z.; and Gong, S. 2025. A deep residual reinforcement learning algorithm based on Soft Actor-Critic for autonomous navigation. Ex-pert Systems with Applications , 259: 125238. Xiao, W.; Feng, Z.; Zhou, Z.; Sun, J.; Wang, G.; and Chen, J. 2025. Time-Optimal Flight in Cluttered Environments via Safe Reinforcement Learning. Unmanned Systems , 14(2): 391–400. Xu, B.; Gao, F.; Yu, C.; Zhang, R.; Wu, Y.; and Wang, Y. 2024. OmniDrones: An Efficient and Flexible Platform for Reinforcement Learning in Drone Control. IEEE Robotics and Automation Letters , 9(3): 2838–2844. Xu, B.; and Sreenath, K. 2018. Safe teleoperation of dynamic uavs through control barrier functions. In 2018 IEEE Inter-national Conference on Robotics and Automation (ICRA) ,7848–7855. IEEE. Xu, Z.; Han, X.; Shen, H.; Jin, H.; and Shimada, K. 2025. NavRL: Learning Safe Flight in Dynamic Environments. 
+
+IEEE Robotics and Automation Letters , 10(4): 3668–3675. Yousefi, E.; Chen, M.; and Sharf, I. 2025. Shared Autonomy Policy Fine-Tuning and Alignment for Robotic Tasks. The International Journal of Robotics Research , 44(9): 1443– 1460. Yow, J.-A.; Garg, N. P.; and Ang, W. T. 2023. Shared auton-omy of a robotic manipulator for grasping under human intent uncertainty using pomdps. IEEE Transactions on Robotics ,40: 332–350. Zhang, D.; and Tron, R. 2025. Safe and Stable Teleoper-ation of Quadrotor UAVs under Haptic Shared Autonomy. 
+
+Autonomous Robots , 49(1). Zhang, D.; Yang, G.; and Khurshid, R. P. 2020. Haptic teleoperation of uavs through control barrier functions. IEEE transactions on haptics , 13(1): 109–115. Zhang, R.; Zhang, D.; and Mueller, M. W. 2025. Proxfly: Ro-bust control for close proximity quadcopter flight via residual reinforcement learning. In 2025 IEEE International Confer-ence on Robotics and Automation (ICRA) , 13683–13689. IEEE. Zhou, X.; Wang, Z.; Ye, H.; Xu, C.; and Gao, F. 2021. EGO-Planner: An ESDF-Free Gradient-Based Local Planner for Quadrotors. IEEE Robotics and Automation Letters , 6(2): 478–485. A Complete Policy Parameterization 
+
+A.1 Observation and action conventions 
+
+The policy observation is ot = ( lt, s t, u t). The light de-tection and ranging (LiDAR) tensor lt ∈ R1×36 ×4 contains 36 horizontal directions at 10 ◦ resolution and four vertical directions spanning [−10 ◦, 20 ◦]. A return at distance r is represented as (rmax − r)/r max , where rmax = 4 m ; hence a larger value denotes a closer surface. The proprioceptive vector st ∈ R10 concatenates body-frame linear velocity, body-frame angular velocity, and the attitude quaternion. The pilot command ut ∈ R3 is a body-frame velocity command. Neither the actor nor critic receives a global goal, obstacle coordinates, or a map. The normalization and affine decoding referenced in Sec. 3.2 operate componentwise: 
+
+N (x) = clip 
+
+ x/v max + 1
+
+2 , ϵ, 1 − ϵ
+
+
+
+,
+
+N −1(¯ x) = vmax (2¯ x − 1),
+
+(9) Here, clip( x, ℓ, h ) limits every component of x to [ℓ, h ]; all later clipping is likewise componentwise unless otherwise stated. The sampled physical action is converted from the body frame to the world frame using the current yaw before it is passed to the velocity controller. 
+
+A.2 Residual Beta distribution 
+
+The actor emits six scalars: three residual coordinates ∆θ (ot)
+
+and three unconstrained concentration logits ζθ (ot). The modal location mt, concentration scale ct, and independent Beta parameters are 
+
+mt = clip( N (ut) + ∆ θ (ot), ϵ, 1 − ϵ) , (10) 
+
+ct = cmin + clip(softplus( ζθ (ot)) , 0, c cap ) , (11) 
+
+αt = mt ⊙ ct + 1, βt = ( 1 − mt) ⊙ ct + 1. (12) Here, softplus( x) = log(1 + ex), ⊙ denotes elementwise multiplication, and 1 is an all-ones vector. The +1 offsets en-sure αt, β t > 1. Consequently, the mode of every component is exactly (αt − 1) /(αt + βt − 2) = mt, including at initial-ization. The statistical Beta concentration is αt +βt = ct +2 ;the distinction is due to the two unit offsets. Training sam-ples ¯at from the resulting factorized Beta distribution and uses at = N −1(¯ at). Evaluation uses the deterministic mode 
+
+ˆat = N −1(mt).The policy and initialization constants are collected in Table 4. With the small final-layer initialization, the initial residual is approximately zero; hence the initial deterministic command from SPARE is approximately the pilot command. 
+
+## B Paired Risk Estimator 
+
+B.1 Directional command risk 
+
+This section specifies the local LiDAR estimator used for the results in the main paper and summarized in Sec. 3.3. Let q ∈ R3 be a candidate world-frame velocity, and retain the main-paper notation rt,j and et,j for the range and unit Table 4: Policy-distribution and initialization parameters. 
+
+Symbol Meaning Value 
+
+vmax Simulation action limit 2.0 m /s
+
+ϵ Beta-boundary margin 0.01 
+
+cmin Minimum concentration scale 2
+
+ccap Softplus-increment cap 100 
+
+ginit Orthogonal linear-layer gain √2
+
+wout ,0 Final actor weight value 10 −6
+
+bout ,0 Final actor bias value 0
+
+direction of ray j. Define 
+
+s(q) = ∥q∥2, eq = q
+
+max {s(q), ε c} ,
+
+cos θt,j (q) = e⊤ 
+
+> t,j
+
+eq, νt,j (q) = s(q) cos θt,j (q), (13) 
+
+Ct(q) = 
+
+(
+
+j
+
+rt,j < r max − εhit ,
+
+cos θt,j (q) ≥ cos ϕ, νt,j (q) ≥ vclose 
+
+)
+
+. (14) Because directional risk is active only when s(q) > v min >εc, its projected closing speed satisfies νt,j (q) = q⊤et,j ,matching the quantity used in Sec. 3.3; the stabilized form above also specifies the implementation’s near-zero handling. The smooth mappings and alignment weight are 
+
+Rd(r) = sigmoid 
+
+ dsafe − rTd
+
+
+
+, (15) 
+
+τt,j (q) = [rt,j − dsafe ]+
+
+max {νt,j (q), ε c} , (16) 
+
+Rτ (τ ) = sigmoid 
+
+ τsafe − τTτ
+
+
+
+, (17) 
+
+ωt,j (q) = clip 
+
+ cos θt,j (q) − cos ϕ
+
+max {1 − cos ϕ, ε ω } , 0, 1
+
+κ
+
+. (18) Here, sigmoid( x) = (1 + e−x)−1, and [x]+ denotes 
+
+max {x, 0}. The variable τt,j is the time to contact (TTC) with the desired-clearance boundary. Define ξt,j (q) =
+
+ωt,j (q) max {Rd(rt,j ), R τ (τt,j (q)) }. The command risk is 
+
+ρt(q) = 
+
+( max  
+
+> j∈C t(q)
+
+ξt,j (q), s(q) > v min , Ct(q)̸ = ∅,
+
+0, otherwise ,
+
+(19) where Ct(q) is the set satisfying Eq. (14). In particular, a near-zero command or an empty cone has zero directional risk; it does not create a numerical maximum over an empty tensor. 
+
+B.2 Proximity, delay, and full risk 
+
+The proximity term accounts for the nearest return even if it lies outside a candidate command cone. Let j⋆t =arg min j rt,j , r⋆t = rt,j ⋆t , and ν⋆t = v⊤ 
+
+> t
+
+et,j ⋆t . The clearance component in the main paper is equivalently 
+
+Rclear ,t = Rd(r⋆t ) = max  
+
+> j
+
+Rd(rt,j ). (20) Table 5: Parameters of the paired LiDAR risk estimator. 
+
+Quantity Value LiDAR range rmax 4.0 m 
+
+Desired clearance dsafe 0.5 m 
+
+Distance temperature Td 0.10 m 
+
+Cone half-angle ϕ 25 ◦
+
+Angular exponent κ 2
+
+TTC threshold τsafe 1.0 s 
+
+TTC temperature Tτ 0.25 s 
+
+Minimum active speed vmin 0.10 m /s
+
+Minimum closing speed vclose 0.15 m /s
+
+Numerical speed floor εc 10 −6 m/s
+
+Angular denominator floor εω 10 −6
+
+Closing-speed temperature Tclose 0.08 m /s
+
+Side-distance trigger dside 1.0 m 
+
+Side-distance temperature Td, side 0.20 m 
+
+Side TTC threshold τside 0.8 s 
+
+Side TTC temperature Tτ, side 0.30 s 
+
+Valid-hit margin εhit 0.02 m 
+
+To capture lateral near-contact motion, the implementation augments the clearance component with a motion-gated term for the nearest ray: 
+
+τ ⋆t = [r⋆t − dsafe ]+
+
+max {ν⋆t , ε c} , (21) 
+
+eRside ,t = sigmoid 
+
+ τside − τ ⋆t
+
+Tτ, side 
+
+
+
+× sigmoid 
+
+ dside − r⋆t
+
+Td, side 
+
+
+
+× sigmoid 
+
+ ν⋆t − vclose 
+
+Tclose 
+
+
+
+, (22) 
+
+Rside ,t =
+
+( eRside ,t , ν⋆t ≥ vclose ,
+
+0, otherwise . (23) The complete proximity, delay, and full-risk terms are 
+
+ρprox ,t = max {Rclear ,t , R side ,t }, (24) 
+
+ρvel ,t = ρt(vt), (25) 
+
+ρdelay ,t = max {ρprox ,t , ρ vel ,t }, (26) 
+
+ρfull  
+
+> t
+
+(q) = max {ρt(q), ρ delay ,t }. (27) The same issue-time LiDAR scan and state are used for ut
+
+and at, so the shared delay term cannot favor either candidate. Table 5 lists every active risk parameter. 
+
+## C Complete Training Objective 
+
+C.1 Rollout reward 
+
+Let uwt be the pilot command rotated into the world frame using the yaw at command issue time, and let vwt be the realized world-frame velocity. For p, q ∈ R3, define the sta-bilized cosine 
+
+cos εcos (p, q ) = p⊤q
+
+max {∥ p∥2, ε cos } max {∥ q∥2, ε cos } . (28) The task term referenced in Sec. 3.4 is 
+
+rtask ,t = wmag exp( −ηv ∥uwt − vwt ∥2)+ wdir 
+
+1 + cos εcos (uwt , v wt )2 , (29) The following-reward gate is 
+
+gf (ρ) = clip(1 − αf ρ, g min , 1) . (30) Let δh be the tolerance outside the nominal flight-height interval. The height cost is 
+
+ch(z) = [ z − (hmax + δh)] 2+
+
++ [( hmin − δh) − z]2+. (31) The complete auxiliary term is 
+
+raux ,t = wsurv − wsm 
+
+ ∥at − at−1∥2
+
+vmax 
+
+2
+
+− wh ch(zt) − ccrash 1crash ,t . (32) Here, 1crash ,t indicates a collision or out-of-bounds termi-nation rather than a timeout. Combining these definitions gives the rollout reward in exactly the notation of Eq. (6): 
+
+rt = gf (ρut )rtask ,t − wrel [ρat − ρut ]+ − wabs ρa, full 
+
+> t
+
+− wdelay ρdelay ,t + raux ,t . (33) 
+
+C.2 Risk-gated modal regularization 
+
+The deviation gate used in Eq. (7) is 
+
+g∆(ρ) = gdanger + ( gsafe − gdanger )(1 − ρ)p. (34) The actor regularizer is evaluated on the detached pilot-command risk and on the modal residual, 
+
+L∆ = λ∆Et[g∆(ρut )Dt] .
+
+It affects only the actor. The critic is optimized against returns from Eq. (33). 
+
+## D Network Architecture and Proximal Policy Optimization Details 
+
+D.1 Network architecture 
+
+Figure 4 gives the complete feed-forward architecture. The LiDAR encoder produces 128 features. Concatenating these with the 10-dimensional state and 3-dimensional pilot com-mand yields a 141-dimensional vector, which is normalized before the shared multilayer perceptron (MLP). The actor and critic share the LiDAR encoder and the two-layer 256-dimensional trunk. The actor then uses a separate two-layer head and the critic uses a single linear value head. Every layer-normalization operation uses ϵLN = 10 −3, where LN denotes layer normalization, and each leaky rectified linear unit uses slope 0.01. Table 6: Active objective parameters used in the reported campaign. The stage schedule for λ∆ is given in Table 7.                                                    
+
+> Symbol Meaning Value Symbol Meaning Value
+> wmag Speed-matching weight 1.0wdir Direction-alignment weight 0.5
+> ηvSpeed-error decay 2.0 s /mεcos Cosine norm floor 10 −8
+> αfFollowing-gate slope 0.5gmin Minimum following gate 0.35
+> wrel Relative-risk weight 1.5wabs Full-risk weight 0.4
+> wdelay Delay-risk weight 0.3wsurv Per-step survival reward 0.2
+> wsm Action-smoothness weight 0.5whHeight-violation weight 10
+> hmin , h max Nominal height interval 2,8 m δhHeight tolerance 0.2 m
+> ccrash Crash/out-of-bounds cost 10 gsafe Safe-command deviation gate 1.0
+> gdanger Dangerous-command deviation gate 0.025 pDeviation-gate exponent 1.5
+
+D.2 Optimization 
+
+For proximal policy optimization (PPO), we use gener-alized advantage estimation (GAE) with γ = 0.99 and 
+
+λGAE = 0 .95 , normalize advantages within each update, and normalize value targets with an exponential running statistic (decay 0.995 , numerical constant 10 −5). The ac-tor and critic clipping ratios are both 0.1. The critic uses the maximum of the clipped and unclipped Huber losses with Huber transition δ = 10 . Feature encoder, actor, and critic use separate Adam optimizers, each with learning rate 10 −4,
+
+β = (0 .9, 0.999) , ϵAdam = 10 −8. Gradients of each param-eter group are clipped to norm 5. The critic coefficient is 1.0. Action log probabilities and entropies are summed over the three coordinates; the mean clipped surrogate is multiplied by the action dimension, three, before the modal regularizer is added. For numerical stability, normalized samples are clipped 10 −6 inside the action bounds for log-probability evaluation, the log importance ratio is clipped to [−20 , 20] ,and the exponentiated ratio is capped at 10. Each update uses 10 PPO epochs and 64 equal mini-batches. At stages 1–2, the rollout contains 1024 × 128 = 131 ,072 samples and each minibatch contains 2,048 sam-ples. At stage 3, it contains 1024 × 256 = 262 ,144 samples and each minibatch contains 4,096 samples. The entropy co-efficient and residual-regularization coefficient are the only PPO loss coefficients changed across stages; their schedules are reported in Table 7. 
+
+## E Training Environment and Curriculum 
+
+E.1 Isaac Sim environment 
+
+Training uses 1,024 parallel Isaac Sim environments and the Hummingbird quadrotor model with a position controller. The physics step is 0.016 s . Each tunnel occupies a 24 m ×
+
+12 m horizontal region and contains randomly placed vertical obstacles. Obstacle width is sampled from [0 .4, 1.1] m and height from [8 , 20] m . The quadrotor starts at x = −7 m ,
+
+z = 5 m , with lateral position sampled from [−4.8, 4.8] m 
+
+and initial heading along +x.An episode succeeds when x > 10 m , terminates on an ob-stacle clearance below 0.3 m or altitude outside [0 .2, 11] m ,and is truncated after 1,500 physics steps ( 24 s ). These training-only reset conditions are not policy inputs. In par-ticular, the x-coordinate and terminal plane are not observed by the network. 
+
+E.2 Simulated pilot traces 
+
+Pilot inputs are generated offline in the body frame at the simulator time step. The data contain 1,024 trajectories of 100,000 time steps each, with three velocity coordinates and maximum speed 2 m /s. The generator uses indepen-dent bounded Perlin-noise channels with a persistent positive longitudinal bias. Across traces, the noise frequency spans 
+
+[0 .12 , 0.34] , the smoothness parameter spans [0 .30 , 0.75] ,and the laziness/deadband parameter spans [0 , 0.20] . Direc-tional noise amplitudes are 0.18 , 0.65 , 0.30 for the longi-tudinal, lateral, and vertical channels, respectively, before enforcing the speed and workspace bounds. The stored position references are bounded to x ∈
+
+[−8, 12] m , y ∈ [−5, 5] m , and z ∈ [2 .5, 7.5] m . The re-ported campaign uses raw playback: it samples a trace and temporal offset but does not rescale the trace according to a particular obstacle realization. The command generator never queries LiDAR, obstacle geometry, a collision checker, or an assistance policy. 
+
+E.3 Three-stage schedule and training budget 
+
+The final model is trained as one checkpoint-linked three-stage campaign with seed 42. Each stage runs 2,010 PPO updates, numbered 0–2009, and the final checkpoint of one stage initializes the next. Environment difficulty is changed manually between stages. The largest concentration scale is ct = 102 , and the cor-responding total Beta concentration is αt + βt = 104 . The sample counts in Table 7 are read from the completed check-points rather than estimated from wall-clock time. 
+
+E.4 Training curves 
+
+Figure 5 reports the training process of the checkpoint-linked campaign described above. Return is the cumulative reward per completed episode, while success and collision use the training termination rules in Sec. E.1. Within each stage, suc-cess increases and collision decreases as the policy adapts to the current obstacle density; the discontinuities at the stage boundaries coincide with an increase in environment diffi-culty. These curves are on-policy training statistics from seed 42 rather than held-out evaluation results. LiDAR encoder: 5 × 3 kernels, 2 × 1 padding, ELU Shared trunk Actor head Critic head LiDAR                
+
+> lt
+> 1 × 36 × 4
+> Conv 1
+> 1 → 4
+> s= 1 × 1 4 × 36 × 4
+> Conv 2
+> 4 → 16
+> s= 2 × 1 16 × 18 × 4
+> Conv 3
+> 16 → 16
+> s= 2 × 2 16 × 9 × 2
+> Flatten Linear
+> 288 → 128
+> LN
+> Concat + LN
+> 128 + 10 + 3 = 141
+> State
+> st∈ℝ10
+> Pilot command
+> ut∈ℝ3
+> Linear
+> 141 → 256
+> LReLU + LN
+> Linear
+> 256 → 256
+> LReLU + LN
+> Linear
+> 256 → 256
+> LReLU + LN
+> Linear
+> 256 → 256
+> LReLU + LN
+> Linear
+> 256 → 6 Δθ∈ℝ3
+> ζθ∈ℝ3
+> Linear
+> 256 → 1
+> State value
+> Vθ(ot)
+> scalar
+
+Figure 4: Feed-forward policy network used for SPARE and the navigation reinforcement-learning baseline NavRL †. The dagger marks the shared-control adaptation detailed in Sec. F.3. “Conv” and “Concat” denote convolution and concatenation; “LN,” “LReLU,” and “ELU” denote layer normalization, leaky rectified linear unit, and exponential linear unit. Tensor dimensions shown in the convolution blocks are channel ×horizontal ×vertical. The LiDAR encoder and shared trunk feed both heads; the actor emits three residual coordinates and three concentration logits, while the critic emits one state value. 
+
+## F Simulation Evaluation Details 
+
+F.1 Scene generation and pairing 
+
+The evaluation workspace is 20 m × 12 m × 10 m . Each un-seen Gazebo map contains 13–15 randomly placed cylindri-cal and box obstacles and a 3 m obstacle-free buffer around the initial pose. A trial succeeds when the vehicle crosses 
+
+x = 18 m before collision or the 60 s timeout. This terminal condition is used by the evaluator only and is not exposed as a target to any controller. The benchmark defines 600 reported trials: 60 maps, each paired with 10 held-out command streams. The evaluation batch generator samples one map-generation seed for each map and an input-stream sampling seed for every map– stream pairing. Because of space limits, complete seed lists and pairings will be provided in the code repository. Ev-ery method receives the same initial condition, time-indexed command stream, and map for a given paired trial. For ev-ery method and trial, we execute the simulator twice under the same map–stream pairing and retain one result using a success-first rule. Commands are generated by the same family described in Sec. E.2, but the evaluation streams are disjoint from the training playback. The maximum command speed remains 2.0 m /s.Success rate and average success time use the termination rule above. Collision-risk rate is the fraction of executed time for which the nearest obstacle distance is below 1 m .Trajectory coverage rate (TCR) is evaluated at 1, 2, 5 m using Eq. (8) and includes failed and timed-out trials, so a shortened trajectory cannot receive credit for the unexecuted remainder of its reference. 
+
+F.2 Deployment guard 
+
+All learned methods use deterministic modal actions. The deployment node runs the policy at 20 Hz and bounds each velocity component by the configured action limit. The fi-nal guard monitors LiDAR clearance along the commanded direction. Its emergency threshold is 0.20 m : when the mon-itored clearance enters this region, the implementation com-mands a hover rather than attempting to plan an escape. The unmodified policy command resumes after clearance rises Table 7: Complete curriculum and stage-dependent hyperparameters. All stages use 1,024 environments, 10 PPO epochs, 64 minibatches, learning rate 10 −4, and the distribution constants in Table 4. 
+
+Stage Obstacles Steps/update Updates Entropy coef. λ∆ Samples/update Environment steps 1: bootstrap 30 128 2,010 1.0×10 −3 0.05 131,072 263,454,720 2: target density 50 128 2,010 1.0×10 −3 0.10 131,072 263,454,720 3: stabilization 60 256 2,010 5.0×10 −4 0.10 262,144 526,909,440 Total – – 6,030 – – – 1,053,818,880 0.00 0.25 0.50 0.75 1.00 Environment steps (×10 9)0250 500 750 1000 1250 Return           
+
+> (a) Mean episodic return
+> 0.00 0.25 0.50 0.75 1.00 Environment steps (×10 9)020 40 60 80 100 Success rate (%)
+> (b) Training success
+> 0.00 0.25 0.50 0.75 1.00 Environment steps (×10 9)020 40 60 80 100 Collision rate (%)
+> (c) Training collision
+> Stage 1: 30 obstacles Stage 2: 50 obstacles Stage 3: 60 obstacles
+
+Figure 5: On-policy training curves for the three-stage SPARE campaign. (a) Mean cumulative reward per completed episode, (b) training success rate, and (c) training collision rate. Faint traces are the raw logged statistics over successive blocks of at least 1,024 completed episodes; solid curves are exponential moving averages with α = 0 .08 . Vertical dashed lines mark the transitions from 30 to 50 and then 60 obstacles. Stage 3 also doubles the rollout length from 128 to 256 steps per environment. The single-seed curves summarize training dynamics and are distinct from the held-out evaluation metrics reported in the main paper. above the threshold. A distance below 0.05 m is recorded by the deployment interface as a collision condition. Guarded Execution applies this same final layer directly to the pilot command. 
+
+F.3 Baseline implementation and tuning 
+
+Direct and Guarded Execution. Direct Execution sends the pilot velocity to the low-level controller. Guarded Exe-cution differs only by the guard in Sec. F.2; it has no learned correction, planner, or recovery maneuver. 
+
+CBF (Guarded). This baseline applies a myopic control barrier function safety filter in velocity space to modify the pilot command according to local obstacle constraints, paired with the same 0.20 m deployment guard in Sec. F.2 as SPARE. It receives the same local observations and held-out pilot command streams across all 600 paired trials. 
+
+NavRL †. This is an adaptation for shared-control compar-ison, not a claim of exact reproduction of the original target-navigation system. It receives the same LiDAR, propriocep-tion, and current pilot command as SPARE and uses the same encoder, Beta PPO implementation, three-stage train-ing budget, command data, and deployment guard. Its actor predicts the full action distribution rather than a residual: the first three actor outputs are passed through a sigmoid to give the Beta mode. It is optimized with the matched PPO objective for direct actions. Thus, the comparison isolates a direct policy that treats the changing pilot command as its local target from the proposed residual assistance policy. 
+
+Integrated Planning and Control (IPC). We use the fi-nal scene-adapted IPC configuration in Table 9. The original planner/controller structure is retained, including its model predictive control (MPC) component, while map size, dis-cretization, and control limits are set for the benchmark scene and available computation. IPC is given the live pilot com-mand as its motion reference; it is not given the hidden eval-uation terminal plane. NavRL † uses the matched PPO budget specified above. The active IPC scene, discretization, compute, and controller parameters used in evaluation are listed in Table 9. Table 8: Stage-invariant training settings.                   
+
+> Setting Value Simulator time step 0.016 s
+> Parallel environments 1,024 Maximum episode length 1,500 steps PPO epochs/update 10 Minibatches/epoch 64 Feature/actor/critic learning rate 10 −4
+> Adam β1, β 2, ϵ 0.9,0.999 ,10 −8
+> PPO actor/critic clip 0.1 / 0.1 Critic loss coefficient 1.0 GAE γ, λ 0.99, 0.95 Maximum gradient norm 5Huber transition 10 Value-normalization decay 0.995
+
+## G Physical Flight Setup 
+
+G.1 System and policy inputs 
+
+The physical evaluation uses the same feed-forward actor trained entirely in Isaac Sim, with no real-world gradient up-date or policy adaptation. A motion-capture system supplies pose and odometry. The tracked pose is also raycast against the laboratory obstacle model to construct the same 1×36 ×4,
+
+4 m -range LiDAR-equivalent tensor used in simulation. This conversion is part of the sensing interface: global pose, obsta-cle coordinates, and the structured map are not concatenated to the policy observation. Pilot inputs are read from the radio-control interface at 
+
+30 Hz ; the policy and velocity-command interface run at 
+
+20 Hz . The deployment launch configuration limits horizon-tal commands to 0.5 m /s and uses a joystick deadband of 0.05. For the reported planar flights, vertical pilot and pol-icy commands are set to zero and the low-level flight con-troller maintains a fixed altitude. A ±3 m horizontal geofence and 0.5–3.0 m altitude envelope provide experiment-level bounds. Commands are sent to the PX4 autopilot through MAVROS, a bridge between autopilots and the Robot Oper-ating System (ROS), using its raw-setpoint interface. 
+
+G.2 Venue and scenarios 
+
+Flights take place in a 6 m ×5 m indoor area. The two layouts are designed to test complementary local conflicts rather than global route following. Figure 6 shows top-down point-cloud views of the two corresponding real-world scenes. 
+
+Scenario 1: detour and command recovery. A central obstacle is placed directly along the initially requested mo-tion. The pilot maintains a command that would intersect the obstacle. The desired behavior is a local lateral correc-tion with sufficient clearance, followed by movement back toward the requested direction once the conflict has passed. 
+
+Scenario 2: successive conflicts. The obstacle field con-tains several dense regions and a narrow gap. The pilot issues three successive changes in command direction, including the final change while the direct view is occluded. This sce-nario tests whether the policy can release one correction and respond to the next command rather than committing to a precomputed route. Separate Direct Execution flights with comparable manual inputs are used as a qualitative reference. As in simulation, the real-flight comparison does not provide SPARE with a destination or reference path; only the current command, lo-cal LiDAR-equivalent observation, and proprioceptive state enter the actor. 
+
+## H Interactive User Study Details 
+
+The exploratory interactive simulation study in Sec. 4.4 in-volved 10 human participants (6 novices and 4 experienced UAV operators). Each participant completed three trials per method in fixed cluttered tunnel environments under SPARE, guarded CBF, and IPC. After evaluating each condition, par-ticipants rated their overall teleoperation experience on a 7-point Likert scale (1: strongly disagree, 4: neutral, 7: strongly agree) using the following three prompts: 
+
+• Control (↑): “Under this assistance mode, the quadrotor moved as I intended without acting against my intent.” 
+
+• Safety (↑): “Under this assistance mode, the quadrotor could avoid obstacles reliably without requiring active avoidance maneuvers from me.” 
+
+• Effort (↓): “Completing the task required substantial op-erating effort.” To summarize overall user preference across the three dimen-sions, we define the composite score as Control + Safety +(8 − Effort ), which ranges from 3 to 21 (higher is better). Ta-ble 3 in the main paper reports the mean and median for each individual item along with the mean and standard deviation of the composite score across all 10 participants. Table 9: Final IPC configuration used in the simulation comparison. FSM denotes finite-state machine. 
+
+Subsystem Parameter Value Control/FSM update rate; reference speed 100 Hz ; 2.0 m /s
+
+Safety corridor safety distance; path distance 0.30 m ; 0.10 m 
+
+A* search grid resolution; local volume 0.15 m ; 10 ×10 ×5 m 
+
+A* search dynamic/fixed expansion; update period 0.50 /0.30 m ; 5 s 
+
+Occupancy map resolution; inflation/unknown steps 0.15 m ; 5/3 cells Occupancy map ray range; sliding local box 0.3–10 m ; 8×8×4 m 
+
+MPC horizon; step 15; 0.10 s 
+
+MPC stage weights position Rp; input continuity Ru, con 200; 0 .2
+
+MPC terminal weights position/velocity/acceleration (RpN , R vN , R aN ) 200 , 100 , 100 
+
+MPC limits velocity; horizontal/vertical acceleration ±3 m /s; ±15 /[−10 , 15] m /s2
+
+MPC limits jerk ±50 m /s3Takeoff Place 
+
+> Available
+> Flying Space
+
+(a) Scenario 1 Takeoff Place  
+
+> Available
+> Flying Space
+
+(b) Scenario 2 
+
+Figure 6: Top-down point-cloud views of the two real-world scenes used for physical-flight evaluation: (a) detour and command recovery and (b) successive conflicts. The star marks the takeoff position, and the blue dotted boundary indicates the available flying space.
