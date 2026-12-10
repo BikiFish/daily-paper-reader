@@ -1,0 +1,2497 @@
+FAWN: Future-Aligned World-Model Navigation
+Shunmei Dong
+Kristjan Jurij Tarantelli
+Simone Ferrari
+Giorgio Grisetti
+Luca Di Giammarino
+Sapienza University of Rome
+https://rvp-group.github.io/fawn
+Current observation It
+Goal image Ig
+Past waypoints
+Predicted waypoints ˆ
+Wt
+Next action
+It−3
+It−2
+It−1
+It
+Ig
++
+Goal-conditioned
+world model
+ˆzt+1:t+H
+Waypoint
+decoder
+ˆ
+Wt
+Drive to
+3rd waypoint
+new frame, re-plan
+Figure 1. Illustrative example of FAWN. From recent observations It−P :t and a goal image Ig, FAWN’s goal-conditioned world model
+predicts future latent states ˆzt+1:t+H, which are decoded into waypoints ˆ
+Wt. The robot drives only to the third predicted waypoint, then
+uses its new observation to re-plan. Purple dots mark past waypoints, the blue dot the current position, orange dots the waypoints predicted
+at step t, and the green ring the next action. Ceilings and near walls are cut away for visualization.
+Abstract
+Image-goal visual navigation requires predicting naviga-
+tion trajectories toward visually specified targets while
+generalizing across diverse environments.
+Existing nav-
+igation world models often rely on future visual genera-
+tion and candidate trajectory evaluation, introducing sub-
+stantial computational overhead.
+In this paper, we pro-
+pose FAWN (Future-Aligned World-Model Navigation) to
+directly predict navigation waypoints from future latent vi-
+sual states. Given a goal image and a history of visual ob-
+servations, a goal-conditioned transition model and an au-
+toregressive forward model predict future latent represen-
+tations without explicit action inputs or RGB reconstruc-
+tion. A future-aligned decoder then maps each future la-
+tent state to its corresponding waypoint, directly connect-
+ing visual dynamics prediction with navigation trajectory
+generation. The framework is jointly trained using way-
+point supervision and latent future prediction objectives.
+FAWN achieves competitive or superior performance across
+diverse benchmarks, generalizing effectively to the unseen
+EgoWalk dataset. In zero-shot closed-loop navigation on
+Habitat MP3D, it raises success rates at the 1 m and 0.2 m
+thresholds by about 11 and 30 percentage points over the
+strongest world-model baseline, RAE-NWM, while running
+∼8,300× faster.
+1. Introduction
+Visual navigation is a fundamental capability for au-
+tonomous robots operating in unfamiliar environments. In
+image-goal navigation, a robot aims to reach a target lo-
+cation specified by an RGB goal image, relying on visual
+observations without access to a pre-built map [8, 25–27].
+However, partial observations, occlusions, and viewpoint
+changes make it challenging to infer the surrounding spatial
+structure and determine feasible motions toward the goal.
+1
+arXiv:2612.14854v1  [cs.CV]  9 Dec 2026
+
+
+End-to-end learning-based approaches have emerged
+as effective solutions for goal-conditioned visual naviga-
+tion [22, 27–29]. However, reactive policies that directly
+map observations to actions rely heavily on instantaneous
+perception and therefore lack predictive reasoning and local
+dynamics understanding [35]. In contrast, navigation world
+models, such as NWM [3] and RAE-NWM [36], typically
+adopt a modularly decoupled approach, in which action-
+conditioned future visual predictions are used to simulate
+and evaluate candidate trajectories for navigation planning.
+However, such planning-based approaches require repeated
+model rollouts and candidate evaluation at inference time,
+introducing substantial computational overhead. More re-
+cently, world-action models, such as WAM-Nav [35] and
+SWAM [7], have sought to integrate future visual prediction
+and action generation within unified diffusion-based frame-
+works, reducing the reliance on separate planning proce-
+dures. Nevertheless, such unified generative formulations
+can involve substantial model capacity and complex train-
+ing procedures. We therefore investigate whether a com-
+pact latent-space model can leverage predicted future visual
+states to directly guide navigation trajectory generation, as
+shown in Fig. 1.
+To this end, we propose FAWN (Future-Aligned World-
+Model Navigation), a world-model-guided approach to
+image-goal navigation. FAWN combines the direct trajec-
+tory generation of reactive policies with the explicit future
+prediction of navigation world models, without relying on
+candidate trajectory evaluation or joint visual-action gener-
+ation. Inspired by prior studies on modeling visual dynam-
+ics through latent representations and future-state predic-
+tion [10, 9, 11], we develop a goal-conditioned autoregres-
+sive latent world model that predicts future visual represen-
+tations from recent observations and a goal image. Rather
+than treating these predictions as intermediate observations
+for evaluating alternative navigation plans, we use the re-
+sulting latent trajectory to directly generate a sequence of
+local waypoints. In this way, future visual prediction be-
+comes an integral part of trajectory generation, without re-
+quiring RGB reconstruction or iterative test-time planning.
+We evaluate FAWN across diverse navigation settings,
+including trajectory prediction on SACSoN [18], RE-
+CON [26], and SCAND [19], zero-shot cross-dataset gen-
+eralization on EgoWalk [1], and zero-shot closed-loop nav-
+igation on MP3D [4]. Our results demonstrate competi-
+tive navigation performance across these evaluations, while
+achieving the lowest inference latency among the compared
+methods in closed-loop navigation.
+Our contributions are as follows.
+(1) We develop an
+efficient world-model-guided framework for image-goal
+navigation that autoregressively predicts goal-conditioned
+future visual states in a compact latent space.
+By di-
+rectly leveraging these predictions for waypoint generation,
+FAWN avoids costly RGB reconstruction, candidate tra-
+jectory search, and test-time optimization, enabling low-
+latency navigation inference. (2) We introduce a future-
+aligned waypoint decoding mechanism that combines spa-
+tial feature aggregation with temporal alignment of pre-
+dicted latent states, thereby effectively translating future vi-
+sual dynamics into accurate multi-step navigation trajecto-
+ries. (3) By combining goal-conditioned future visual dy-
+namics learning with explicit latent-state supervision and
+future-aligned waypoint decoding, FAWN encourages pre-
+dictive representations that support navigation beyond the
+training environments.
+Evaluations on unseen EgoWalk
+data and zero-shot closed-loop navigation in MP3D demon-
+strate its cross-dataset generalization and navigation capa-
+bilities without additional fine-tuning.
+2. Related Work
+Goal-conditioned visual navigation aims to guide robots
+toward visually specified goals using egocentric observa-
+tions [21, 25, 26, 37]. Classical approaches typically rely on
+geometric mapping, localization, and explicit planning [5],
+whereas learning-based methods predict navigation actions
+or trajectories directly from visual observations. Represen-
+tative approaches such as GNM and related models [27, 28]
+learn transferable navigation policies from diverse robot
+datasets. However, their point-estimate trajectory predic-
+tions are limited in representing multimodal navigation be-
+haviors.
+NoMaD [29] addresses this limitation through
+diffusion-based action generation, enabling the modeling of
+multiple feasible trajectories. Despite these advances, such
+policies do not explicitly predict future visual states along
+navigation trajectories.
+World models learn predictive representations of en-
+vironment dynamics to support planning and decision-
+making [12–14]. Their effectiveness has also been demon-
+strated in physical robot learning, including visual naviga-
+tion [34]. In visual navigation, representative approaches
+such as NWM [3] employ action-conditioned video pre-
+diction to simulate and evaluate candidate navigation tra-
+jectories.
+RAE-NWM [36] further models future visual
+states in a dense representation space, improving geometric
+consistency and action controllability. Nevertheless, these
+planning-based approaches rely on repeated world-model
+predictions and candidate trajectory evaluation, which can
+incur substantial computational overhead.
+To reduce reliance on separate planning procedures, re-
+cent studies have explored integrating visual foresight with
+navigation action generation.
+WAM-Nav [35] employs
+asymmetric joint diffusion to predict long-horizon navi-
+gation actions alongside short-horizon latent visual states,
+while SWAM [7] jointly generates intermediate RGB-D
+observations and corresponding action trajectories.
+Al-
+though these approaches demonstrate the potential of uni-
+2
+
+
+Training only
+It+1:t+H
+Eθ
+Spatial softmax
+u∗
+t+1:t+H
+stop gradient
+Lwm latent L1
+Recorded poses w∗
+t+1:t+H
+Lp2p waypoint L1
+predicted ut+1:t+H
+predicted ˆ
+Wt
+Waypoint
+decoder
+ˆzt+i
+softmax
+one channel, h×w
+probabilities
+weighted mean (x, y)
+×C
+ut+i∈R2C
++ ei
+MLP gω
+same weights
+ˆ
+wt+i
+Spatial softmax, for each of the C channels
+waypoints ˆ
+Wt
+Autoregressive latent world model
+Ig
+It−P :t−1
+It
+Shared encoder Eθ
+zt
+context ct
+all states so far S(i−1)
+step i = 1
+πϕ
+Fψ
+A(i)
+ˆzt+1
+step i = 2
+πϕ
+Fψ
+A(i)
+ˆzt+2
+step i = H
+πϕ
+Fψ
+A(i)
+ˆzt+H
+· · ·
+πϕ
+Transition model
+infers motion
+Fψ
+Forward model
+predicts next state
+A(i)
+Motion features
+from πϕ, fed to Fψ
+Latent state z, ˆz
+C×h×w features
+Keypoints u
+C (x, y) pairs
+Figure 2. Overview of the FAWN framework. A shared encoder Eθ maps the goal, past, and current images to latent feature maps of
+size C × h × w, with C = 512 and h = w = 7. The world model then rolls forward in time: at each step i, the transition model πϕ infers
+motion features from the context ct and all states so far, and the forward model Fψ predicts the next latent state ˆzt+i, which is appended
+to the sequence. Each predicted state is decoded into its own waypoint through spatial softmax, temporal encoding, and a shared MLP.
+During training, encoded future frames provide stop-gradient targets for Lwm, and recorded poses supervise the waypoints through Lp2p.
+The latent world-model backbone is based on OSVI-WM [11].
+fied world-action modeling, their joint generative formu-
+lations can require substantial model capacity and com-
+plex training procedures. In contrast, FAWN autoregres-
+sively predicts goal-conditioned latent visual states and di-
+rectly maps them to temporally aligned waypoints through
+a shared lightweight decoder.
+3. World-Model-Guided Waypoint Prediction
+3.1. Formulation
+We consider goal-conditioned visual navigation, where a
+robot aims to reach a target location specified by an RGB
+goal image. At each time step t, the robot receives a se-
+quence of RGB observations It−P :t, consisting of the cur-
+rent frame and P past frames, along with a goal image Ig.
+Given these inputs, our objective is to predict a sequence of
+H future waypoints in the robot’s local coordinate frame:
+ˆ
+Wt = fΘ(It−P :t, Ig)
+=
+{︂
+ˆw(t)
+t+i
+}︂H
+i=1 .
+(1)
+where H denotes the future waypoint prediction horizon
+and Θ denotes the parameters of the overall navigation
+model. Each waypoint ˆw(t)
+t+i ∈R2 represents the predicted
+position at future time step t + i, expressed relative to the
+robot’s current pose.
+The goal image specifies the nav-
+igation target, while the predicted waypoints describe the
+robot’s goal-conditioned local trajectory.
+FAWN adopts a latent world-modeling approach to gen-
+erate navigation trajectories from predicted future visual
+states. As illustrated in Fig. 2, a shared visual encoder ex-
+tracts features from the goal image and observation history.
+A latent transition module and an autoregressive forward
+model then predict a sequence of future visual represen-
+tations. Instead of reconstructing future RGB images, our
+model operates directly in the latent space and maps the pre-
+dicted future states to temporally aligned waypoints.
+The model is trained using both trajectory supervision
+and latent future prediction supervision. Future RGB obser-
+vations provide targets for learning visual dynamics, while
+recorded robot poses supervise waypoint prediction. Dur-
+ing inference, only the current and historical RGB observa-
+tions and the goal image are required to generate the future
+waypoint sequence.
+3.2. Goal-Conditioned Latent Future Prediction
+Given the goal image and visual observations defined
+above, we first employ a shared ResNet-18 [17] encoder to
+extract spatial visual features. Let Eθ denote the encoder,
+which maps each RGB observation Ik ∈R224×224×3 into a
+latent state zk = Eθ(Ik) ∈RC×h×w, where C = 512 and
+h = w = 7. The goal-conditioned context is constructed as
+ct = [zg, zt−P , . . . , zt−1], together with the current visual
+state zt. In our implementation, we use three past observa-
+tions (P = 3) and predict eight future latent states (H = 8),
+corresponding to eight future waypoints.
+Building upon the action-model and world-model archi-
+tecture of OSVI-WM [11], we adapt this two-module de-
+sign to image-goal navigation as a latent transition model
+and a forward model.
+Specifically, a latent transition
+3
+
+
+zg
+zt−3zt−2zt−1
+· · ·
+zt
+ˆzt+1
+ˆzt+i−1
+context ct
+states so far S(i−1)
+Transition model πϕ
+causal attention over all tokens
+outputs not used
+· · ·
+A(i)
+S(i−1)
+Forward
+model
+Fψ
+last
+ˆzt+i
+append, then repeat
+H steps in total
+Figure 3. Autoregressive Latent Rollout. One step of the au-
+toregressive rollout in Eq. (2). The transition model processes the
+context and the states so far jointly, and only its outputs at state
+positions are kept as A(i). The forward model receives them con-
+catenated with the states, and its last output is appended as the next
+state.
+model πϕ, implemented using causal non-local attention
+layers [32], infers implicit motion-related features from
+the goal-conditioned context and the evolving visual states.
+These layers process the context and the states jointly as one
+sequence: each spatial location attends to all locations at its
+own and earlier time steps, so the goal and past observa-
+tions inform every state position. Unlike action-conditioned
+world models, our transition model does not require explicit
+robot actions as input. These inferred transitions, together
+with the corresponding visual states, are passed to a causal
+Transformer-based [31] forward model Fψ to predict the
+next latent state.
+The autoregressive latent prediction process is illus-
+trated in Fig. 3. At each prediction step i, let S(i−1) =
+[zt, ˆzt+1, . . . , ˆzt+i−1] denote the available state sequence,
+initialized with S(0) = [zt]. The autoregressive prediction
+is formulated as
+A(i) = πϕ([ct; S(i−1)])rollout,
+ˆzt+i = Last
+(︂
+Fψ(A(i) ⊕S(i−1))
+)︂
+,
+(2)
+where [·; ·] denotes temporal concatenation, ⊕denotes
+feature-wise concatenation, and the rollout subscript keeps
+only the output features at the state positions, since the con-
+text serves as input to the attention but its own output fea-
+tures are not passed on. Each predicted state is appended to
+the sequence and used in subsequent predictions. Repeating
+this process for H steps produces the future latent trajectory
+ˆZt+1:t+H, which is subsequently used for waypoint predic-
+tion without reconstructing future RGB images.
+3.3. Future-Aligned Waypoint Prediction
+The autoregressive world model produces a sequence of fu-
+ture latent visual states, each corresponding to a specific fu-
+ture time step. To translate these predicted states into navi-
+gation trajectories, we introduce a temporally aligned way-
+point prediction module that establishes a direct mapping
+between each future visual state and its corresponding way-
+point. The bottom of Fig. 2 illustrates this decoding process.
+Specifically, we apply spatial softmax pooling [20] to
+each predicted latent feature map: for each of the C chan-
+nels, a softmax over the h×w locations yields a probability
+map whose expected coordinates summarize that channel
+as a single 2D keypoint, giving a compact visual represen-
+tation ut+i ∈R2C. We then incorporate sinusoidal tempo-
+ral positional encoding to provide temporal information for
+each representation. Finally, a shared multilayer perceptron
+(MLP) maps these representations to two-dimensional way-
+points in the robot’s local coordinate frame:
+ut+i = SP(ˆzt+i),
+ˆw(t)
+t+i = gω(ut+i + ei),
+i = 1, . . . , H.
+(3)
+where SP denotes spatial softmax pooling, ei represents
+the temporal positional encoding, and gω is the shared
+waypoint decoder. Each predicted waypoint represents the
+robot’s two-dimensional position at the corresponding fu-
+ture time step, relative to its current pose. Through this
+step-wise mapping, the model transforms the predicted fu-
+ture visual states into a navigation trajectory with explicit
+temporal correspondence.
+3.4. Training Objectives
+We train our model with supervision derived from recorded
+robot trajectories containing synchronized RGB observa-
+tions and robot poses. For each training sample at time
+step t, a future image from the same trajectory is selected
+as the navigation goal. The waypoint and visual prediction
+targets are constructed from the corresponding observations
+and poses at time steps t + 1, . . . , t + H, with H = 8.
+Let pk ∈R2 denote the recorded robot position at time
+step k, and Rt ∈SO(2) the robot orientation at time t.
+Following the dataset-specific waypoint normalization used
+in NoMaD [29], we transform each future position into the
+current robot coordinate frame and normalize it by the ref-
+erence waypoint spacing sd of dataset d:
+w∗(t)
+t+i = R⊤
+t (pt+i −pt)
+sd
+,
+i = 1, . . . , H.
+(4)
+The resulting waypoints provide supervision for the corre-
+sponding predicted positions. We employ a point-to-point
+L1 loss:
+Lp2p =
+1
+2H
+H
+∑︂
+i=1⃦⃦⃦
+ˆw(t)
+t+i −w∗(t)
+t+i⃦⃦⃦
+1.
+(5)
+To supervise the predicted visual dynamics, we encode
+the recorded future RGB observations It+1:t+H using the
+shared visual encoder and apply spatial softmax pooling to
+obtain the target latent representations. Using the pooled
+4
+
+
+0.5 m
+Ground truth
+NoMaD
+NWM-S
+RAE-NWM
+FAWN
+Current
+Goal
+Maps: forward →, left ↑
+Figure 4. Zero-Shot Trajectory Prediction on EgoWalk. Four examples (a)–(d), each showing the current observation with the goal
+image inset and predicted trajectories projected onto the ground (top), and the same trajectories in a metric bird’s-eye view at a shared
+scale (bottom). We compare NoMaD, NWM-S, RAE-NWM, and our method against the ground truth. Dots mark waypoints; curves are
+smoothed for display and ground projections are approximate.
+predicted states ut+i defined in Sec. 3.3, the latent predic-
+tion loss is
+u∗
+t+i = sg (SP(Eθ(It+i))) ,
+Lwm =
+1
+2CH
+H
+∑︂
+i=1⃦⃦
+ut+i −u∗
+t+i⃦⃦
+1,
+(6)
+where sg(·) denotes the stop-gradient operation. The over-
+all training objective is
+L = Lp2p + λwmLwm,
+(7)
+where λwm controls the contribution of latent future predic-
+tion supervision.
+4. Experiments
+We evaluate FAWN in terms of trajectory prediction accu-
+racy, zero-shot generalization, and closed-loop navigation
+efficiency. Experiments on SACSoN, RECON, SCAND,
+EgoWalk, and Habitat MP3D assess its performance across
+diverse navigation settings. Ablation studies further vali-
+date the contributions of latent future prediction, temporal
+alignment, and key architectural components. Additional
+results are provided in the Supplementary Material.
+4.1. Experimental Setup
+Datasets. We evaluate our approach on three real-world
+robot navigation datasets:
+SACSoN/HuRoN [18], RE-
+CON [26], and SCAND [19].
+SACSoN/HuRoN cap-
+tures dynamic indoor human-robot interactions, RECON
+provides unstructured open-world navigation data, and
+SCAND contains socially compliant navigation demonstra-
+tions.
+We train a single model on the combined train-
+ing splits and evaluate it on held-out trajectories from
+each dataset.
+Following NoMaD [29], we convert robot
+poses into relative waypoints in the current robot coordinate
+frame and normalize them by dataset-specific average step
+lengths. This ensures a consistent waypoint scale across
+different robot platforms and datasets.
+For zero-shot generalization, we additionally evaluate on
+EgoWalk [1], which contains egocentric human walking tra-
+jectories collected across diverse indoor and outdoor envi-
+ronments. We further use Matterport3D (MP3D) [4] with
+the Habitat [24] simulator for zero-shot closed-loop navi-
+gation. Neither EgoWalk nor MP3D is used for training or
+fine-tuning.
+Evaluation Metrics. We evaluate predicted trajectories us-
+ing Absolute Trajectory Error (ATE) and Relative Pose Er-
+ror (RPE) [30]. For zero-shot evaluation on EgoWalk, we
+additionally report Dynamic Time Warping (DTW) [23],
+Final Displacement Error (FDE) [33], and model latency
+per prediction [16]. All trajectory errors are computed in
+dataset-specific normalized step units. For closed-loop nav-
+igation in Habitat, we report Success Rate (SR) at 1.0 m and
+0.2 m, Success weighted by Path Length (SPL) [2] at 1.0 m
+and 0.2 m, minimum distance to the goal over an episode
+(Min. Dist.) [6], and end-to-end inference time per plan-
+ning step [3]. Habitat distances are measured in meters, and
+inference times in seconds.
+Baselines. We compare FAWN against several represen-
+tative visual navigation methods.
+GNM [27] is a goal-
+conditioned navigation policy that directly predicts trajec-
+tories, while NoMaD [29] employs a diffusion policy for
+visual navigation and exploration. NWM [3] is an action-
+conditioned video generation model. Due to GPU mem-
+ory constraints, we use NWM-S (49M) for our own eval-
+uations. RAE-NWM [36] models navigation dynamics in
+dense DINOv2 representations. DINO-Reg [36] is its deter-
+5
+
+
+NoMaD
+NWM-S
+RAE-NWM
+FAWN
+0
+250
+500
+750
+1000
+1250
+Training Time (h)
+n/a
+≈1,104
+≈138
+16.9
+(a) Training Time
+Measured
+Estimated
+NoMaD
+NWM-S
+RAE-NWM
+FAWN
+10−2
+10−1
+100
+101
+102
+103
+Mean Latency (s)
+(b) Inference Latency
+23.8×10−3
+468.97
+156.63
+9.0×10−3
+Figure 5. Training time and inference latency. (a) Total training
+time on a single RTX 4090: measured for FAWN, and estimated
+for NWM-S and RAE-NWM from their original training scale and
+measured throughput; NoMaD’s training scale is unavailable. (b)
+Mean inference latency of the evaluated methods on EgoWalk,
+with error bars of one standard deviation over 100 samples, on
+a logarithmic scale.
+ministic variant, which replaces flow matching with direct
+regression of future DINO tokens. For zero-shot evaluation,
+we compare against NoMaD, NWM-S, and RAE-NWM on
+EgoWalk, and NoMaD, NWM-S, and RAE-NWM in Habi-
+tat. WAM-Nav [35] and SWAM [7] are not included in the
+quantitative comparisons because their official implementa-
+tions were unavailable at the time of submission.
+Implementation Details. We use a shared ResNet-18 vi-
+sual encoder for 224 × 224 RGB images. The model takes
+P = 3 past observations together with the current frame
+and predicts H = 8 future waypoints. Training goals are
+sampled 4–19 frames ahead, with equal numbers of valid
+anchors sampled from each dataset without replacement.
+We train the model for 20 epochs using AdamW with a
+learning rate of 2.5 × 10−5 and a batch size of 32, saving
+a checkpoint at the end of each epoch. We set the world-
+model loss weight to λwm = 1.0. Sensitivity to the learning
+rate and λwm is analyzed in Sec. F of the supplementary
+material. We select the best checkpoint based on valida-
+tion performance across SACSoN, RECON, and SCAND,
+and use it for all subsequent evaluations. All training and
+evaluation experiments were conducted on a workstation
+equipped with a single NVIDIA GeForce RTX 4090 GPU
+(24 GB). Fig. 5(a) compares training cost on a single RTX
+4090: training FAWN’s full model for 20 epochs takes ap-
+proximately 17 hours, whereas NWM-S and RAE-NWM
+would need an estimated 1,100 and 140 hours at their orig-
+inal training scale.
+4.2. Trajectory Prediction Accuracy
+Following the trajectory evaluation protocol of NWM [3],
+we train a single model on the combined training splits of
+SACSoN, RECON, and SCAND, and evaluate it on held-
+Table 1.
+Trajectory prediction on SACSoN, RECON, and
+SCAND. Original: baseline results as reported by NWM [3] (†,
+NWM benchmark) and RAE-NWM [36] (‡, RAE-NWM bench-
+mark); FAWN is evaluated on the NWM benchmark, with 6% of
+SACSoN windows replaced. Matched (§): FAWN, NWM-S, and
+RAE-NWM evaluated on the same 100 test windows per dataset.
+Errors are in normalized step units. Best and second-best results
+are highlighted within each block; ties share the same marker.
+Model
+SACSoN
+RECON
+SCAND
+ATE↓RPE↓
+ATE↓RPE↓
+ATE↓RPE↓
+Original
+GNM† [27]
+3.71
+1.00
+1.87
+0.73
+2.12
+0.61
+NoMaD† [29]
+3.73
+0.96
+1.95
+0.53
+2.24
+0.49
+NWM† [3]
+4.12
+0.96
+1.13
+0.35
+1.28
+0.33
+DINO-Reg‡ [36]
+3.14
+0.75
+1.46
+0.36
+1.44
+0.33
+RAE-NWM‡ [36]
+2.91
+0.70
+1.36
+0.37
+1.14
+0.28
+FAWN† (Ours)
+1.61
+0.54
+1.10
+0.32
+2.25
+0.52
+Matched
+NWM-S§ [3]
+5.31
+1.11
+1.32
+0.35
+2.46
+0.52
+RAE-NWM§ [36]
+4.16
+0.94
+2.04
+0.50
+1.08
+0.28
+FAWN§ (Ours)
+1.38
+0.47
+1.27
+0.35
+0.75
+0.23
+out test trajectories. Each evaluation sample consists of four
+consecutive RGB observations and a goal image at time step
+t + 8. The model predicts eight future waypoints, which
+are compared with ground-truth trajectories derived from
+recorded robot poses using ATE and RPE, averaged across
+evaluation windows.
+For FAWN in the original NWM benchmark (†), we use
+NWM’s evaluation indices on RECON and SCAND, with
+6% of SACSoN windows replaced due to data incompatibil-
+ities (see Supplementary Material). For the matched evalu-
+ation (§), we randomly select 100 test windows per dataset
+from the common test set shared by FAWN, NWM-S, and
+RAE-NWM.
+As shown in Table 1, FAWN achieves the lowest ATE
+and RPE on SACSoN and RECON in the original bench-
+mark. We further analyze the SCAND results of the original
+benchmark in Sec. B of the Supplementary Material. In the
+matched evaluation, FAWN achieves the lowest ATE across
+all three datasets and the lowest or tied-lowest RPE.
+4.3. Zero-Shot Cross-Dataset Generalization
+To evaluate both zero-shot cross-dataset generalization and
+inference efficiency, we directly test FAWN trained on
+SACSoN, RECON, and SCAND on EgoWalk [1], which is
+unseen by all evaluated methods during training. We use
+the publicly released pretrained checkpoints for all base-
+lines, without fine-tuning. Following a unified NWM-style
+trajectory evaluation protocol, all methods are evaluated on
+the same 100 fixed EgoWalk windows, using four RGB ob-
+servations and a goal image eight steps ahead. We report
+DTW, FDE, ATE, RPE, and model latency. To accommo-
+date GPU memory constraints, NWM-S and RAE-NWM
+process candidate rollouts in smaller batches. Further eval-
+6
+
+
+Table 2. Zero-shot cross-dataset generalization on EgoWalk.
+Best and second-best results are highlighted.
+Method
+DTW↓
+FDE↓
+ATE↓
+RPE↓
+NoMaD [29]
+8.998
+5.363
+3.412
+0.900
+NWM-S [3]
+8.436
+5.050
+3.210
+0.826
+RAE-NWM [36]
+8.844
+5.222
+3.323
+0.852
+FAWN (Ours)
+8.198
+4.844
+3.111
+0.824
+Table 3. Zero-shot closed-loop navigation on MP3D. Minimum
+distance is in meters and end-to-end time in seconds. Best and
+second-best results are highlighted. Ties share the same marker.
+Method
+SR@1m↑SR@0.2m↑Min. Dist.↓SPL@1m↑Time↓
+NoMaD [29]
+50.00%
+19.33%
+1.647
+41.54%
+0.028
+NWM-S [3]
+52.67%
+12.67%
+1.541
+44.31%
+30.158
+RAE-NWM [36]
+55.33%
+19.33%
+1.570
+46.93%
+125.175
+FAWN (Ours)
+66.67%
+49.33%
+1.141
+58.50%
+0.015
+uation details are provided in the Supplementary Material.
+As shown in Table 2, FAWN achieves the lowest DTW,
+FDE, ATE, and RPE among all evaluated methods.
+As
+shown in Fig. 4, its predicted trajectories closely follow the
+ground truth across the four examples, showing better align-
+ment than the baseline methods.
+Fig. 5(b) highlights that FAWN achieves substantially
+lower model latency than NWM-S and RAE-NWM, both
+of which require explicit planning.
+4.4. Zero-Shot Simulation in Habitat
+To evaluate zero-shot closed-loop navigation, we test
+FAWN in Habitat on 150 episodes from Matterport3D
+(MP3D), without any training or fine-tuning on the simu-
+lation environments. Following NRNS [15], we categorize
+episodes into three difficulty levels based on geodesic dis-
+tance: easy (1.5–3 m), medium (3–5 m), and hard (5–10 m),
+with 50 episodes per level. The benchmark includes 105
+near-straight and 45 turning routes. All methods are evalu-
+ated on identical episodes with fixed goal images. During
+navigation, each model predicts future waypoints from re-
+cent RGB observations and the goal image, which are used
+to guide robot actions through repeated replanning. Each
+episode allows up to 40 replanning steps. We report nav-
+igation success, path efficiency, minimum distance to the
+goal, and end-to-end inference time per planning step. Fur-
+ther implementation details, including our route classifica-
+tion criteria, are provided in Sec. D of the Supplementary
+Material.
+As shown in Table 3, FAWN achieves the highest
+SR@1m and SR@0.2m among all evaluated methods. It
+also obtains the highest SPL@1m and the lowest mini-
+mum distance to the goal. Moreover, FAWN requires only
+0.015 s per planning step, achieving the fastest inference
+among all evaluated methods.
+Fig. 6 further shows that
+0.00
+0.25
+0.50
+0.75
+1.00
+1.25
+1.50
+1.75
+2.00
+Goal Distance Threshold (m)
+0
+20
+40
+60
+80
+100
+Success Rate (%)
+0.2 m
+1.0 m
+NoMaD
+NWM-S
+RAE-NWM
+FAWN
+Figure 6. Navigation success across goal-distance thresholds on
+MP3D. Success rates of different methods over 150 episodes as a
+function of the goal-distance threshold.
+Hard near straight
+Hard moderate turn
+Easy near straight
+NoMaD
+Goal
+Current
+NWM-S
+FAWN
+RAE-NWM
+NoMaD
+Goal
+Current
+NWM-S
+FAWN
+RAE-NWM
+NoMaD
+Goal
+Current
+NWM-S
+FAWN
+RAE-NWM
+NoMaD
+NWM-S
+RAE-NWM
+FAWN
+Current
+Goal
+Figure 7. Zero-shot closed-loop navigation on MP3D. Naviga-
+tion examples across three scenarios of varying difficulty. The top
+panels show the goal image, initial RGB observation, and final
+RGB observations captured after each method’s navigation exe-
+cution. The bottom panels compare their executed trajectories on
+top-down maps.
+FAWN maintains higher success rates across different goal-
+distance thresholds, particularly under stricter success cri-
+teria. Fig. 7 illustrates the closed-loop navigation behav-
+ior of different methods across three representative MP3D
+episodes. While FAWN demonstrates effective navigation
+in some scenarios, challenging environments remain diffi-
+cult and reveal limitations shared by the evaluated methods.
+4.5. Ablation Studies
+To investigate the contributions of our key design choices,
+we conduct seven ablation studies focusing on world-
+model-guided prediction, future-state supervision, and ar-
+7
+
+
+Table 4. Ablation results on trajectory prediction and closed-loop navigation. Trajectory prediction is evaluated on SACSoN, RECON,
+and SCAND, while closed-loop navigation is evaluated on MP3D. Best and second-best results are highlighted.
+Variant
+WM Lwm
+AR
+Rollout
+Target
+SG
+Pool after
+WM
+FA Dec.
+SACSoN
+RECON
+SCAND
+Closed-loop on MP3D
+ATE↓RPE↓ATE↓RPE↓ATE↓RPE↓SR@0.2m↑SPL@0.2m↑
+Direct Trajectory
+×
+×
+—
+—
+—
+—
+1.751 0.553
+1.407 0.388
+2.601 0.551
+39.33%
+36.98%
+WM w/o Lwm
+✓
+×
+✓
+—
+✓
+✓
+1.718 0.580
+1.179 0.337
+2.271 0.512
+40.67%
+38.10%
+WM w/o AR Rollout
+✓
+✓
+×
+✓
+✓
+✓
+1.621 0.533
+1.144 0.322
+2.333 0.518
+38.67%
+36.35%
+WM w/o Stop-Grad
+✓
+✓
+✓
+×
+✓
+✓
+1.716 0.589
+1.835 0.519
+2.370 0.533
+42.00%
+39.44%
+WM w/ Early Pooling
+✓
+✓
+✓
+✓
+×
+✓
+1.831 0.615
+1.174 0.344
+2.415 0.564
+32.00%
+29.69%
+WM w/o FA Dec. (P2P)
+✓
+✓
+✓
+✓
+✓
+×
+1.655 0.538
+1.107 0.297
+2.412 0.521
+33.33%
+30.87%
+WM w/o FA Dec. (sDTW)
+✓
+✓
+✓
+✓
+✓
+×
+1.885 0.584
+1.042 0.320
+2.408 0.530
+16.67%
+15.39%
+FAWN (Full)
+✓
+✓
+✓
+✓
+✓
+✓
+1.606 0.542
+1.096 0.315
+2.246 0.517
+49.33%
+46.20%
+chitectural design. All variants use the same training data
+and optimization settings, with a fixed prediction horizon of
+eight waypoints. We evaluate their trajectory prediction ac-
+curacy on SACSoN, RECON, and SCAND using the origi-
+nal benchmark (†), and their closed-loop navigation perfor-
+mance on MP3D.
+Goal-Conditioned Navigation with Latent Future Pre-
+diction. Unlike OSVI-WM [11], which uses expert demon-
+strations for one-shot visual imitation, FAWN employs
+goal-conditioned latent future prediction for image-goal
+navigation. To evaluate its effectiveness in navigation, Di-
+rect Trajectory removes the latent world model and di-
+rectly predicts eight waypoints from goal-conditioned vi-
+sual features. We further examine the underlying predictive
+components: WM w/o Lwm removes future-state supervi-
+sion, WM w/o AR Rollout replaces autoregressive predic-
+tion with eight learned future queries, and WM w/o Stop-
+Grad removes gradient detachment from future latent tar-
+gets. WM w/ Early Pooling applies spatial softmax before
+the world model instead of after latent prediction. These
+variants assess the contributions of latent future modeling
+and its key components within the goal-conditioned naviga-
+tion framework.
+Future-Aligned Waypoint Decoding. We investigate the
+importance of preserving temporal correspondence between
+predicted future latent states and navigation waypoints.
+WM w/o FA Dec. (P2P) aggregates the predicted future
+latent states into a global representation and jointly pre-
+dicts all eight waypoints using point-to-point L1 super-
+vision.
+Similarly, WM w/o FA Dec.
+(sDTW) employs
+global feature aggregation followed by OSVI-WM-style
+grouped waypoint prediction with Soft-DTW supervision.
+Both variants retain the same goal-conditioned latent world
+model, isolating the effect of future-aligned decoding.
+Ablation Results. As shown in Table 4, removing future-
+state supervision, autoregressive rollout, or stop-gradient,
+as well as applying early spatial pooling, degrades closed-
+loop navigation performance, demonstrating the effective-
+ness of latent future prediction in goal-conditioned naviga-
+tion. Both global P2P and grouped Soft-DTW variants ex-
+hibit substantially lower closed-loop success rates, demon-
+strating the effectiveness of future-aligned waypoint decod-
+ing. Although some variants achieve better results on in-
+dividual offline metrics, the full model demonstrates the
+strongest overall closed-loop navigation performance.
+5. Conclusion
+In this paper, we presented Future-Aligned World-Model
+Navigation (FAWN), a world-model-guided framework for
+image-goal navigation. FAWN combines goal-conditioned
+latent future prediction with future-aligned waypoint decod-
+ing: (1) a transition model based on causal attention infers
+motion, (2) an autoregressive world model predicts future
+latent states, and (3) a waypoint decoder aligns each fu-
+ture latent state with its corresponding waypoint. This way,
+FAWN avoids the computational overhead of reconstructing
+RGB images and evaluating candidate trajectories, and di-
+rectly outputs the waypoints to follow. Experimental results
+demonstrate FAWN’s strong performance and its ability to
+generalize to unseen environments, achieving the highest
+success rates among the compared methods in zero-shot
+closed-loop navigation while running orders of magnitude
+faster than planning-based world models.
+FAWN also has limitations. It does not explicitly model
+global route structure or incorporate explicit exploration,
+and it replans at fixed waypoint intervals. These factors
+may limit navigation success in challenging scenarios, par-
+ticularly when the goal is outside the robot’s current field
+of view or sharp turns are required. Moreover, closed-loop
+evaluation is limited to simulation.
+Future work will explore integrating global planning for
+longer-range navigation, incorporating obstacle avoidance
+and adaptive waypoint selection, extending the framework
+to goal-free exploration, and validating its performance on
+physical robots.
+8
+
+
+References
+[1] Timur Akhtyamov, Mohamad Al Mdfaa, Javier Antonio
+Ramirez Benavides, Arthur Nigmatzyanov, Sergey Bakulin,
+German Devchich, Denis Fatykhov, Diego Ruiz Salinas,
+Alexander Mazurov, Kristina Zipa, Malik Mohrat, Pavel
+Kolesnik, Ivan Sosin, and Gonzalo Ferrer.
+EgoWalk: A
+multimodal dataset for robot navigation in the wild. arXiv
+preprint arXiv:2505.21282v2, 2026. 2, 5, 6
+[2] Peter Anderson, Angel Chang, Devendra Singh Chaplot,
+Alexey Dosovitskiy, Saurabh Gupta, Vladlen Koltun, Jana
+Kosecka, Jitendra Malik, Roozbeh Mottaghi, Manolis Savva,
+and Amir R. Zamir. On evaluation of embodied navigation
+agents. arXiv preprint arXiv:1807.06757, 2018. 5
+[3] Amir Bar, Gaoyue Zhou, Danny Tran, Trevor Darrell, and
+Yann LeCun. Navigation world models. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 15791–15801, 2025. 2, 5, 6, 7
+[4] Angel Chang, Angela Dai, Thomas Funkhouser, Maciej Hal-
+ber, Matthias Nießner, Manolis Savva, Shuran Song, Andy
+Zeng, and Yinda Zhang. Matterport3D: Learning from RGB-
+D data in indoor environments. In IEEE International Con-
+ference on 3D Vision (3DV), pages 667–676, 2017. 2, 5
+[5] Devendra Singh Chaplot, Ruslan Salakhutdinov, Abhinav
+Gupta, and Saurabh Gupta. Neural topological SLAM for
+visual navigation. In Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 12875–12884, 2020. 2
+[6] Prithvijit Chattopadhyay, Judy Hoffman, Roozbeh Mottaghi,
+and Aniruddha Kembhavi. RobustNav: Towards benchmark-
+ing robustness in embodied navigation. In Proceedings of
+the IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 15691–15700, 2021. 5
+[7] Hong Chen, Daqi Liu, Zehan Zhang, Haiguang Wang, Tian-
+hao Lu, Longfei Yan, Haiyang Sun, Fangzhen Li, Hongwei
+Xie, Bing Wang, Guang Chen, Hangjun Ye, and Yihua Tan.
+Pondering the way: Spatial-perceiving world action model
+for embodied navigation. In Computer Vision – ECCV 2026,
+pages 454–472. Springer Nature Switzerland, 2026. 2, 6
+[8] Yuqi Chen, Junjie Gao, Yongzhou Pan, Siyuan Song, Zixuan
+Zhang, Jiaping Xiao, and Mir Feroskhan. GeniNav: Gener-
+ative model driven image-goal navigation via imagination-
+guided consistency flow matching.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 996–1005, 2026. 1
+[9] Zichen Jeff Cui, Hengkai Pan, Aadhithya Iyer, Siddhant Hal-
+dar, and Lerrel Pinto. DynaMo: In-domain dynamics pre-
+training for visuo-motor control.
+In Advances in Neural
+Information Processing Systems (NeurIPS), pages 33933–
+33961. Curran Associates, Inc., 2024. 2
+[10] Ashley Edwards, Himanshu Sahni, Yannick Schroecker, and
+Charles Isbell.
+Imitating latent policies from observation.
+In Proceedings of the 36th International Conference on Ma-
+chine Learning (ICML), pages 1755–1763. PMLR, 2019. 2
+[11] Raktim Goswami, Prashanth Krishnamurthy, Yann LeCun,
+and Farshad Khorrami. OSVI-WM: One-shot visual imita-
+tion for unseen tasks using world-model-guided trajectory
+generation. In Advances in Neural Information Processing
+Systems (NeurIPS), pages 54725–54745. Curran Associates,
+Inc., 2025. 2, 3, 8
+[12] David Ha and J¨urgen Schmidhuber. Recurrent world models
+facilitate policy evolution. In Advances in Neural Informa-
+tion Processing Systems (NeurIPS). Curran Associates, Inc.,
+2018. 2
+[13] Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Ville-
+gas, David Ha, Honglak Lee, and James Davidson. Learning
+latent dynamics for planning from pixels. In Proceedings
+of the 36th International Conference on Machine Learning
+(ICML), pages 2555–2565. PMLR, 2019.
+[14] Danijar Hafner, Timothy Lillicrap, Jimmy Ba, and Moham-
+mad Norouzi. Dream to control: Learning behaviors by la-
+tent imagination. In International Conference on Learning
+Representations (ICLR), 2020. 2
+[15] Meera Hahn, Devendra Singh Chaplot, Shubham Tulsiani,
+Mustafa Mukadam, James Rehg, and Abhinav Gupta. No
+RL, no simulation: Learning to navigate without navigat-
+ing. In Advances in Neural Information Processing Systems
+(NeurIPS), pages 26661–26673. Curran Associates, Inc.,
+2021. 7
+[16] Kyung Min Han, Eunsom Kim, and Young J. Kim. DevGRU:
+Depth-guided visual navigation using a collision-aware re-
+current model. IEEE Robotics and Automation Letters, 11
+(11):12384–12391, 2026. 5
+[17] Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.
+Deep residual learning for image recognition. In Proceed-
+ings of the IEEE Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 770–778, 2016. 3
+[18] Noriaki Hirose, Dhruv Shah, Ajay Sridhar, and Sergey
+Levine. SACSoN: Scalable autonomous control for social
+navigation. IEEE Robotics and Automation Letters, 9(1):49–
+56, 2024. 2, 5
+[19] Haresh Karnan, Anirudh Nair, Xuesu Xiao, Garrett War-
+nell, Soeren Pirk, Alexander Toshev, Justin Hart, Joydeep
+Biswas, and Peter Stone.
+Socially compliant navigation
+dataset (SCAND): A large-scale dataset of demonstrations
+for social navigation. IEEE Robotics and Automation Let-
+ters, 7(4):11807–11814, 2022. 2, 5
+[20] Sergey Levine, Chelsea Finn, Trevor Darrell, and Pieter
+Abbeel.
+End-to-end training of deep visuomotor policies.
+Journal of Machine Learning Research, 17(39):1–40, 2016.
+4
+[21] Hongxin Li, Zeyu Wang, Xu Yang, Yuran Yang, Shuqi Mei,
+and Zhaoxiang Zhang. MemoNav: Working memory model
+for visual navigation.
+In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 17913–17922, 2024. 2
+[22] Hao Ren, Zetong Bi, Yiming Zeng, Zhaoliang Wan, Lu Qi,
+and Hui Cheng.
+STRNet: Visual navigation with spatio-
+temporal representation through dynamic graph aggrega-
+tion. In Proceedings of the IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition (CVPR), pages 42464–
+42473, 2026. 2
+[23] H. Sakoe and S. Chiba. Dynamic programming algorithm
+optimization for spoken word recognition. IEEE Transac-
+tions on Acoustics, Speech, and Signal Processing, 26(1):
+43–49, 1978. 5
+9
+
+
+[24] Manolis Savva, Abhishek Kadian, Oleksandr Maksymets,
+Yili Zhao, Erik Wijmans, Bhavana Jain, Julian Straub, Jia
+Liu, Vladlen Koltun, Jitendra Malik, Devi Parikh, and Dhruv
+Batra. Habitat: A platform for embodied AI research. In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision (ICCV), pages 9339–9347, 2019. 5
+[25] Dhruv Shah, Benjamin Eysenbach, Gregory Kahn, Nicholas
+Rhinehart, and Sergey Levine.
+ViNG: Learning open-
+world navigation with visual goals.
+In 2021 IEEE Inter-
+national Conference on Robotics and Automation (ICRA),
+pages 13215–13222. IEEE, 2021. 1, 2
+[26] Dhruv Shah, Benjamin Eysenbach, Nicholas Rhinehart, and
+Sergey Levine. Rapid exploration for open-world naviga-
+tion with latent goal models. In Proceedings of the 5th Con-
+ference on Robot Learning (CoRL), pages 674–684. PMLR,
+2022. 2, 5
+[27] Dhruv Shah, Ajay Sridhar, Arjun Bhorkar, Noriaki Hirose,
+and Sergey Levine. GNM: A general navigation model to
+drive any robot. In 2023 IEEE International Conference on
+Robotics and Automation (ICRA), pages 7226–7233. IEEE,
+2023. 1, 2, 5, 6
+[28] Dhruv Shah, Ajay Sridhar, Nitish Dashora, Kyle Stachowicz,
+Kevin Black, Noriaki Hirose, and Sergey Levine. ViNT: A
+foundation model for visual navigation. In Proceedings of
+The 7th Conference on Robot Learning (CoRL), pages 711–
+733. PMLR, 2023. 2
+[29] Ajay Sridhar, Dhruv Shah, Catherine Glossop, and Sergey
+Levine. NoMaD: Goal masked diffusion policies for nav-
+igation and exploration. In 2024 IEEE International Con-
+ference on Robotics and Automation (ICRA), pages 63–70.
+IEEE, 2024. 2, 4, 5, 6, 7
+[30] J¨urgen Sturm, Wolfram Burgard, and Daniel Cremers. Eval-
+uating egomotion and structure-from-motion approaches us-
+ing the TUM RGB-D benchmark. In Workshop on Color-
+Depth Camera Fusion in Robotics at IROS, 2012. 5
+[31] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszko-
+reit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia
+Polosukhin. Attention is all you need. In Advances in Neu-
+ral Information Processing Systems (NeurIPS), pages 5998–
+6008. Curran Associates, Inc., 2017. 4
+[32] Xiaolong Wang, Ross Girshick, Abhinav Gupta, and Kaim-
+ing He. Non-local neural networks. In Proceedings of the
+IEEE Conference on Computer Vision and Pattern Recogni-
+tion (CVPR), pages 7794–7803, 2018. 4
+[33] Tim Windecker, Manthan Patel, Moritz Reuss, Richard
+Schwarzkopf, Cesar Cadena, Rudolf Lioutikov, Marco Hut-
+ter, and Jonas Frey. NaviTrace: Evaluating embodied nav-
+igation of vision-language models.
+In 2026 IEEE Inter-
+national Conference on Robotics and Automation (ICRA),
+pages 21420–21427. IEEE, 2026. 5
+[34] Philipp Wu, Alejandro Escontrela, Danijar Hafner, Pieter
+Abbeel, and Ken Goldberg. DayDreamer: World models for
+physical robot learning. In Proceedings of The 6th Confer-
+ence on Robot Learning (CoRL), pages 2226–2240. PMLR,
+2023. 2
+[35] Ning Yang, Yan Huang, Kaiwen Peng, Ziheng He, Kai
+Wang, Cui Miao, Kailin Lyu, Guo Li, Xiaofeng Wang,
+Zheng Zhu, Jing Liu, and Nianfeng Liu. WAM-Nav: Asym-
+metric latent world-action modeling for unified visual navi-
+gation. In Conference on Robot Learning (CoRL), 2026. 2,
+6
+[36] Mingkun Zhang, Wangtian Shen, Fan Zhang, Haijian Qin,
+Zihao Pei, and Ziyang Meng. RAE-NWM: Navigation world
+model in dense visual representation space.
+In Computer
+Vision – ECCV 2026, pages 455–473, Cham, 2026. Springer
+Nature Switzerland. 2, 5, 6, 7
+[37] Yuke Zhu, Roozbeh Mottaghi, Eric Kolve, Joseph J. Lim,
+Abhinav Gupta, Fei-Fei Li, and Ali Farhadi. Target-driven
+visual navigation in indoor scenes using deep reinforce-
+ment learning. In 2017 IEEE International Conference on
+Robotics and Automation (ICRA), pages 3357–3364, 2017.
+2
+10
+
+
+FAWN: Future-Aligned World-Model Navigation
+Supplementary Material
+A. Additional Implementation Details
+Network Architecture. Our framework employs a shared
+ResNet-18 visual encoder to process four consecutive ob-
+servations and a goal image, producing spatial feature maps
+of size 512×7×7 from 224×224 RGB inputs. The encoder
+is initialized from scratch using Kaiming initialization and
+trained end-to-end. The goal-conditioned latent transition
+module consists of six causal non-local layers, each with
+four attention heads and a total Q/K/V projection dimen-
+sion of 128, while preserving 512 feature channels. The
+forward model employs a single causal Transformer layer
+with four attention heads, a hidden dimension of 512, and
+a feed-forward dimension of 2048. It uses learnable posi-
+tional embeddings and an embedding dropout rate of 0.3.
+Together, these modules autoregressively predict eight fu-
+ture latent states.
+Future-Aligned Waypoint Decoder. Each predicted future
+latent state is processed by spatial softmax pooling, yield-
+ing a 1024-dimensional representation. Sinusoidal temporal
+positional encoding is added with a dropout rate of 0.1. A
+shared MLP with dimensions 1024 →256 →2, ReLU
+activation, and hidden-layer dropout of 0.2 maps each rep-
+resentation to its corresponding two-dimensional waypoint.
+The decoder parameters are shared across all eight predic-
+tion steps.
+Training Configuration.
+We train a single model on
+the combined training splits of SACSoN, RECON, and
+SCAND. The model is optimized using AdamW with the
+training configurations summarized in Table S1.
+Table S1. Training configurations of our framework.
+Configuration
+Value
+Optimizer
+AdamW
+Training epochs
+20
+Batch size
+32
+Peak learning rate
+2.5 × 10−5
+Learning-rate scheduler
+OneCycleLR
+Weight decay
+1 × 10−3
+World-model loss weight (λwm)
+1.0
+Numerical precision
+BF16 mixed precision
+Random seed
+17
+B. Trajectory Prediction Accuracy
+Dataset Preparation and Sampling.
+Training samples
+are constructed from valid trajectory anchors containing
+four consecutive observations and eight future supervision
+frames. For each anchor at time t, a goal image is uniformly
+sampled from the interval [t+4, min(t+19, T −1)], while
+waypoint and latent-state supervision always correspond to
+frames t + 1 through t + 8. We employ dataset-balanced
+anchor sampling, drawing 77,181 valid anchors without re-
+placement from each dataset per epoch, resulting in 231,543
+training samples. RGB images are resized to 224×224 and
+normalized using ImageNet statistics.
+Dataset-specific Waypoint Normalization. Table S2 sum-
+marizes training and test split trajectory counts and dataset-
+specific waypoint normalization factors. The SCAND train-
+ing count excludes duplicate aliases.
+Table S2. Dataset statistics and waypoint normalization factors.
+Dataset
+Train Traj. Test Traj. Eval. Samples Spacing (sd)
+RECON
+9,468
+2,367
+100
+0.250 m
+SACSoN
+2,364
+591
+100
+0.255 m
+SCAND
+483
+121
+100
+0.380 m
+Offline Evaluation and SACSoN Index Adaptation. For
+the original benchmark (†), we adopt 100 fixed evaluation
+entries per dataset. The original NWM evaluation indices
+are retained for RECON and SCAND. For SACSoN, since
+a small number of trajectories referenced by NWM are un-
+available in the processed dataset, we adapt the reference
+indices while preserving the evaluation size and maximiz-
+ing reuse of the original indices.
+Specifically, 26 train/test trajectory pairs are exchanged
+to align the reference trajectories with the held-out split
+while maintaining disjoint training and testing trajectories.
+Among the original 100 indexed entries, 77 are retained un-
+changed, 17 are adjusted to the latest valid earlier anchor
+within the same trajectory, and the remaining six are re-
+placed using deterministic sampling with seed 17. A valid
+anchor c must satisfy c ≥3 and c+8 < T, with all required
+observations, poses, and future frames available. Replace-
+ment anchors are sampled without replacement from the re-
+maining valid test candidates.
+Matched Evaluation Window Sampling. In addition to
+the original benchmark, we construct a matched evaluation
+set (§) by randomly selecting 100 test windows per dataset
+from the common held-out test data shared by FAWN,
+NWM-S, and RAE-NWM, using a fixed seed of 17. Each
+window contains four consecutive observations, a goal im-
+age at t + 8, and eight future waypoints. All three meth-
+ods are evaluated on identical windows using the same
+ATE/RPE computation and dataset-specific normalization.
+Validation and Checkpoint Selection.
+Checkpoint se-
+11
+
+
+Current
+Goal
+−4
+0
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+Current
+Goal
+−3
+0
+3
+−Local Y (right +)
+0
+2
+4
+6
+Local X
+Current
+Goal
+−5
+0
+5
+−Local Y (right +)
+0
+4
+8
+12
+Local X
+Current
+Goal
+−4
+0
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−2.5
+0.0
+2.5
+−Local Y (right +)
+0
+2
+4
+Local X
+Current
+Goal
+0
+3
+−Local Y (right +)
+0
+2
+4
+6
+Local X
+Current
+Goal
+−2
+0
+2
+−Local Y (right +)
+0.0
+1.5
+3.0
+4.5
+Local X
+Current
+Goal
+−2.5
+0.0
+2.5
+−Local Y (right +)
+0.0
+1.5
+3.0
+4.5
+Local X
+Current
+Goal
+−5
+0
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+SACSoN #000034
+Trajectory
+SACSoN #000087
+Trajectory
+SACSoN #000061
+Trajectory
+RECON #000049
+Trajectory
+RECON #000022
+Trajectory
+RECON #000033
+Trajectory
+SCAND #000099
+Trajectory
+SCAND #000083
+Trajectory
+SCAND #000096
+Trajectory
+Ground Truth
+Ours
+Figure S1. Qualitative trajectory prediction examples on SACSoN, RECON, and SCAND under the original benchmark (†). Pre-
+dicted waypoints from our method are compared with ground-truth trajectories across representative navigation scenarios.
+Current
+Goal
+−4
+−2
+0
+−Local Y (right +)
+0.0
+1.5
+3.0
+Local X
+Current
+Goal
+−3
+0
+3
+−Local Y (right +)
+0
+2
+4
+6
+Local X
+Current
+Goal
+−5
+0
+5
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+Current
+Goal
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−4
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−4
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−4
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+0.0
+2.5
+−Local Y (right +)
+0
+2
+4
+Local X
+Current
+Goal
+−3
+0
+3
+−Local Y (right +)
+0
+2
+4
+6
+Local X
+SACSoN #055
+Trajectory
+SACSoN #032
+Trajectory
+SACSoN #073
+Trajectory
+RECON #047
+Trajectory
+RECON #059
+Trajectory
+RECON #086
+Trajectory
+SCAND #095
+Trajectory
+SCAND #009
+Trajectory
+SCAND #033
+Trajectory
+Ground Truth
+RAE-NWM
+NWM-S
+FAWN (Ours)
+Figure S2. Qualitative trajectory comparison on SACSoN, RECON, and SCAND under the matched evaluation (§). Each example
+shows the current observation, goal image, and trajectories predicted by FAWN, RAE-NWM, and NWM-S against the ground truth,
+evaluated on identical test windows.
+lection is performed using a separate fixed validation set
+containing 100 randomly sampled windows from each of
+SACSoN, RECON, and SCAND. Validation trajectories are
+disjoint from both training and formal evaluation trajecto-
+ries. We select the checkpoint by minimizing the average
+of dataset-wise normalized ATE and RPE across the three
+datasets, using fixed reference values for each metric. The
+selected checkpoint is subsequently used for the reported
+evaluations.
+B.1. SCAND Evaluation Analysis
+FAWN has higher ATE and RPE than some baselines on
+the original SCAND benchmark, motivating a check of the
+evaluation protocol and test-window composition. We use
+the same checkpoint as in the main paper. All 100 entries
+match NWM’s fixed indices in navigation eval.pkl
+and belong to its test split. We ensure that the trajectory
+identifiers, current and goal frames, observation histories,
+future ground-truth trajectories, coordinate transformations,
+and ATE/RPE computation are fully consistent with the
+12
+
+
+original NWM evaluation protocol. To assess sensitivity to
+window selection, we sampled eight mutually disjoint sets
+of 100 windows from the same 15 test trajectories used by
+the original NWM benchmark (Table S3), without reusing
+its evaluation windows.
+The
+original
+benchmark
+yields
+an
+ATE/RPE
+of
+2.246/0.517, compared with a mean of 1.001/0.297 across
+the eight random test subsets, with standard deviations of
+0.108/0.026. The original benchmark has higher errors than
+each random subset.
+Table S3. SCAND trajectory prediction across different evalu-
+ation subsets. The original NWM-indexed benchmark and eight
+mutually disjoint random subsets use the same 15 test trajectories,
+with 100 evaluation windows per subset. The random subsets ex-
+clude the original benchmark windows. ATE and RPE are reported
+in dataset-normalized step units.
+Group
+N
+ATE↓
+RPE↓
+Original Benchmark
+100
+2.246
+0.517
+Random 01
+100
+1.150
+0.329
+Random 02
+100
+1.070
+0.319
+Random 03
+100
+1.001
+0.300
+Random 04
+100
+0.871
+0.274
+Random 05
+100
+1.105
+0.320
+Random 06
+100
+0.951
+0.294
+Random 07
+100
+1.013
+0.288
+Random 08
+100
+0.847
+0.253
+SCAND uses a dataset-specific StepNorm factor of
+0.38 m, giving a reference distance of 8 × 0.38 = 3.04 m
+for the eight-step horizon.
+The original benchmark has
+a shorter mean path than the random sample (1.499 vs.
+3.028 m) and larger cumulative yaw changes (Table S4).
+Both samples cover the same 15 test trajectories, with dif-
+ferent time windows and sampling weights. The mismatch
+between the normalization reference scale and the shorter
+paths with larger turns may contribute to the higher errors,
+but StepNorm was held fixed throughout the comparison.
+C. Zero-Shot Cross-Dataset Generalization
+EgoWalk Evaluation. For zero-shot cross-dataset evalu-
+ation, we construct a fixed N100 benchmark of 100 win-
+dows covering 95 EgoWalk trajectories.
+Following the
+dataset-specific waypoint normalization adopted by No-
+MaD and NWM, we compute the EgoWalk normalization
+factor as the mean Euclidean displacement between con-
+secutive ground-truth robot positions over the eight future
+steps of all 100 evaluation windows (800 transitions in to-
+tal), yielding 0.2193 m per step, which is shared by all meth-
+ods. The benchmark includes 28 straight, 24 left-turning, 24
+right-turning, and 24 high-curvature examples. The evalua-
+tion windows were selected based on motion-type coverage
+Table S4. Motion characteristics of the original and randomly
+sampled SCAND test subsets. Both samples cover the same 15
+trajectories. The original benchmark has shorter paths and larger
+cumulative heading changes. Random N800 reports ATE/RPE as
+means across the eight random subsets.
+Characteristic
+Original
+N100
+Random
+N800
+Spot windows (%)
+82.00
+55.00
+Thompson trajectory (%)
+38.00
+16.38
+Mean goal distance (m)
+1.465
+3.017
+Mean 8-step path length (m)
+1.499
+3.028
+Mean cumulative yaw change (◦)
+15.88
+9.42
+ATE↓
+2.246
+1.001
+RPE↓
+0.517
+0.297
+and trajectory diversity and fixed before running any model
+evaluations, without considering model performance. Each
+window uses four observations, a goal image at t + 8, and
+eight future waypoint targets. Figure S3 presents nine qual-
+itative examples on EgoWalk, comparing the trajectories
+predicted by FAWN, NoMaD, NWM-S, and RAE-NWM
+against the ground truth.
+Table
+S5.
+Module-level
+inference-time
+breakdown
+on
+EgoWalk. “Other” accounts for the difference between total la-
+tency and the sum of individual stages.
+Method
+Computational Stage
+Time
+NoMaD
+Visual conditioning
+6.100992 ms
+Diffusion sampling
+17.974527 ms
+Waypoint decoding
+0.056320 ms
+Other
+0.021297 ms
+Total
+24.153136 ms
+NWM-S
+VAE encoding
+46.728277 s
+Diffusion sampling
+398.712258 s
+VAE image decoding
+24.615302 s
+Other
+0.225704 s
+Total
+470.281542 s
+RAE-NWM
+Representation encoding
+0.278836 s
+Latent ODE solve
+156.391590 s
+Other
+0.037369 s
+Total
+156.707795 s
+FAWN (Ours) Visual encoding
+0.873280 ms
+Autoregressive latent rollout
+8.115200 ms
+Future-aligned waypoint decoding
+0.051200 ms
+Other
+0.033861 ms
+Total
+9.073541 ms
+Inference-Time and Computational Cost Analysis. To
+further analyze computational efficiency, we examine the
+inference-time composition of NoMaD, NWM-S, RAE-
+NWM, and our method on EgoWalk. The methods employ
+13
+
+
+Current
+Goal
+−3
+0
+3
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−5
+0
+5
+−Local Y (right +)
+0
+4
+8
+Local X
+Current
+Goal
+−4
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−5
+0
+5
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+Current
+Goal
+−3
+0
+3
+−Local Y (right +)
+0
+2
+4
+6
+Local X
+Current
+Goal
+−4
+0
+4
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+Current
+Goal
+−5
+0
+5
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+Current
+Goal
+−4
+0
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−4
+0
+4
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+EgoWalk #026
+Trajectory
+EgoWalk #080
+Trajectory
+EgoWalk #081
+Trajectory
+EgoWalk #100
+Trajectory
+EgoWalk #051
+Trajectory
+EgoWalk #030
+Trajectory
+EgoWalk #089
+Trajectory
+EgoWalk #061
+Trajectory
+EgoWalk #002
+Trajectory
+Ground Truth
+NoMaD
+NWM-S
+RAE-NWM
+Ours
+Figure S3. Qualitative trajectory prediction examples on EgoWalk. Each example shows the current observation, goal image, and
+trajectories predicted by FAWN, NoMaD, NWM-S, and RAE-NWM, together with the ground truth.
+Module-level time composition (100%)
+Total latency
+FAWN (Ours)
+0.009074 s
+Visual encoding  (9.62%)
+Autoregressive latent rollout  (89.44%)
+Future-aligned waypoint decoding  (0.56%)
+Other  (0.37%)
+NoMaD
+0.024153 s
+Visual conditioning  (25.26%)
+Diffusion sampling  (74.42%)
+Waypoint decoding  (0.23%)
+Other  (0.088%)
+RAE-NWM
+156.707795 s
+Representation encoding  (0.18%)
+Latent ODE solve  (99.80%)
+Other  (0.024%)
+NWM-S
+470.281542 s
+VAE encoding  (9.94%)
+Diffusion sampling  (84.78%)
+VAE image decoding  (5.23%)
+Other  (0.048%)
+Figure S4. Inference-time composition and total latency on EgoWalk.
+different inference pipelines: NoMaD generates trajecto-
+ries through diffusion-based sampling, while NWM-S and
+RAE-NWM rely on world-model predictions and candidate
+trajectory evaluation for planning. In contrast, our method
+directly generates waypoints through autoregressive latent
+prediction and future-aligned decoding. For the module-
+level timing analysis, all methods are evaluated on the same
+EgoWalk window on a single NVIDIA GeForce RTX 4090
+GPU. NoMaD and FAWN are profiled after 20 warm-up
+predictions, while NWM-S and RAE-NWM are profiled af-
+ter one warm-up prediction. These single-window measure-
+ments are reported separately from the N100 average infer-
+ence latencies in the main paper, as module-level instrumen-
+tation may introduce minor timing variations.
+Table S5 provides a stage-wise breakdown of the com-
+putational costs, and Fig. S4 visualizes the inference-time
+composition and total latency, complementing the overall
+inference latency comparison in the main paper. For No-
+MaD, diffusion sampling accounts for most of the mea-
+sured inference time. NWM-S is dominated by repeated
+14
+
+
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Current
+Goal
+Top-down Map
+1 m
+Easy / Straight #04
+Easy / Straight #05
+Easy / Turn #09
+Medium / Straight #08
+Medium / Straight #21
+Medium / Turn #09
+Hard / Straight #07
+Hard / Straight #20
+Hard / Straight #26
+Shortest Path
+NoMaD
+NWM-S
+RAE-NWM
+Ours
+Start
+Goal
+Figure S5. Qualitative comparison of zero-shot closed-loop navigation on MP3D. Nine representative episodes are shown, each con-
+taining the current observation, goal image, and a top-down map of the executed trajectories. We compare NoMaD, NWM-S, RAE-NWM,
+and our method, together with the reference shortest path. The start and goal locations are indicated by a black dot and a yellow star,
+respectively.
+diffusion-based visual generation, whereas RAE-NWM
+spends most of its computation on latent ODE solving. In
+contrast, our method concentrates its computation in the
+eight-step autoregressive latent rollout, with relatively small
+overhead from visual encoding and future-aligned waypoint
+decoding. These results highlight the computational differ-
+ences between iterative planning-based approaches and our
+direct waypoint generation framework.
+Planning Configuration of World-Model Baselines. We
+adopt the planning configurations provided in the original
+implementations of NWM-S and RAE-NWM. Both NWM-
+S and RAE-NWM employ Cross-Entropy Method (CEM)
+planning with 120 candidate trajectories, an eight-step pre-
+diction horizon, and one optimization iteration. NWM-S
+evaluates each candidate three times using LPIPS (AlexNet)
+between the predicted final image and the goal image, av-
+erages the scores, and selects the top five candidates. RAE-
+NWM evaluates each candidate once using the cosine dis-
+tance between the predicted final DINOv2 representation
+and the goal representation, retaining the top three candi-
+dates. Both methods aggregate the selected candidates and
+perform a final rollout.
+Additionally, NWM-S uses 250
+diffusion sampling steps, whereas RAE-NWM employs 50
+Euler steps for latent ODE integration.
+D. Zero-Shot Simulation in Habitat
+MP3D Benchmark Construction.
+We evaluate closed-
+loop navigation on 150 fixed episodes sampled from 90
+MP3D scenes.
+Episodes are categorized by navmesh
+geodesic distance into easy (1.5 ≤dgeo < 3 m), medium
+(3 ≤dgeo < 5 m), and hard (5 ≤dgeo ≤10 m), with
+50 episodes per category. Each difficulty level contains 35
+near-straight and 15 turning routes, for a total of 105 near-
+straight and 45 turning episodes. The evaluation episodes
+were selected and fixed before running any model evalua-
+tions, without considering model performance.
+Route categories are determined from the navigable
+shortest path.
+We simplify each path using the Ramer–
+Douglas–Peucker algorithm with a tolerance of 0.10 m and
+discard segments shorter than 0.05 m. Classification con-
+siders the geodesic-to-Euclidean distance ratio, significant
+heading changes, maximum turning angle, initial goal bear-
+ing, and the difference between initial and final path head-
+ings.
+Episode start and goal positions are sampled from nav-
+igable locations with a minimum endpoint obstacle clear-
+ance of 0.15 m. Start and goal orientations follow the first
+and final segments of the simplified path, respectively. The
+goal RGB image is rendered once at the designated goal
+pose and remains fixed throughout the episode. The sim-
+ulator uses a camera resolution of 640 × 480, a horizontal
+field of view of 90◦, and a camera height of 1.5 m.
+Closed-Loop Control Protocol. For NWM-S, since the
+original planning configuration is highly time-consuming,
+we adopt the accelerated CEM planning configuration of
+UA-NWM (arXiv:2608.05597), using 32 candidate trajec-
+tories per iteration and three optimization iterations. For
+RAE-NWM, we retain its original CEM planning config-
+uration with 120 candidate trajectories and one optimiza-
+tion iteration. All methods, including FAWN, use the same
+15
+
+
+Current
+Goal
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−6
+−3
+0
+−Local Y (right +)
+0
+2
+4
+6
+Local X
+Current
+Goal
+−8
+−4
+0
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+Current
+Goal
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−3
+0
+3
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−4
+0
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+0
+4
+−Local Y (right +)
+0.0
+2.5
+5.0
+7.5
+Local X
+Current
+Goal
+−5
+0
+−Local Y (right +)
+0
+3
+6
+9
+Local X
+Current
+Goal
+−2
+0
+2
+−Local Y (right +)
+0.0
+1.5
+3.0
+4.5
+Local X
+SACSoN #000087
+Trajectory
+SACSoN #000085
+Trajectory
+SACSoN #000037
+Trajectory
+RECON #000022
+Trajectory
+RECON #000047
+Trajectory
+RECON #000090
+Trajectory
+SCAND #000083
+Trajectory
+SCAND #000093
+Trajectory
+SCAND #000092
+Trajectory
+Ground Truth
+WM w/o Stop-Grad
+Ours (Full)
+WM w/ Early Pooling
+Direct Trajectory
+WM w/o FA Dec. (P2P)
+WM w/o Lwm
+WM w/o FA Dec. (sDTW)
+WM w/o AR Rollout
+Figure S6. Qualitative trajectory comparison for the ablation study. For examples from SACSoN, RECON, and SCAND, we compare
+trajectories predicted by the full model and seven ablation variants with the ground truth.
+waypoint-following controller commonly adopted in Habi-
+tat, which converts the target waypoint into discrete turn and
+forward actions, so that performance differences arise only
+from the predicted waypoints. At each replanning step, the
+model predicts eight local waypoints. Following NoMaD,
+the third waypoint is selected as the control target. Pre-
+dicted normalized coordinates are converted to meters us-
+ing a scale factor of 0.25 m. After each control update, a
+new RGB observation is incorporated into the four-frame
+observation history and the model predicts a new waypoint
+sequence. Each episode allows at most 40 control updates
+and terminates when the agent reaches within 0.2 m of the
+goal or exhausts the budget. Success at a given distance
+threshold is determined by whether the agent reaches that
+threshold at any evaluated state during the episode.
+Figure S5 presents qualitative comparisons of exe-
+cuted navigation trajectories across representative MP3D
+episodes.
+E. Ablation Studies
+Ablation Analysis.
+All ablation variants are trained for
+20 epochs using the same dataset splits, sampling proto-
+col, and optimization settings, except for their respective
+architectural or objective modifications. For each variant,
+we independently select the validation-best checkpoint fol-
+lowing the same fixed validation protocol described in Sec-
+tion B. The selected checkpoints (zero-based epochs) are:
+Full (18), Direct Trajectory (11), w/o Lwm (18), w/o AR
+Rollout (14), w/o Stop-Grad (14), Early Pooling (10), w/o
+FA Dec. (P2P) (11), and w/o FA Dec. (sDTW) (18). Offline
+trajectory prediction is evaluated on the original benchmark
+(†), using the same fixed evaluation entries and ATE/RPE
+computation across all variants. Closed-loop navigation is
+evaluated on the same 150 MP3D episodes under identical
+settings. Figure S6 presents qualitative trajectory compar-
+isons on SACSoN, RECON, and SCAND.
+F. Hyperparameter Sensitivity Analysis
+Experimental Setup.
+We investigate the sensitivity of
+FAWN to the world-model loss weight λwm and the peak
+learning rate. All experiments use the same training, valida-
+tion, and test splits as in the main paper. Each hyperparam-
+eter is varied independently while keeping the remaining
+training settings fixed. All configurations follow the same
+validation-based checkpoint selection protocol and are eval-
+uated on in-domain trajectory prediction on SACSoN, RE-
+CON, and SCAND under the original benchmark (†), zero-
+shot cross-dataset generalization on EgoWalk, and zero-
+shot closed-loop navigation on MP3D. The default setting
+(λwm = 1.0 and a peak learning rate of 2.5 × 10−5) is se-
+lected based on validation performance.
+World-Model Loss Weight. We evaluate four values of
+λwm: 0.5, 1.0, 2.0, and 3.0. As shown in Table S6, per-
+formance exhibits relatively modest fluctuations when λwm
+ranges from 0.5 to 2.0, while setting λwm to 3.0 generally
+leads to less favorable results.
+Learning Rate.
+We evaluate four peak learning rates:
+1.0 × 10−5, 2.5 × 10−5, 3.5 × 10−5, and 5.0 × 10−5. The
+model exhibits some sensitivity to the learning rate, with
+different learning rates yielding varying performance across
+evaluation datasets and tasks, as shown in Table S7.
+16
+
+
+Table S6. Sensitivity to the world-model loss weight (λwm). We evaluate its impact on in-domain trajectory prediction (SACSoN,
+RECON, and SCAND)†, zero-shot cross-dataset generalization (EgoWalk), and closed-loop navigation (MP3D).
+λwm
+SACSoN
+RECON
+SCAND
+EgoWalk
+MP3D
+ATE↓
+RPE↓
+ATE↓
+RPE↓
+ATE↓
+RPE↓
+DTW↓
+FDE↓
+ATE↓
+RPE↓
+SR@1m↑
+SR@0.2m↑
+0.5
+1.634
+0.556
+1.176
+0.345
+2.205
+0.511
+7.784
+4.633
+2.993
+0.797
+60.00
+40.67
+1.0 (Ours)
+1.606
+0.542
+1.096
+0.315
+2.246
+0.517
+8.198
+4.844
+3.111
+0.824
+66.67
+49.33
+2.0
+1.651
+0.549
+1.105
+0.315
+2.387
+0.538
+7.891
+4.694
+3.011
+0.803
+63.33
+50.67
+3.0
+1.619
+0.551
+1.143
+0.321
+2.427
+0.540
+8.150
+4.853
+3.112
+0.823
+61.33
+37.33
+Table S7. Sensitivity to the peak learning rate. We examine its influence on in-domain trajectory prediction (SACSoN, RECON, and
+SCAND)†, zero-shot cross-dataset generalization (EgoWalk), and closed-loop navigation (MP3D).
+Learning Rate
+SACSoN
+RECON
+SCAND
+EgoWalk
+MP3D
+ATE↓
+RPE↓
+ATE↓
+RPE↓
+ATE↓
+RPE↓
+DTW↓
+FDE↓
+ATE↓
+RPE↓
+SR@1m↑
+SR@0.2m↑
+1.0 × 10−5
+1.772
+0.603
+1.868
+0.524
+2.417
+0.559
+8.062
+4.801
+3.077
+0.824
+65.33
+45.33
+2.5 × 10−5 (Ours)
+1.606
+0.542
+1.096
+0.315
+2.246
+0.517
+8.198
+4.844
+3.111
+0.824
+66.67
+49.33
+3.5 × 10−5
+1.700
+0.555
+1.147
+0.325
+2.297
+0.517
+8.443
+5.029
+3.188
+0.863
+58.67
+36.67
+5.0 × 10−5
+1.620
+0.557
+1.121
+0.309
+2.341
+0.513
+7.991
+4.767
+3.063
+0.810
+62.67
+46.67
+17

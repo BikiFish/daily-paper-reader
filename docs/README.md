@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-09</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-10</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 5 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>2</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>1</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-09 19:42:19 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-10 20:26:24 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选5篇无人机视觉语言导航与控制论文，精读2篇、速读3篇。最值得看的是STEMFly（9.0分）通过传感器接地、时序多样性和情景记忆提升UAV视觉语言导航，以及AeroWAM（8.0分）用进度感知世界动作模型应对长时程空中导航。建议先读这两篇精读，再按需浏览SPARE、RISE-DAC与UAVLM了解安全共享控制、多机数据采集和实时VLM加速。</p>
+<p>今日精读1篇、速读4篇，重点聚焦密集森林中风险约束无人机导航与遮挡鲁棒跟踪。最值得看的是8.0分的拓扑感知隐藏分支信念与反事实主动感知方法，以及Peekaboo的可见性自适应世界-动作模型。建议普通读者优先读精读论文的风险约束思路，再顺带浏览跟踪与嵌入式导航两篇速读。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="STEMFly: Enhancing UAV Vision-Language Navigation via Sensor Grounding, Temporal Diversity and Episodic Memory">STEMFly: Enhancing UAV Vision-Language Navigation via Sensor Grounding, Temporal Diversity and Episodic Memory</span></li><li><span class="dpr-home-dashboard-paper-title" title="AeroWAM: Progress-Aware World Action Model for Long-Horizon Aerial Vision-Language Navigation">AeroWAM: Progress-Aware World Action Model for Long-Horizon Aerial Vision-Language Navigation</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Topology-Aware Hidden-Branch Beliefs and Counterfactual Active Perception for Risk-Constrained UAV Navigation in Dense Forests">Topology-Aware Hidden-Branch Beliefs and Counterfactual Active Perception for Risk-Constrained UAV Navigation in Dense Forests</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>2</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">4 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="SPARE: Learning Safety-Aware Shared Control of Quadrotors">SPARE: Learning Safety-Aware Shared Control of Quadrotors</span></li><li><span class="dpr-home-dashboard-paper-title" title="RISE-DAC: RSSI-Informed Diffusion Actor-Critic for Persistent Multi-UAV Data Collection">RISE-DAC: RSSI-Informed Diffusion Actor-Critic for Persistent Multi-UAV Data Collection</span></li><li><span class="dpr-home-dashboard-paper-title" title="UAVLM: Efficient Real-Time VLMs for UAVs through Content-Aware Token Pruning">UAVLM: Efficient Real-Time VLMs for UAVs through Content-Aware Token Pruning</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="QCG: Calibrated Directed Geometry for Planning with Visual World Models">QCG: Calibrated Directed Geometry for Planning with Visual World Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="Peekaboo: Visibility-Adaptive World-Action Models for Occlusion-Robust UAV Tracking">Peekaboo: Visibility-Adaptive World-Action Models for Occlusion-Robust UAV Tracking</span></li><li><span class="dpr-home-dashboard-paper-title" title="Fully On-Board: Real-Time Multimodal VLA Navigation on Embedded Hardware">Fully On-Board: Real-Time Multimodal VLA Navigation on Embedded Hardware</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">uav-vision <strong>4</strong></span></div>
 </section>
 </div>
 

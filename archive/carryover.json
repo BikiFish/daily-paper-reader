@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-09T19:41:15.633317+00:00",
-  "updated_date": "20261209",
+  "generated_at": "2026-12-10T20:24:39.072999+00:00",
+  "updated_date": "20261210",
   "carryover_days": 9,
   "tag_states": {
     "uav-vision": {
-      "updated_date": "20261209",
+      "updated_date": "20261210",
       "carryover_days": 9,
       "items": []
     }

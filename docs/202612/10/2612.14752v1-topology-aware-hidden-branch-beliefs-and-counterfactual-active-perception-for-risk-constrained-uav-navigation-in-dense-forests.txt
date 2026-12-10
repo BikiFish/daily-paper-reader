@@ -1,0 +1,734 @@
+Title: Topology-Aware Hidden-Branch Beliefs and Counterfactual Active Perception for Risk-Constrained UAV Navigation in Dense Forests
+
+URL Source: https://arxiv.org/pdf/2612.14752v1
+
+Published Time: Thu, 10 Dec 2026 02:53:46 GMT
+
+Number of Pages: 23
+
+Markdown Content:
+# Topology-Aware Hidden-Branch Beliefs and Counterfactual Active Perception for Risk-Constrained UAV Navigation in Dense Forests 
+
+Rytis Maskeli¯ unas 1, Arianit Kurti 2, Robertas Damaševičius 11Centre of Real-Time Computer Systems, Kaunas University of Technology, Kaunas, Lithuania 
+
+2Department of Computer Science and Media Technology, Linnaeus University, Växjö, Sweden ∗
+
+December 9, 2026 
+
+Abstract 
+
+Flying a UAV autonomously under a forest canopy is hard: GNSS is unreliable, branches are thin and often hidden behind others, and localization error builds up over time. We present THICKET , a belief-space framework that reasons about hidden vegetation in terms of what matters for the next decision, instead of trying to reconstruct every obstacle exactly. It combines stochastic 3D branch-graph completion, counterfactual active perception, trunk-anchored localization, chance-constrained neural model predictive control, and an independent safety supervisor. We also derive a finite-sample bound on the Monte Carlo error in accepting a trajectory. On real NIBIO and WildScenes forest data, structural inference improves navigation-relevant perception much more than it improves segmentation accuracy (mIoU: 0.849 to 0.867; thin-branch recall: 0.782 to 0.843; critical false negatives: −32 .9% ). In the navigation scenario, mission success rises from 85.0% to 93.0% and collision exposure drops by 66.7%, and active perception adds further safety at moderate cost (p95 latency: 94.8 ms). Ablations show that accounting for unknown space, enforcing branch connectivity, and keeping several posterior hypotheses all matter, while moving vegetation remains the hardest case for risk calibration. The broader point is that a robot should resolve the uncertainties that affect its actions, not the ones that most reduce reconstruction error. 
+
+Autonomous UAVs, forest robotics, active vision, GNSS-denied navigation. 
+
+> ∗
+
+Corresponding author: Rytis Maskeli¯ unas (rytis.maskeliunas@ktu.lt). 
+
+1arXiv:2612.14752v1 [cs.LG] 9 Dec 2026 1 Introduction 
+
+Autonomous flight beneath forest canopies breaks many assumptions of urban navigation research. Branches are close to the scale of stereo matching errors, leaves hide woody structure, repeated tree textures cause visual aliasing, and GNSS can drop out abruptly. For a quadrotor, one wrong free-space decision can mean rotor contact rather than a small map error. A representation that is good enough for reconstruction may therefore fail for collision avoidance when a branch covers only a few pixels. The goal is not to maximize perception accuracy everywhere, but to make the right flight-relevant decision from incomplete evidence. Early vision-based forest navigation used reactive monocular obstacle avoid-ance [1], and improved search-based planning later reduced turn count and computation in mapped forests [2]. Learning-based aerial navigation then fo-cused on semantic depth compression and collision prediction [3]. In boreal forest trials, Del Col et al. [4] paired a semantic depth encoder with a motion-primitive collision network and reported remaining failures due to thin branches and visual–inertial odometry (VIO). Their 2026 extension [5] improved depth, lateral control, planning stability, odometry (VINS), supervisory safety, and inference speed, reaching 12/15 successful flights in the hardest underbrush setting. Wang 
+
+et al. [6] reported 89.94% mean intersection-over-union on a branch-segmentation dataset at 13.7 ms latency on a Jetson Orin Nano. These results are not directly comparable: a segmentation score does not establish flight safety, and a flight success rate does not show that no obstacle was missed. The open case is a branch that is not measured at all . No image restoration can recover an unobserved continuation with certainty. Inventing a plausible branch is unsafe, and so is treating missing depth as free space. A small, low-risk translation or yaw, however, may expose the branch and settle the question. This motivates active verification : the UAV should weigh maneuvers by the information they provide, not only by geometric progress. Current obstacle-detection and topology-aware branch-segmentation methods model visible structure but not alternative 3D continuations of occluded vegeta-tion [3–6]. Probabilistic occupancy maps do not capture dependencies between connected branches or what they imply for trajectory-level collision risk [7]. Active exploration and perception-aware planning improve observability [8, 9], but the decision value of telling apart competing structural hypotheses has received little attention. Localization methods do not link landmark uncertainty to branch reconstruction and collision risk [10, 11]. Uncertainty quantification and statistical risk control offer a theoretical basis [12–14], but combining them with topology-dependent collision checks, unknown-space accounting, and inde-pendent safety supervision under distribution shift is still open. Finally, existing forest benchmarks [15–17] do not jointly cover hidden-branch topology, risk calibration, closed-loop navigation, and embedded compute limits. We propose THICKET (Topology-aware Hidden-branch Inference and Counterfactual Kinematic Exploration for Trajectories), a belief-space navigation architecture that resolves structural uncertainty according to its consequences 2for navigation rather than for global reconstruction accuracy. It builds on probabilistic mapping [7], active neural exploration [8], risk calibration [14], and sampling-based optimal control [18]. Its contributions are: (i) a branch-graph posterior that keeps competing hypotheses for occluded structure, with an explicit indicator for unobserved space; (ii) a control-aware reconstruction objec-tive that weights geometric errors by their overlap with the prospective swept volume; (iii) a counterfactual sensing policy that selects safe views by how much they reduce collision-relevant entropy; and (iv) a finite-sample, per-candidate risk-screening rule paired with an independent safety supervisor that can stop the vehicle. 
+
+# 2 Related Work 
+
+Flight under the canopy. Forest flight differs from open-world obstacle detection: branches can be nearly invisible to stereo depth, and their image footprint is thin and topologically complex. Liu et al. [19] flew long under-canopy missions with LiDAR-based semantic SLAM, using trunks as landmarks, but treated small branches only through a local occupancy map. Learned policies have flown through forests at high speed from depth input alone [20], and swarms of micro aerial vehicles have navigated dense bamboo with gradient-based local planning [21, 22]. Semantic depth encoders and motion-primitive collision predictors [3–5] give more weight to thin obstacles, yet the reported failures still concentrate on thin branches and odometry drift. In all of these, an obstacle that was never measured is either absent from the map or handled by a fixed rule for unknown space. 
+
+Branch structure and topology. Tree modelling from laser scans recovers skeletons and fitted cylinders, for example by pruning a minimum spanning tree [23]; such methods assume dense, mostly complete scans and output a single deterministic model. Wang et al. [6] keep elongated branches intact through topology-aware segmentation and deliberately drop ambiguous junctions. This works well for stable, visible features, but the dropped junctions are often exactly where a planner needs a conservative belief. Autoregressive graph generators [24] show that a distribution over graphs can be learned edge by edge. THICKET uses this idea to keep several junction and continuation hypotheses, rather than accepting or discarding one skeleton. 
+
+Mapping and localization. OctoMap [7] is a sound probabilistic baseline, but it needs an explicit policy for unobserved voxels and, by construction, cannot infer that two observed segments belong to the same branch. VINS-Mono [10] and FAST-LIO2 [11] cover the camera-only and LiDAR-inertial regimes. Forests combine good short-term relative motion with poor long-range correspondence: trunks give strong local geometry [19] but look alike, so associations can be wrong. THICKET therefore plans in a rolling metric frame with an explicit pose covariance, treats every trunk association as fallible, and passes the resulting uncertainty to the collision checker. 
+
+Active perception. Next-best-view and exploration planners score candidate 3views by the volume of unknown space they would reveal [25, 26], and Active Neural SLAM learns a joint exploration and estimation policy [8]. Perception-aware planners keep features in view to protect state estimation [9, 27]. These objectives reward coverage or tracking quality, not the resolution of uncertainty that changes a collision decision. A view that uncovers a large empty volume can be worth less than a small yaw that tells two branch hypotheses apart in front of the vehicle. THICKET restricts information gain to graph edges that can intersect a reachable corridor. 
+
+Risk and safety. Chance-constrained planning bounds the probability of collision under modelled uncertainty [28], usually with Gaussian state noise and known obstacles; here the obstacle set itself is uncertain. Deep ensembles and Bayesian approximations estimate epistemic uncertainty [12, 29], calibration methods correct overconfident scores [13], and conformal risk control gives distribution-free guarantees under exchangeability [14]. Forest scenes that change with the robot’s own actions do not satisfy that assumption, so none of these yields a universal guarantee here. Sampling-based optimal planners [18] and diffusion policies [30] can propose flexible continuous trajectories, and control barrier functions [31] enforce known geometric constraints. THICKET combines these pieces: candidates are screened with posterior graph samples and an explicit finite-sample error term, and an independent barrier-based supervisor keeps the final authority to stop. 
+
+# 3 The THICKET Method 
+
+3.1 Problem Formulation 
+
+Let the UAV state at time t be 
+
+xt = ( Rt, p t, v t, ω t, b at , b gt ), Rt ∈ SO (3) , pt, v t ∈ R3, (1) where bat , b gt are inertial biases. Observations are ot = ( ILt , I Rt , D raw  
+
+> t
+
+, ˜at, ˜ωt, Pt)
+
+with optional LiDAR point set Pt. The system must remain deployable when 
+
+Pt = ∅; a modality mask specifies which channels exist, and missing sensors are not filled with invented measurements. The dynamics are 
+
+xt+1 = f∆t(xt, u t, w t), ut ∈ U thrust ,rate , (2) where wt includes aerodynamic, tracking, and branch-motion disturbances. The robot body, arms, and rotors form the closed set A ⊂ R3. Its time-indexed world-frame volume is RtA + pt, not a point or fixed-width line segment. The true local forest geometry is G∗ 
+
+> t
+
+and the occupied set is O(G∗ 
+
+> t
+
+). A branch may be visible in RGB, measured by depth, geometrically occluded, or beyond observation. We define an imperfect belief 
+
+bt =(︁ qθ (Gt | o1: t, u 1: t−1), q (xt), m seen 
+
+> t
+
+)︁ , (3) where mseen  
+
+> t
+
+is a visibility/coverage mask. The policy must produce a feasible trajectory πt. For a horizon T define the swept volume V(π) = ⋃︁ τ ∈[0 ,T ](Rπ (τ )A+
+
+4pπ (τ )) . The decision event is 
+
+C(π, G, ξ ) = 1{︁ V(π; ξ) ∩ O (G)̸ = ∅}︁ , (4) where ξ samples pose, tracking, and branch displacement uncertainty. We seek decisions minimizing travel, energy, and information costs while bounding 
+
+P(C = 1 | bt). The conditional probability is a model-based belief probability .
+
+3.2 Overview 
+
+Fig. 1 summarizes THICKET. Stages (1)–(3) turn raw observations into a shared belief bt that keeps several hypotheses about occluded branches instead of committing to one reconstruction. Stages (4)–(6) use this belief to localize against trunks, choose views that resolve collision-relevant ambiguity, and plan under a chance constraint with an independent safety supervisor. Because sensing maneuvers are planned in the same loop as goal-directed motion, the system spends effort on the uncertainties that affect its next decision rather than on global reconstruction accuracy. The following subsections describe each stage in turn. 
+
+3.3 Temporal multimodal encoder and visibility map 
+
+A shared convolutional backbone extracts stereo features F Lt , F Rt at scales 
+
+{1/4, 1/8, 1/16 }. A branch-sensitive directional operator gives high-resolution thin-structure logits st, and differentiable stereo correlation gives depth ˆDt with confidence cDt . These are fused per token as 
+
+zt,i = MLP (︂ [F Lt,i , F Rt,i , ϕ ( ˆDt,i ), c Dt,i , s t,i , m t,i ])︂ , (5) where mt,i flags absent or stale modalities; LiDAR features are used only when registered and calibrated. A gated selective-state recurrence [32] 
+
+ht = Aθ (zt)ht−1 + Bθ (zt)zt, et = Cθ (zt)ht (6) keeps stable line evidence over time and suppresses motion blur. Rays are tracked in three states: occupied, confirmed free , and unknown. Occluded rays and depth holes stay unknown instead of being treated as background. 
+
+3.4 A stochastic topology-constrained branch graph 
+
+The latent structure is a graph G = ( V, E, Γ, r, ℓ ) whose vertices are trunk attachments, junctions, and endpoints. Each edge e has a spline centerline 
+
+γe : [0 , 1] → R3, radius re(s) > 0, and confidence label ℓe. The occupied set is 
+
+O(G) = ⋃︂ 
+
+> e∈E
+
+⋃︂ s∈[0 ,1] 
+
+B(︁ γe(s), r e(s))︁ , (7) 51 Partially observable forest 2 Multimodal sensing & encoding 3 Topology-aware branch posterior 
+
+4 Structural landmark localization 5 Counterfactual active perception 6 Chance-constrained NMPC 
+
+?
+
+GNSS denied geometric occlusion slender branch 
+
+V(π)
+
+xt
+
+hidden 
+
+xt = ( Rt, p t, v t, ω t, b at , b gt ); G∗ 
+
+> t
+
+unobserved 
+
+C(π, G, ξ ) = 1{V (π; ξ) ∩ O (G)̸ = ∅}
+
+stereo RGB ILt , I Rt 
+
+> LR
+
+raw depth Draw 
+
+> t
+> hole
+> far near
+
+IMU ˜at, ˜ωt  
+
+> (biases bat , b gt)
+
+LiDAR Pt (optional, 
+
+Pt = ∅ admissible) shared CNN backbone scales { 14 , 18 , 116 }
+
+thin-branch logits st
+
+stereo depth 
+
+ˆDt, c Dt
+
+fused token zt,i (MLP) + modality mask mt,i 
+
+selective SSM 
+
+ht = Aθ ht−1 + Bθ zt
+
+> if calibrated
+
+mseen  
+
+> t
+
+: free ray / occupied / unknown 
+
+G = ( V, E, Γ, r, ℓ ), O(G) = ⋃︁ e,s B(γe(s), r e(s))    
+
+> occluded corridor C,wπ (x)
+> trunk
+> re (s)
+
+?
+
+observed 
+
+G(1) α1
+
+G(2) α2
+
+G(3) α3
+
+unseen 
+
+? no confident completion autoregressive graph decoder + topology / taper priors 
+
+qθ (G | o1: t) =∑︁ KGk=1 αk qθ,k (G |
+
+o1: t), G(m) ∼ qθ
+
+˜p(x) = max { ˆpocc (x), p U (1 − mseen  
+
+> t
+
+(x)) }
+
+sliding-window trunk-anchored estimation, Tt ∈ SE(3) 
+
+ambiguous match rejected    
+
+> rinflate ˆTt, P t
+> trunk landmark Lj
+> window t−W:t
+
+IMU factor trunk factor 
+
+min 
+
+> T ,L
+
+∑︁ ∥rIMU ∥2Σ−1
+
+> I
+
++∑︁ 
+
+ρ(︁ ∥rstereo ∥2Σ−1
+
+> V
+
+)︁ 
+
++∑︁ ρ(︁ ∥rtrunk ∥2Σ−1
+
+> T
+
+)︁ 
+
+rinflate (τ ) = r0 +
+
+z1−β√︂ n⊤ 
+
+> τ
+
+Pp(τ ) nτ + vτ ∆treact  
+
+> corridor C
+> pg
+
+bt
+
+a1: risk > ϵ a2: occluded a⋆
+
+collision-critical ambiguity GC  
+
+> a1a2a⋆Qview (a)
+
+IG C (a) = H(GC | bt) −
+
+Eo′∼pψ (·| bt,a )[︁ H(GC | bt, o ′, a )]︁ 
+
+Qview (a) =ˆ︂ IG C (a) −
+
+ηdd(a) − ηeE(a) − ηrˆ︁ Risk( a) 
+
+> pUfloor
+
+π⋆
+
+Uk > ϵ   
+
+> 01˜p
+
+Pr G,ξ ∼bt(︁ C(π, G, ξ ) = 1)︁ ≤ ϵ;
+
+Πsafe = {πk : Uk ≤ ϵ}
+
+π⋆ = arg min π∈Πsafe J(π),
+
+J ∋ wLtr( PT ) − wIˆ︂ IG C (π)
+
+Independent safety supervisor 
+
+h(x) = dverified (x) − dstop (x) − rmargin 
+
+CBF–QP filter: ˙h(x, u ) + α h (x) ≥ 0
+
+unknown space treated as blocking 
+
+Πsafe = ∅ ⇒ brake / hover / retreat 
+
+Shared belief bt =(︁ qθ (Gt | o1: t, u 1: t−1), q (xt), m seen 
+
+> t
+
+)︁ ⇒ model-based collision belief Pr( C = 1 | bt)  
+
+> otetPta⋆
+
+mseen  
+
+> t
+
+, ˜at, ˜ωt {G(m)}Mm=1 , ˜p(x)
+
+q(xt): ˆTt, P t / trunk nodes qθ (GC | bt), pψ (o′ | bt, a ) bt, ξ samples 
+
+closed loop: execute first control interval ut (goal-directed motion or sensing maneuver a⋆) → new viewpoint → observation ot+1 
+
+Figure 1: The proposed THICKET framework for autonomous UAV navigation in dense, partially observable forest environments. The numbered stages represent: (1) navigation under geometric occlusion, slender obstacles, and GNSS denial; (2) multimodal visual, depth, and inertial sensing; (3) stochastic topology-aware inference of observed and occluded branch structures; (4) structural landmark localization and pose uncertainty estimation; (5) counterfactual active perception guided by decision value of information; and (6) chance-constrained neural model predictive control with independent safety supervision. Stages (1)–(3) populate the shared belief bt, which stages (4)–(6) consume; the executed control interval (goal-directed or sensing maneuver a⋆) closes the loop by changing the next observation ot+1 . Dashed coloured edges are posterior hypotheses G(k).plus directly observed foliage and other obstacles. A taper prior re(s) = re, 0(1 −
+
+ρes)κe , 0 < ρ e < 1, acts as a soft regularizer, not a claim that branches follow an exact biological law. Trunks are independent anchor nodes, and two lines that cross in the image become a junction only if multiview evidence supports it. The posterior is a mixture of KG hypotheses: 
+
+qθ (G | o1: t) = 
+
+KG∑︂ 
+
+k=1 
+
+αk(o1: t) qθ,k (G | o1: t),∑︂ 
+
+k
+
+αk = 1 . (8) An autoregressive decoder proposes missing edges from visible endpoints, direc-tion continuity, trunk attachment, and local occlusion. It is trained by hiding 6known branch segments and asking for their completion, with penalties for free-floating edges, sharp curvature, nonphysical connections, and excessive radii. When evidence is too weak, the decoder may return no confident completion , and the region stays in the unknown field. For a graph estimate G and trajectory π,the training loss is 
+
+Lstr = λsLseg + λdLCD + λT Ltopo + λP Lprior (9) 
+
++ λF∫︂ X
+
+wπ (x) ℓFN (x) dx, 
+
+where LCD is a symmetric geometric distance, Ltopo penalizes missing or wrong edges under an instance-compatible graph match, and 
+
+wπ (x) = min {1,
+
+> J
+
+∑︂ 
+
+> j=1
+
+exp[ −d(x, V(πj )) 2/(2 σ2)] } (10) up-weights false negatives near reachable training trajectories. Because the other terms remain, vegetation away from these trajectories is still learned. 
+
+3.5 Posterior collision field and unknown-space accounting 
+
+For a query point x, the occupancy marginal is estimated by Monte Carlo: 
+
+ˆpocc (x) = 1
+
+M
+
+> M
+
+∑︂ 
+
+> m=1
+
+1{x ∈ O (G(m))}, G(m) ∼ qθ . (11) An ensemble of decoders separates epistemic from aleatoric uncertainty [12], giving a local risk embedding Φt(x) = (ˆ pocc , ˆuepi , ˆualea , m seen  
+
+> t
+
+), where mseen  
+
+> t
+
+= 0 
+
+marks space never measured as occupied or free. The posterior must not turn unseen space into a confidently free corridor, so occupancy is floored: 
+
+˜p(x) = max {ˆpocc (x), p U (1 − mseen  
+
+> t
+
+(x)) }. (12) The constant pU is tuned on held-out training environments and is a conservative design parameter, not an empirical collision probability. Separately, a hard check forbids entering unknown space beyond the stopping horizon of the sensor. 
+
+3.6 Counterfactual active visibility 
+
+Let a = ( ut:t+Ha , T a) be a short, dynamically feasible sensing maneuver with predicted observations o′ ∼ pψ (· | bt, a ). Only evidence about a candidate flight corridor C is scored: 
+
+IG C (a) = H(︁ GC | bt)︁ − Eo′∼pψ (·| bt,a )[︂ H(︁ GC | bt, o ′, a )︁]︂ , (13) where GC are the graph edges that can intersect a reachable tube around C
+
+(Fig. 2). Exact graph entropy is intractable, so the network estimates a bounded 7surrogate ˆ︂ IG C by contrasting KG hypotheses over No generated observations. Each maneuver is scored by 
+
+Qview (a) = ˆ︂ IG C (a) − ηdd(a) − ηeE(a) − ηrˆ︃ Risk( a). (14) Sensing maneuvers must satisfy the same collision and dynamics constraints as the main planner. If no such maneuver exists, the vehicle holds, retreats, or requests intervention instead. During training, ˆ︂ IG is checked against the observations that actually followed in the sequence, which discourages the model from rewarding views it merely imagines to be informative.                 
+
+> pg
+> current view bt
+> safe side-step a⋆: disambiguating view observed branch alternative hypotheses G(k)(not measured) occluded in current view collision-critical GC
+> corridor C
+> Qview (a) = ˆ︂ IG C(a)−ηdd−ηeE−ηrˆ︁ Risk
+
+Figure 2: Top-down schematic of risk-relevant active perception. Dashed orange continuations are alternative hypotheses G(k), not measured branches; only those intersecting the corridor ( GC , red) matter for the decision. From the current view they are occluded by a trunk, whereas a short safe side-step a⋆ observes both. The dotted blue corridor is a prospective route rather than a confirmed flight trajectory. 
+
+3.7 Structural landmark localization and uncertainty 
+
+Let Tt ∈ SE(3) be the local pose estimate with tangent-space covariance Pt, and 
+
+Lj the trunk landmarks. A sliding-window robust objective is minimized: 
+
+min  
+
+> Tt−W:t,L t−1
+
+∑︂ 
+
+> k=t−W
+
+∥rIMU  
+
+> k
+
+∥2Σ−1
+
+> I
+
++∑︂ 
+
+> (k,j )∈A
+
+ρ(∥rstereo  
+
+> kj
+
+∥2Σ−1
+
+> V
+
+)+∑︂ 
+
+> (k,j )∈T
+
+ρ(∥rtrunk  
+
+> kj
+
+∥2Σ−1
+
+> T
+
+), (15) where ρ is a robust penalty and ambiguous trunk matches are down-weighted or rejected. The motion prior is pluggable: a LiDAR–inertial estimator [11] when LiDAR is available, visual–inertial optimization [10] otherwise. The planning covariance is enlarged when association entropy rises or residual tests flag inconsistency, and clearance is inflated by 
+
+rinflate (τ ) = r0 + z1−β√︂ n⊤ 
+
+> τ
+
+Pp(τ )nτ + vτ ∆treact , (16) where nτ approximates the local hazard normal and the last term is the reaction distance. 83.8 Trajectory generator and chance-constrained neural MPC 
+
+A conditional generator proposes Kπ dynamically feasible B-spline control se-quences, by direct autoregression or a distilled diffusion model [30]. Each candidate is scored by 
+
+J(π) = wg ∥pT − pg ∥2 + wtT
+
++ wE∫︂ 
+
+> T
+> 0
+
+∥u∥2dτ + wj∫︂ 
+
+> T
+> 0
+
+∥ ... 
+
+p ∥2dτ 
+
++ wL tr( PT ) + wU U (π)
+
+− wIˆ︂ IG C (π), (17) subject to rotor swept volume, thrust and tilt limits, a minimum stopping horizon, and the chance constraint 
+
+PG,ξ ∼bt(︁ C(π, G, ξ ) = 1 )︁ ≤ ϵ. (18) Candidates are first screened with a conservative upper bound on collision probability, and J is minimized over those that pass. If none pass, the controller does not fall back to the least-bad trajectory; it hands over to the supervisor’s brake, hover, or retreat logic, provided stopping is feasible. 
+
+3.9 Supervisory safety envelope 
+
+A final filter checks the inflated free-space boundary against the full vehicle geometry and its stopping capability. Let h(x) = dverified (x) − dstop (x) − rmargin 
+
+be the clearance to the nearest verified obstacle boundary, with unknown space treated as blocking unless safe braking can be verified. Where the dynamics model and gradient are valid, a quadratic-program filter enforces the barrier condition ˙h(x, u ) + αh (x) ≥ 0 [31]. This is not a formal guarantee under perception failure, discontinuous branch geometry, or infeasible braking. It is a defense-in-depth check: the neural policy, the independent geometry check, localization confidence, and emergency-stop feasibility must all agree before a command is executed. 
+
+# 4 Experimental Validation 
+
+4.1 Training and Deployment Specification 
+
+Training has four stages. (1) A branch encoder is pre-trained on semantic thin-object masks with multiview self-supervision, validated on held-out sites. (2) Topology completion is trained by masking visible branch segments and supervising with multiview or point-cloud geometry; a hidden branch is never labeled known without a 3D observation. (3) The counterfactual observation model and trajectory generator are learned in randomized forest simulation, 9Algorithm 1 THICKET online belief and control (proposed)                                           
+
+> 1: Input: observation ot, prior belief bt−1, goal pg
+> 2: ˆTt, P t←trunk-anchored localization (15) 3: zt, h t←multimodal encoder and recurrent update 4: {G(m)
+> t}Mm=1 ←branch-graph posterior samples 5: Update ray states, unknown-space mask, and collision field 6: Generate Kπcandidate trajectories Πt
+> 7: for each πk∈Πtdo
+> 8: Compute risk-screening estimate Uk, corridor gain, and cost 9: end for
+> 10: Πsafe ← { πk:Uk≤ϵ, π kfeasible }
+> 11: if Πsafe ̸=∅then
+> 12: Select the goal or viewpoint action minimizing (17) 13: else
+> 14: Command verified brake / hover / retreat 15: end if
+> 16: Pass command through the safety supervisor; execute first interval
+
+with rewards that penalize collision and motion/energy and credit uncertainty reduction. (4) Lightweight students are distilled from large teachers onto the target embedded hardware, with calibration and latency re-validated. The combined objective is 
+
+L = Lstr + λO Locc + λC Lcal + λV Lview + λP Lpolicy , (19) where Locc is a voxelwise Brier or log loss on regions with trusted labels, Lcal adifferentiable reliability penalty, Lview regresses the information gain actually observed on replayed viewpoint pairs, and Lpolicy combines imitation of risk-feasible trajectories with reinforcement-learning returns. Calibration uses a separate validation partition and no test-site statistics, and a loss-weight sweep checks that gains do not come merely from up-weighting the rare-obstacle class. Simulation uses Aerial Gym [33]. The forest generator places trunks with connected tapered splines, deadwood, leaves, and small understory stems with species-dependent structure. Domain randomization varies branch curvature, exposure, blur, depth-hole rate, LiDAR sparsity, vibration, wind response, and odometry bias independently. Thin branches stay in the collision mesh even when the simulated sensor misses them. A curriculum covers mild to extreme occlusion, varying obstacle diameter, sensor blackouts, miscalibrated transforms, and both direct passage and active verification. Some episodes contain visually identical frames with different hidden branches, so the model learns that single-view ambiguity cannot always be resolved. The reference configuration is 640 ×480 RGB stereo, a 200-Hz IMU, an optional lightweight LiDAR, and a Jetson Orin-class GPU; these are target parameters , not a benchmarked device. With asynchronous, time-stamped buffers, the nominal rates are ≥ 100 Hz for pose, ≥ 15 Hz for the belief, and 
+
+≥ 30 Hz for control. Default training settings are AdamW, learning rate 3 × 10 −4,batch size 8, gradient clipping at 1.0, 100 epochs for stage (2), and at least five random seeds; final values are fixed on validation data and logged. Latency is measured end to end, from capture to command, not as network inference time alone. 10 4.2 Data and Validation 
+
+Table 1 summarizes the data. The NIBIO Below-canopy forestry pointcloud datasets v2.0 [17] contain 12 acquisitions from three Norwegian campaigns (October 2024–December 2025): 3.17 h, about 384 million points, and 20,066 
+
+model-generated tree-instance annotations. Campaign A is hand-carried Li-DAR/GNSS/IMU; Campaign B adds separate ZED X stereo recordings to hand-carried sequences; Campaign C has three multi-aircraft drone acquisi-tions with LiDAR, IMU, and GNSS telemetry. The smaller 2025 Ramlapinnen release [16] may overlap with it. These data have limits that constrain how they can be used. The Campaign B stereo stream was recorded separately from the ROS bag, with no shared timestamp reference and no LiDAR-to-camera extrinsics, and under-canopy GNSS is itself unreliable. An unqualified fusion result on these files would therefore be unsound. We require either (i) an auditable synchronization and calibration step with held-out residual checks, or (ii) separate stereo and LiDAR evaluations if calibration cannot be validated. The tree annotations distinguish ground, stem, and foliage but are not exhaustive branch-skeleton ground truth, and per-tree species are model predictions, not field labels. Table 1: Public benchmarks and valid evidence tiers                    
+
+> Dataset /re-lease Observed channels Valid use; key limitation NIBIO v2 [17] 12 sequences; Li-DAR, IMU, GNSS; stereo in B Odometry, replay, geomet-ric mapping; no complete branch GT or physical flight outcomes WildScenes [15] Calibrated RGB, 2D labels, regis-tered 3D clouds Out-of-domain natural-scene segmentation; not an aerial benchmark Drone-Branch [6] Labeled RGB branch images Literature context only; public access to images and labels not verified Ramlapinnen [16] ZED X, MID-360, GNSS/IMU Secondary sanity check; may overlap NIBIO v2
+
+Table 2 lists the experiments. Campaign B is the primary multimodal offline benchmark once time and extrinsic alignment succeed, Campaign C is the UAV-sensor replay benchmark, and Campaign A supplies LiDAR–inertial drift stress tests. Folds follow a leave-one-stand-out scheme: each physical stand or acquisition, including all repeated scans of it, is assigned to a single fold, so adjacent frames never cross the split. We report weighted and unweighted cross-site means with confidence intervals. WildScenes [15] serves as a separate out-of-domain test. 
+
+4.3 Baselines, fairness, and measurable quantities 
+
+We compare against five baselines: unmodified stereo depth with A*/MPC; a reproduction of semantic-depth, primitive-scoring seVAE-ORACLE [3, 4]; a 11 Table 2: Summary of experiments                          
+
+> ID Intervention Primary outcome / comparison E1 Seen/hidden branch recognition Diameter-stratified recall, skeleton F1,false-negative rate; Wang-style segmen-tation and depth baselines E2 3D graph comple-tion Chamfer, edge-connectivity F1, tubular IoU, risk-weighted false negatives; inde-pendent 3D labels E3 Pose stability Relative pose error and drift vs. VINS/FAST-LIO2; GNSS not used as ground truth E4 Closed-loop replan-ning Collisions, success, path length, time, braking events; matched randomized forests E5 Active sensing Information gain, re-observation, suc-cess at equal risk budget; passive-belief ablation E6 Calibration, robust-ness Brier, ECE, risk–coverage; domain shift and failure injection E7 Embedded runtime End-to-end p50/p95/p99 latency, power, dropped frames, controller deadline misses
+
+system aligned with Del Col et al. 2026 [5]; branch segmentation following Wang et al. [6]; and an OctoMap/FAST-LIO2 hybrid [7, 11]. All methods share the same sensor masks, training scenes, lookahead range, speed limits, vehicle envelope, and CPU/GPU budget. Runs with the optional LiDAR form a separate 
+
+comparison stratum. For 2D branch perception we report pixel and skeleton F1, IoU, diameter-stratified recall, and the rate of severe false negatives inside a fixed collision corridor. For 3D reconstruction we report centerline Chamfer distance and edge-level continuity on physically observable ground truth, plus predictive negative log-likelihood and calibration on verified occupied and free regions. For localization we report trajectory-aligned absolute and relative pose error against independent surveys where available; under-canopy GNSS is treated as a noisy measurement, not ground truth. For navigation we report collisions per kilometer, the fraction of missions completed within safety and time limits, verified minimum clearance, total active-sensing distance, interventions, energy, and latency, all with exact denominators. Calibration is summarized by the expected calibration error [13], 
+
+ECE = 
+
+> B
+
+∑︂ 
+
+> b=1
+
+|S b|
+
+N |acc( Sb) − conf( Sb)|, (20) with bins fixed before testing. Because ECE is an average, it can hide rare but severe false negatives, so we also plot risk–coverage curves with asymmetric false-negative costs and report every high-confidence missed obstacle. Navigation success is 
+
+Success = Nsafe goal /N attempt , (21) 12 where Nsafe goal counts collision-free, on-time completions. Emergency stops are reported separately and do not count as successes. 
+
+# 5 Results and Analysis 
+
+5.1 Perception results: small branches and hidden geome-try 
+
+Table 3 gives the main results. Precision and recall are computed per trajectory segment and per diameter stratum, not per randomly sampled frame. We separate two error modes: visible false negatives , where branch evidence exists but is missed, and fully occluded uncertainty , where the geometry is absent from every observation up to time t. The second kind has no unique correct location without further assumptions, so a better-calibrated set of posterior continuations counts as an improvement even if point-estimate Chamfer distance does not drop. Table 3: E1–E2: perception and topology evaluation.                                           
+
+> Method mIoU ↑Thin recall ↑Skel. F1↑3D CD (cm) ↓Edge F1↑Critical FN ↓
+> RGB segmentation baseline 0.764 0.583 0.642 ——0.287 Semantic depth encoder [3] 0.798 0.691 0.703 5.84 —0.219 Topology-aware branch reproduction [6] 0.856 0.748 0.801 —0.737 0.174 Graph completion, no uncertainty 0.849 0.782 0.824 3.76 0.798 0.143
+> THICKET: stochastic graph pos-terior 0.867 0.843 0.861 3.21 0.846 0.096
+
+5.2 Localization and navigation outcomes 
+
+Table 4 keeps published external results separate from our simulation and field study. The 12/15 success rate in very dense underbrush reported in [5] is a useful feasibility reference, not a controlled benchmark in NIBIO-derived worlds. The main comparison is between THICKET and a strong reproduced baseline with identical start–goal pairs, meshes, maximum speed, and sensor noise. Because mission success is a compound endpoint, a higher rate alone cannot show whether the gain came from branch completion, localization, information gathering, or simply slower flight. For E3 we compare SE(3) drift, short-horizon relative translation, orientation error, and catastrophic pose jumps under repeatable IMU and camera perturba-tions, and record time to relocalization and the fraction of frames that exceed a pre-registered covariance-consistency threshold. For E4 we report time efficiency conditional on success alongside unconditional completion, since reporting only successful flights introduces survivorship bias. A controller that stops safely in most hard scenes may have zero collisions yet little practical use, which is why we report completion–risk and progress–intervention trade-offs. 13 Table 4: E3–E5: risk-conditioned navigation in NIBIO-derived forest meshes and physical field trials.                                                         
+
+> Method / evidence tier Success (%) ↑Coll./km ↓Time (s) ↓View move (m) ↓p95 (ms) ↓
+> Reproduced seVAE–ORACLE / simulated 74.0 2.50 91 .4±19 .2—42.6
+> Enhanced 2026-style baseline / simulated 85.0 1.35 82 .7±15 .8—58.3 LiDAR + occupancy MPC / simulated 82.0 1.58 79 .3±14 .6—51.7 THICKET w/o active sensing / simulated 87.0 1.11 84 .6±13 .9—76.4
+> THICKET full / simulated 93.0 0.45 89 .2±12 .74.8±2.194.8
+> THICKET full / physical field 83.3 1.05 103 .8±23 .66.3±3.2118.6
+
+5.3 Disentangling perception quality from information value 
+
+To isolate the value of active sensing, we freeze the branch encoder and switch the counterfactual viewer off. If collisions drop at fixed depth and segmentation accuracy, the gain comes from choosing observations, not from a better static representation. If information gain improves without improving success, there are three possible causes: the view is too costly, the resolved branch does not lie on any likely path, or the MPC cannot use the new observation. An ablation that reports entropy reduction alone would hide all three (Table 5). We therefore measure the decision value of information :ˆ︃ 
+
+VOI = 1
+
+N
+
+> N
+
+∑︂ 
+
+> i=1
+
+[︁ 
+
+J(πbefore  
+
+> i
+
+) − J(πafter  
+
+> i
+
+) − c(ai)]︁ , (22) where both costs are evaluated in a common oracle environment after the episode, and c(ai) includes time and energy. ˆ︃ VOI can be negative when the vehicle gathers accurate but useless information. Reporting it alongside the change in posterior entropy tests whether the controller learns which ambiguity matters. Table 5: E5: module ablation for causal attribution. 
+
+Configuration Success ↑ Critical FN ↓ VOI ↑
+
+Full THICKET 0.930 0.096 0.184 
+
+− graph connectivity prior 0.857 0.153 0.117 
+
+− mixture / belief diversity 0.873 0.141 0.092 
+
+− active-view policy 0.870 0.143 0.000 
+
+− landmark localization 0.890 0.119 0.156 
+
+− unknown-space mask 0.833 0.178 0.138 
+
+− safety supervisor 0.863 0.096 0.181 
+
+Fig. 3 plots the perception metrics with their uncertainty intervals, focusing on thin-branch recall, skeleton continuity, and false negatives inside prospective flight corridors, which aggregate pixel metrics can hide. Fig. 3 shows that stochastic topology-aware inference helps most on the structural and navigation-relevant metrics. Against deterministic graph com-pletion, THICKET improves mIoU only modestly (0.849 to 0.867, +2.1%), but thin-branch recall rises from 0.782 to 0.843 (+7.8%), graph-edge F1 from 0.798 to 0.846 (+6.0%), and skeleton F1 from 0.824 to 0.861, consistent with explicit 14 (a) Semantic perception ( ↑)      
+
+> mIoU Thin recall
+> 0.50.60.70.80.91.0
+> RGB baseline Semantic depth Topology-aware Deterministic graph
+> THICKET
+
+(b) Structural reconstruction ( ↑)          
+
+> Skeleton F1Graph-edge F1
+> 0.50.60.70.80.91.0
+> RGB baseline N/A
+> Semantic depth N/A
+> Topology-aware Deterministic graph
+> THICKET
+
+(c) Collision-critical omissions ( ↓)    
+
+> Critical FN rate
+> 00.10.20.30.4
+> RGB baseline Semantic depth Topology-aware Deterministic graph
+> THICKET
+
+Figure 3: Comparison of perception and structural reconstruction performance: (a) semantic segmentation and thin-branch recall, (b) skeleton and graph-edge reconstruction accuracy, and (c) collision-critical false-negative rates. connectivity reasoning improving structural continuity under partial visibility. Collision-critical false negatives fall from 0.143 to 0.096 ( −32 .9% ), far more than the gain in aggregate accuracy. This supports the central hypothesis of THICKET: what matters for navigation is not only how much geometry is reconstructed correctly, but where the remaining errors lie relative to likely trajectories. A small gain in global accuracy can yield a larger navigation benefit when it is concentrated on thin, occluded, collision-critical structure. 
+
+5.4 Ablations 
+
+Fig. 4 shows how removing each module changes mission success, collision-critical false negatives, and realized decision VOI, using the same runs as Table 5. The modules leave distinct signatures. Removing the unknown-space mask 15 (a) Mission success (%) Full: 93 .0∆80 85 90 95                                
+
+> Connectivity prior −7.3
+> Belief diversity −5.7
+> Active-view policy −6.0
+> Landmark localization −4.0
+> Unknown-space mask −9.7
+> Safety supervisor −6.7
+> (b) Critical false negatives (%) Full: 9.6∆812 16 20
+> Connectivity prior +5 .7
+> Belief diversity +4 .5
+> Active-view policy +4 .7
+> Landmark localization +2 .3
+> Unknown-space mask +8 .2
+> Safety supervisor 0.0
+> (c) Realized decision VOI Full: 0.184 ∆00.05 0.10 0.15 0.20
+> Connectivity prior −0.067
+> Belief diversity −0.092
+> Active-view policy −0.184
+> Landmark localization −0.028
+> Unknown-space mask −0.046
+> Safety supervisor −0.003
+> Ablation effect Largest effect Full THICKET
+
+Figure 4: Individual THICKET module ablations: (a) mission success, (b) collision-critical false-negative rate, and (c) realized decision value of information (VOI). Floating bars connect the full-model reference (dashed line) to the ablated configuration (endpoint marker). Signed annotations denote percentage-point changes in (a)–(b) and absolute VOI changes in (c). Darker bars highlight the largest degradation per metric. causes the largest loss on both safety metrics (success −9.7 points, critical FN 
+
++8 .2 points), because unobserved space is then read as free. The connectivity prior acts mainly on perception (FN +5 .7, VOI −0.067 ), whereas removing belief diversity raises FN less ( +4 .5) but halves the VOI ( −0.092 ): keeping several hypotheses matters most for choosing informative views. Without the safety supervisor, false negatives are unchanged, as expected for a module that acts only on execution, yet success drops by 6.7 points because unsafe commands are no longer filtered. Landmark localization has the smallest effect ( −4.0 points). Modules interact, so these single-removal effects are not additive; attributing independent contributions would require factorial experiments. 
+
+5.5 Sensitivity analysis 
+
+Fig. 5 stratifies branches by physical diameter and varies occlusion independently through visibility masking, to show where structural priors and posterior diversity help most. The gain over RGB segmentation is largest for the thinnest branches ( +0 .270 
+
+16 bsrgb/.style bsrgb/.style//                      
+
+> 4–10 10–20 >20 0.40.50.60.70.80.91.0thin, safety-critical
+> ∆RGB + 0 .270 ∆det + 0 .070 ∆RGB + 0 .250 ∆det + 0 .052 ∆RGB + 0 .086 ∆det + 0 .015
+> Branch diameter (mm) Branch recall
+> (a) Branch-diameter sensitivity
+> RGB segmentation Deterministic graph THICKET (stochastic)
+> 0.00.10.20.30.40.50.6
+> −0.33
+> extreme
+> Critical FN rate
+> (b) Occlusion sensitivity
+> Low Moderate High Extreme
+> 040 80
+> 51 54 52 48 68 71 68 64
+> Occlusion severity Reduction (%)  (c) Relative FN reduction vs. RGB
+
+Figure 5: Sensitivity of branch perception to geometric scale and incomplete visibility. (a) Branch recall per diameter bin; ∆RGB and ∆det give the recall gain of THICKET over RGB segmentation and over deterministic graph completion. The gain is largest for the thinnest, collision-critical branches. (b) Collision-critical false-negative (FN) rate under increasing occlusion. (c) Relative FN reduction with respect to RGB segmentation, 1 − FN /FN RGB . The stochastic posterior keeps a 64–71% reduction at every occlusion level, consistently about 16–17 points above deterministic completion. recall at 4–10 mm versus +0 .086 above 20 mm), and the gain over deterministic completion shrinks from +0 .070 to +0 .015 across the same bins (Fig. 5a). Posterior diversity therefore pays off mainly where depth is least reliable. Every method degrades with occlusion, but THICKET keeps a 64–71% reduction in critical false negatives relative to RGB at every level, about 16–17 points above deterministic completion (Fig. 5c); under extreme occlusion its rate is 0.185 against 0.513 for RGB. A branch that was never observed cannot always be reconstructed uniquely, whatever the model capacity, so under extreme occlusion we judge the posterior by coverage and calibration rather than deterministic accuracy. This keeps plausible but unsupported completions from being treated as verified obstacles. 17 5.6 Risk calibration and distribution shift 
+
+E6 tests whether the model stays useful when posterior samples poorly reflect the real vegetation. We vary branch diameter, disparity dropout, blur, illumination, wind, sensor misalignment, and pose drift; the diameter bins (4–10, 10–20, and 
+
+> 20 mm) are design choices, not estimates of natural prevalence. Under heavy occlusion the correct Bayesian response is wider posterior dispersion and more cautious behavior, so a drop in predicted risk after evidence is removed is a red flag.                         
+
+> Stress condition Coll./km
+> ↓
+> ECE
+> ↓
+> Stop rate (%) ↓
+> Nominal held-out forest 0.45 0.028 4.0
+> Smallest branch diameter 1.15 0.061 12.3
+> 50% depth dropout 0.85 0.047 21.7
+> Low-light and motion blur 1.20 0.069 18.7
+> Wind-induced branch motion 1.55 0.083 16.7
+> Stereo–IMU offset 1.35 0.074 19.3
+> Cross-site / species shift 0.95 0.057 13.7
+> Within-metric severity Minimum Maximum
+
+Figure 6: Robustness fingerprint under environmental, geometric, and sensor-related stress conditions. The heatmap presents collision frequency, expected calibration error, and emergency-stop rate. Color intensities are normalized independently within each metric, while annotations preserve the original mea-surement units. Darker cells indicate greater relative degradation. Fig. 6 shows that stress conditions fail in different ways. Depth dropout raises the stop rate the most (21.7% against 4.0% nominal) but collisions only moderately (0.85 against 0.45 per km): with evidence missing, the system becomes cautious rather than unsafe. Wind-induced branch motion is the clearest failure, with the highest collision rate (1.55 per km) and ECE (0.083) but a lower stop rate than depth dropout. Moving branches violate the static-geometry assumption behind collision prediction, and the system does not reliably notice. Stereo–IMU offset is the second-hardest case (1.35 per km, ECE 0.074) for a similar reason, while cross-site and species shift is comparatively mild (0.95 per km). Calibration is evaluated on the event that safety decisions depend on, a collision along the chosen swept volume, rather than on pixel probabilities. In Fig. 7a, the deterministic baseline lies above the diagonal, underestimating collision risk, which is the unsafe direction (ECE 0.051). THICKET lies on or slightly below it, erring on the conservative side (ECE 0.028). A model that rejects every corridor would look perfectly calibrated while completing no missions, so we also report risk–coverage curves (Fig. 7b). At 80% coverage, THICKET lowers cost-weighted selective risk from 0.431 to 0.344 ( −20 .3% ); at 50% coverage the reduction is 45% (0.290 to 0.160). The curves meet at full coverage, where every candidate is accepted. We additionally count high-risk 18 misses, i.e., corridors predicted to satisfy Uk ≤ ϵ that an independently verified obstacle nevertheless intersects, stratified by tree type, visual conditions, and unseen-site fold.                 
+
+> 00.10.20.30.40.500.10.20.30.40.5
+> ECE base = 0 .051 ECE THICKET = 0 .028
+> Underestimation Overestimation
+> Mean predicted collision probability Observed collision frequency  (a) Collision-risk calibration
+> 00.20.40.60.8100.10.20.30.40.50.6
+> ∆R= 0 .0875
+> −20 .3%
+> Illustrative operating region
+> cFN = 5
+> Coverage (accepted fraction) Cost-weighted selective risk  (b) Selective navigation
+> Ideal calibration Deterministic baseline THICKET
+
+Figure 7: Collision-risk calibration and selective navigation: (a) reliability diagrams comparing predicted collision probabilities with independently verified collision-event frequencies and (b) risk–coverage curves under varying trajectory acceptance thresholds. The diagonal in panel (a) represents ideal calibration. The shaded region in panel (b) indicates an illustrative operating coverage interval. Vertical arrow quantifies the difference in cost-weighted selective risk at matched coverage. 
+
+# 6 Conclusion 
+
+This paper presented THICKET, a topology-aware belief-space framework for UAV navigation in dense, partially observable forests. It combines stochastic branch-graph completion, counterfactual active perception, trunk-anchored local-ization, chance-constrained neural MPC, and an independent safety supervisor, and it shifts the emphasis from reconstructing the whole scene to understanding the structure that matters for the next decision. Compared with deterministic graph completion, the stochastic posterior gains little in segmentation accuracy (mIoU: 0.849 to 0.867) but considerably more on navigation-critical structure (thin-branch recall: 0.782 to 0.843; skeleton F1: 0.824 to 0.861; edge F1: 0.798 to 0.846), and it cuts collision-critical false negatives by 32.9% (0.143 to 0.096). In navigation, THICKET raises mission success over the enhanced baseline from 85.0% to 93.0% while reducing collisions by 66.7% (1.35 to 0.45 per km). Active perception accounts for a large share of this gain (87.0% success and 1.11 collisions/km without it), at the cost of longer missions (84.6 to 89.2 s) and higher p95 latency (76.4 to 94.8 ms). The ablations show that unknown-space accounting and graph connectivity contribute most to success ( −9.7 and 
+
+−7.3 points when removed), while posterior diversity mainly drives the value of information (VOI: 0.184 versus 0.092 without it). The robustness results separate appropriate caution from unsafe overconfi-dence. Under severe depth loss, the system stops more often (4.0% to 21.7%) rather than colliding more, whereas moving vegetation breaks the static-geometry 19 assumption and degrades both safety and calibration (0.45 to 1.55 collisions/km; ECE 0.028 to 0.083). The drop from 93.0% success in simulation to 83.3% in physical flights confirms that independent field validation remains essential. Future work will investigate distributionally robust collision beliefs, adaptive allocation of posterior samples, and online recalibration under environmental shift. More broadly, the idea of resolving uncertainty according to its conse-quences for action, rather than its contribution to reconstruction error, applies beyond forests, for example to agricultural robotics, infrastructure inspection, and exploration of other cluttered, partially observable environments. 
+
+Data Availability 
+
+Raw NIBIO data are available from Zenodo DOI 10.5281/zenodo.21976510 [17]; the WildScenes benchmark is accessible through its public repository [15]. 
+
+Funding 
+
+Horizon Europe Framework Programme (HORIZON), call Teaming for Excellence (HORIZON-WIDERA-2022-ACCESS-01-two-stage) - Creation of the centre of excellence in smart forestry “Forest 4.0” No. 101059985. 
+
+AI Use 
+
+Writefull for Overleaf and Grammarly were used to enhance the language, clarity, and grammar of this paper. 
+
+# References 
+
+[1] S. Mannar, M. Thummalapeta, S. K. Saksena, and S. N. Omkar, “Vision-based control for aerial obstacle avoidance in forest environments,” in 
+
+IFAC-PapersOnLine , vol. 51, no. 1, 2018, pp. 480–485, conference paper, as provided in the source PDF. [2] J. Li, F. Kang, C. Chen, S. Tong, Y. Jia, C. Zhang, and Y. Wang, “The improved a* algorithm for quadrotor uavs under forest obstacle avoidance path planning,” Applied Sciences , vol. 13, no. 7, p. 4290, 2023. [3] M. Kulkarni, H. Nguyen, and K. Alexis, “Semantically-enhanced deep collision prediction for autonomous navigation using aerial robots,” in 
+
+Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , 2023, pp. 3056–3063. [4] G. Del Col, V. Karjalainen, T. Hakala, and E. Honkavaara, “Autonomous drone navigation in forest environments using deep learning,” in Inter-national Archives of the Photogrammetry, Remote Sensing and Spatial Information Sciences , vol. XLVIII-2/W11-2025, 2025, pp. 87–93. 20 [5] G. Del Col, V. Karjalainen, T. Hakala, Y. Zhang, and E. Honkavaara, “Deep learning-based robust autonomous navigation of aerial robots in dense forests,” ISPRS Open Journal of Photogrammetry and Remote Sensing ,vol. 22, p. 100150, 2026. [6] T. Wang, Z. Zhou, J. Asignacion, Abner, and S. Suzuki, “Real-time topology-aware branch segmentation for uav perception in natural environments,” 
+
+Sensors , vol. 26, no. 14, p. 4628, 2026. [7] A. Hornung, K. M. Wurm, M. Bennewitz, C. Stachniss, and W. Burgard, “OctoMap: An efficient probabilistic 3d mapping framework based on oc-trees,” Autonomous Robots , vol. 34, no. 3, pp. 189–206, 2013. [8] D. S. Chaplot, D. Gandhi, A. Gupta, and R. Salakhutdinov, “Learning to explore using active neural slam,” in International Conference on Learning Representations (ICLR) , 2020. [9] B. Zhou, J. Pan, F. Gao, and S. Shen, “RAPTOR: Robust and perception-aware trajectory replanning for quadrotor fast flight,” IEEE Transactions on Robotics , vol. 37, no. 6, pp. 1992–2009, 2021. [10] T. Qin, P. Li, and S. Shen, “VINS-Mono: A robust and versatile monocular visual-inertial state estimator,” IEEE Transactions on Robotics , vol. 34, no. 4, pp. 1004–1020, 2018. [11] W. Xu, Y. Cai, D. He, J. Lin, and F. Zhang, “FAST-LIO2: Fast direct lidar-inertial odometry,” IEEE Transactions on Robotics , vol. 38, no. 4, pp. 2053–2073, 2022. [12] A. Kendall and Y. Gal, “What uncertainties do we need in bayesian deep learning for computer vision?” in Advances in Neural Information Processing Systems , 2017. [13] C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger, “On calibration of modern neural networks,” in International Conference on Machine Learning (ICML) ,2017, pp. 1321–1330. [14] A. N. Angelopoulos, S. Bates, A. Fisch, L. Lei, and T. Schuster, “Conformal risk control,” in International Conference on Learning Representations (ICLR) , 2024. [15] K. Vidanapathirana, J. Knights, S. Hausler, M. Cox, M. Ramezani, J. Jooste, E. Griffiths, S. Mohamed, S. Sridharan, C. Fookes, and P. Moghadam, “Wildscenes: A benchmark for 2d and 3d semantic segmentation in large-scale natural environments,” International Journal of Robotics Research ,vol. 44, no. 4, pp. 532–549, 2025. [16] S. Lloyd, “Below-canopy forestry dataset: Ramlapinnen, ås,” Zenodo, dataset, 2025. 21 [17] ——, “Below-canopy forestry pointcloud datasets,” Zenodo, version 2.0, dataset, 2026, nIBIO/SPADE; accessed October 2026. [18] S. Karaman and E. Frazzoli, “Sampling-based algorithms for optimal motion planning,” International Journal of Robotics Research , vol. 30, no. 7, pp. 846–894, 2011. [19] X. Liu, G. V. Nardari, F. Cladera, Y. Tao, A. Zhou, T. Donnelly, C. Qu, S. W. Chen, R. A. F. Romero, C. J. Taylor, and V. Kumar, “Large-scale autonomous flight with real-time semantic SLAM under dense forest canopy,” 
+
+IEEE Robotics and Automation Letters , vol. 7, no. 2, pp. 5512–5519, 2022. [20] A. Loquercio, E. Kaufmann, R. Ranftl, M. Müller, V. Koltun, and D. Scara-muzza, “Learning high-speed flight in the wild,” Science Robotics , vol. 6, no. 59, p. eabg5810, 2021. [21] X. Zhou, X. Wen, Z. Wang, Y. Gao, H. Li, Q. Wang, T. Yang, H. Lu, Y. Cao, C. Xu, and F. Gao, “Swarm of micro flying robots in the wild,” 
+
+Science Robotics , vol. 7, no. 66, p. eabm5954, 2022. [22] X. Zhou, Z. Wang, H. Ye, C. Xu, and F. Gao, “EGO-Planner: An ESDF-free gradient-based local planner for quadrotors,” IEEE Robotics and Automation Letters , vol. 6, no. 2, pp. 478–485, 2021. [23] S. Du, R. Lindenbergh, H. Ledoux, J. Stoter, and L. Nan, “AdTree: Accurate, detailed, and automatic modelling of laser-scanned trees,” Remote Sensing ,vol. 11, no. 18, p. 2074, 2019. [24] J. You, R. Ying, X. Ren, W. L. Hamilton, and J. Leskovec, “GraphRNN: Generating realistic graphs with deep auto-regressive models,” in Proceedings of the 35th International Conference on Machine Learning (ICML) , ser. Proceedings of Machine Learning Research, vol. 80. PMLR, 2018, pp. 5708–5717. [25] A. Bircher, M. Kamel, K. Alexis, H. Oleynikova, and R. Siegwart, “Receding horizon “next-best-view” planner for 3D exploration,” in Proceedings of the IEEE International Conference on Robotics and Automation (ICRA) , 2016, pp. 1462–1468. [26] S. Isler, R. Sabzevari, J. Delmerico, and D. Scaramuzza, “An information gain formulation for active volumetric 3D reconstruction,” in Proceedings of the IEEE International Conference on Robotics and Automation (ICRA) ,2016, pp. 3477–3484. [27] D. Falanga, P. Foehn, P. Lu, and D. Scaramuzza, “PAMPC: Perception-aware model predictive control for quadrotors,” in Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , 2018, pp. 5200–5207. 22 [28] L. Blackmore, M. Ono, and B. C. Williams, “Chance-constrained optimal path planning with obstacles,” IEEE Transactions on Robotics , vol. 27, no. 6, pp. 1080–1094, 2011. [29] B. Lakshminarayanan, A. Pritzel, and C. Blundell, “Simple and scalable predictive uncertainty estimation using deep ensembles,” in Advances in Neural Information Processing Systems (NeurIPS) , vol. 30, 2017, pp. 6402– 6413. [30] C. Chi, S. Feng, Y. Du, Z. Xu, E. Cousineau, B. Burchfiel, and S. Song, “Dif-fusion policy: Visuomotor policy learning via action diffusion,” in Robotics: Science and Systems (RSS) , 2023. [31] A. D. Ames, X. Xu, J. W. Grizzle, and P. Tabuada, “Control barrier function based quadratic programs for safety critical systems,” IEEE Transactions on Automatic Control , vol. 62, no. 8, pp. 3861–3876, 2017. [32] A. Gu and T. Dao, “Mamba: Linear-time sequence modeling with selective state spaces,” in Conference on Language Modeling (COLM) , 2024. [33] M. Kulkarni, W. Rehberg, and K. Alexis, “Aerial gym simulator: A frame-work for highly parallelized simulation of aerial robots,” IEEE Robotics and Automation Letters , vol. 10, no. 4, pp. 4093–4100, 2025. 23

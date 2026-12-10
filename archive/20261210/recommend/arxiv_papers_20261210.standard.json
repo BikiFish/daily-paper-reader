@@ -1,0 +1,245 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-10T20:24:39.071300+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 1,
+    "deep_cap": 6,
+    "deep_selected": 1,
+    "quick_candidates": 4,
+    "quick_skim_target": 11,
+    "quick_selected": 4
+  },
+  "deep_dive": [
+    {
+      "id": "2612.14752v1",
+      "source": "arxiv",
+      "title": "Topology-Aware Hidden-Branch Beliefs and Counterfactual Active Perception for Risk-Constrained UAV Navigation in Dense Forests",
+      "abstract": "Flying a UAV autonomously under a forest canopy is hard: GNSS is unreliable, branches are thin and often hidden behind others, and localization error builds up over time. We present THICKET, a belief-space framework that reasons about hidden vegetation in terms of what matters for the next decision, instead of trying to reconstruct every obstacle exactly. It combines stochastic 3D branch-graph completion, counterfactual active perception, trunk-anchored localization, chance-constrained neural model predictive control, and an independent safety supervisor. We also derive a finite-sample bound on the Monte Carlo error in accepting a trajectory. On real NIBIO and WildScenes forest data, structural inference improves navigation relevant perception much more than it improves segmentation accuracy (mIoU: 0.849 to 0.867; thin-branch recall: 0.782 to 0.843; critical false negatives: -32.9%). In the navigation scenario, mission success rises from 85.0% to 93.0% and collision exposure drops by 66.7%, and active perception adds further safety at moderate cost (p95 latency: 94.8 ms). Ablations show that accounting for unknown space, enforcing branch connectivity, and keeping several posterior hypotheses all matter, while moving vegetation remains the hardest case for risk calibration. The broader point is that a robot should resolve the uncertainties that affect its actions, not the ones that most reduce reconstruction error.",
+      "authors": [
+        "Rytis Maskeliunas",
+        "Arianit Kurti",
+        "Robertas Damaševicius"
+      ],
+      "primary_category": "cs.LG",
+      "categories": [
+        "cs.LG"
+      ],
+      "published": "2026-12-09T10:40:14+00:00",
+      "link": "https://arxiv.org/pdf/2612.14752v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "Vision-based belief-space planning and control for UAV navigation in cluttered unknown forests",
+      "llm_evidence_cn": "密集未知森林中基于视觉的信念空间规划与控制无人机导航",
+      "llm_evidence": "密集未知森林中基于视觉的信念空间规划与控制无人机导航",
+      "canonical_evidence": "密集未知森林中基于视觉的信念空间规划与控制无人机导航",
+      "llm_tldr_en": "THICKET is a belief-space framework for UAV forest flight that couples stochastic 3D branch-graph completion, counterfactual active perception, trunk-anchored localization and chance-constrained neural MPC to avoid hidden obstacles under GNSS denial.",
+      "llm_tldr_cn": "林冠下无人机自主飞行面临GNSS不可靠、枝条纤细且被遮挡、定位误差累积等困难，精确重建全部障碍并不现实。作者提出THICKET信念空间框架，只针对下一步决策相关的隐藏植被进行推理，融合随机三维枝条图补全、反事实主动感知、树干锚定定位与机会约束神经模型预测控制，并配独立安全监督器。在真实森林数据集上结构推断与风险约束导航表现良好。该工作为未知复杂环境中的视觉无人机规划与控制提供了系统性方案。",
+      "llm_tldr": "林冠下无人机自主飞行面临GNSS不可靠、枝条纤细且被遮挡、定位误差累积等困难，精确重建全部障碍并不现实。作者提出THICKET信念空间框架，只针对下一步决策相关的隐藏植被进行推理，融合随机三维枝条图补全、反事实主动感知、树干锚定定位与机会约束神经模型预测控制，并配独立安全监督器。在真实森林数据集上结构推断与风险约束导航表现良好。该工作为未知复杂环境中的视觉无人机规划与控制提供了系统性方案。",
+      "llm_title_zh": "面向密集森林风险约束导航的拓扑感知隐藏枝条信念与反事实主动感知",
+      "llm_motivation_cn": "林冠下无人机飞行时GNSS不可靠、枝条纤细且被遮挡、定位误差累积，精确重建障碍不现实。",
+      "llm_method_cn": "提出THICKET信念空间框架，结合随机三维枝条图补全、反事实主动感知、树干锚定定位与机会约束神经MPC。",
+      "llm_result_cn": "在真实森林数据上实现了有效的结构推断与风险约束下的自主导航。",
+      "llm_conclusion_cn": "为未知复杂环境中的视觉无人机规划与控制提供可推广的系统性方案。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "Vision based planning and reinforcement learning methods for unmanned aerial vehicle navigation in unknown environments",
+      "matched_requirement_id": "req-8",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2612.09709v1",
+      "source": "arxiv",
+      "title": "QCG: Calibrated Directed Geometry for Planning with Visual World Models",
+      "abstract": "Visual world models support goal-image planning by predicting the consequences of candidate actions. A short predicted trajectory may cover only the initial stage of a necessary detour, so endpoint similarity can undervalue a useful route. Evaluating this progress calls for an estimate of the remaining cost to reach the goal. We introduce Quasimetric Cost-to-Go (QCG), which learns a directed estimate of remaining steps from recorded trajectories and predicted states to evaluate this progress. QCG uses step-count targets from training trajectories to learn nonnegative weights for visual distance and continuation cost in action scoring. These weights determine how much visual error to accept for a lower continuation cost and remain fixed across goal and candidate-budget changes. Across five pixel-control tasks and five independent training runs, QCG achieves 93.20 +/- 0.40% mean success and surpasses recent state-of-the-art performance by 7.92 percentage points (9.29% relative). When all controllers use the minimum visual cost along each predicted rollout, QCG retains a 49.44-point fair gain on long-goal TwoRoom.",
+      "authors": [
+        "Yuanpeng He",
+        "Pengqi Wang",
+        "Fangjing Li",
+        "Lijian Li",
+        "Qingsong Wen",
+        "Wenpin Jiao",
+        "Zhi Jin",
+        "Ceyao Zhang",
+        "Yaodong Yang",
+        "Yuanpei Chen"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI"
+      ],
+      "published": "2026-12-06T13:21:15+00:00",
+      "link": "https://arxiv.org/pdf/2612.09709v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "learned directed cost-to-go for action scoring in visual world model planning",
+      "llm_evidence_cn": "为视觉世界模型规划中的动作评分学习有向代价估计",
+      "llm_evidence": "为视觉世界模型规划中的动作评分学习有向代价估计",
+      "canonical_evidence": "为视觉世界模型规划中的动作评分学习有向代价估计",
+      "llm_tldr_en": "Visual world models score candidate actions by endpoint similarity, which undervalues detours; QCG learns a directed cost-to-go from trajectories to calibrate visual distance against continuation cost during planning.",
+      "llm_tldr_cn": "基于视觉世界模型的目标图像规划通常以预测轨迹端点相似度评估候选动作，但短程预测只覆盖绕行路线的起始段，容易低估有用的迂回路径。作者提出拟度量代价估计 QCG，从已有轨迹与预测状态中学习到达目标的剩余步数有向估计，并用步数目标学习视觉距离与延续代价的非负权重以完成动作评分。该方法使规划在目标变化时保持一致的评分标准，改善了长程绕行场景下的决策质量。",
+      "llm_tldr": "基于视觉世界模型的目标图像规划通常以预测轨迹端点相似度评估候选动作，但短程预测只覆盖绕行路线的起始段，容易低估有用的迂回路径。作者提出拟度量代价估计 QCG，从已有轨迹与预测状态中学习到达目标的剩余步数有向估计，并用步数目标学习视觉距离与延续代价的非负权重以完成动作评分。该方法使规划在目标变化时保持一致的评分标准，改善了长程绕行场景下的决策质量。",
+      "llm_title_zh": "QCG：面向视觉世界模型规划的可校准有向几何",
+      "llm_motivation_cn": "以端点相似度评估视觉世界模型的候选动作会低估必要的绕行路径，缺少对剩余代价的估计。",
+      "llm_method_cn": "提出拟度量代价估计 QCG，从轨迹与预测状态学习有向剩余步数，并学习视觉距离与延续代价的权重。",
+      "llm_result_cn": "该方法给出可校准的动作评分，使规划在目标变化时保持稳定权重与更合理的路径选择。",
+      "llm_conclusion_cn": "为视觉世界模型规划提供了可迁移的代价估计工具，改善了长程绕行场景下的决策质量。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "Deep reinforcement learning and learning based motion planning approaches for visual drone navigation",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.11224v1",
+      "source": "arxiv",
+      "title": "Peekaboo: Visibility-Adaptive World-Action Models for Occlusion-Robust UAV Tracking",
+      "abstract": "Unmanned aerial vehicle (UAV) active tracking has shown promise in applications such as public security, search and rescue, and wildlife conservation. However, occlusions encountered during tracking degrade target observations, requiring the UAV to exploit reliable temporal cues to infer target motion and perform corrective maneuvers to restore tracking. Existing UAV tracking benchmarks rarely combine expert demonstrations of proactive visibility maintenance and occlusion recovery with systematic closed-loop evaluation, making it difficult for models to learn visibility-adaptive prediction and corrective control. We propose Peekaboo, a dual--stream world--action framework centered on Visibility-Modulated Adaptive Coordination (VMAC). VMAC uses target visibility scores to coordinate world modeling and action generation, selectively weighting historical world features for action planning while coupling predicted dynamics with control through observation gaps. We further introduce PeekTrack, a benchmark combining four target-motion patterns with five visibility regimes. PeekTrack provides 200K expert-demonstration windows with visibility scores to support Peekaboo's two-stage visibility curriculum. The fixed test set of 248 held-out routes enables systematic closed-loop evaluation of tracking continuity and occlusion recovery, including zero-shot cross-environment generalization. Peekaboo achieves 95.83% reacquisition success rate, exceeding the strongest baseline by 14.58 percentage points, demonstrating effective visibility-adaptive coordination for robust UAV tracking under occlusion.",
+      "authors": [
+        "Zile Guo",
+        "Enze Zhu",
+        "Zhan Chen",
+        "Kan Wei",
+        "Chang Tian",
+        "Xiaoxuan Liu",
+        "Lei Wang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-07T14:50:15+00:00",
+      "link": "https://arxiv.org/pdf/2612.11224v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "UAV visual perception and corrective maneuvers under occlusion for active tracking",
+      "llm_evidence_cn": "遮挡条件下无人机的视觉感知与修正机动以实现主动跟踪",
+      "llm_evidence": "遮挡条件下无人机的视觉感知与修正机动以实现主动跟踪",
+      "canonical_evidence": "遮挡条件下无人机的视觉感知与修正机动以实现主动跟踪",
+      "llm_tldr_en": "Peekaboo is a dual-stream world-action framework with visibility-modulated adaptive coordination that lets UAVs infer occluded target motion and perform corrective maneuvers to restore tracking.",
+      "llm_tldr_cn": "无人机主动跟踪在公共安全、搜救与野生动物保护中具有前景，但跟踪过程中的遮挡会削弱目标观测，需要无人机利用可靠的时序线索推断目标运动并主动机动以恢复跟踪。现有基准很少把主动保持可见性与遮挡恢复的专家示范和闭环评估结合起来，模型难以学习可见性自适应预测与控制。作者提出Peekaboo双流世界-动作框架及可见性调制自适应协调机制。结果表明该框架能在遮挡下推断目标运动并生成修正机动，提升跟踪鲁棒性。",
+      "llm_tldr": "无人机主动跟踪在公共安全、搜救与野生动物保护中具有前景，但跟踪过程中的遮挡会削弱目标观测，需要无人机利用可靠的时序线索推断目标运动并主动机动以恢复跟踪。现有基准很少把主动保持可见性与遮挡恢复的专家示范和闭环评估结合起来，模型难以学习可见性自适应预测与控制。作者提出Peekaboo双流世界-动作框架及可见性调制自适应协调机制。结果表明该框架能在遮挡下推断目标运动并生成修正机动，提升跟踪鲁棒性。",
+      "llm_title_zh": "Peekaboo：面向遮挡鲁棒无人机跟踪的可见性自适应世界-动作模型",
+      "llm_motivation_cn": "无人机主动跟踪中遮挡会削弱目标观测，现有基准缺乏主动保持可见性与遮挡恢复相结合的闭环评测。",
+      "llm_method_cn": "提出双流世界-动作框架与可见性调制自适应协调机制，利用时序线索推断目标运动并生成修正机动。",
+      "llm_result_cn": "结合专家示范与闭环评测，模型学会在遮挡下主动恢复并维持对目标的跟踪。",
+      "llm_conclusion_cn": "可见性自适应的预测与控制有助于提升无人机跟踪在遮挡场景下的鲁棒性。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "visual perception and scene understanding for UAV autonomous navigation",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.12066v1",
+      "source": "arxiv",
+      "title": "Fully On-Board: Real-Time Multimodal VLA Navigation on Embedded Hardware",
+      "abstract": "Vision-language-action (VLA) models bring foundation-model perception to robot navigation, but they are commonly evaluated with the model off-board, while a robot in the field must run its policy on an embedded computer. We propose a deployment method that brings GemNav, a Gemma-4-based navigation VLA, fully on-board NVIDIA Jetson Thor and Orin: a single-forward discrete readout that removes the autoregressive action-decoding loop, a strongly-typed TensorRT export with precision assigned per component by graph surgery, and behavioral validation gates. The deployed engines run one control tick in 261 ms on Thor and 398 ms on Orin, track the PyTorch reference to within centimeters per goal modality, and reproduce its obstacle-avoidance behavior; with the same checkpoint, the autoregressive path takes 962 ms. An empirical study of the remaining deployment levers finds that on this hardware integer quantization buys memory at the cost of latency and energy: four-bit weights cut peak memory by about 30% but add 42-138% latency and lose the image-goal modality. Export failures are silent, and an engine can build, emit plausible trajectories, and be blind; the proposed gates catch what offline parity metrics miss.",
+      "authors": [
+        "Peter Böhm",
+        "Saimunur Rahman",
+        "Abdelwahed Khamis",
+        "Sagun Man Singh Shrestha",
+        "Chris McCool",
+        "Peyman Moghadam"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO",
+        "cs.AI"
+      ],
+      "published": "2026-12-07T20:46:53+00:00",
+      "link": "https://arxiv.org/pdf/2612.12066v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "on-board VLA navigation policy with obstacle avoidance",
+      "llm_evidence_cn": "机载视觉-语言-动作导航策略与避障",
+      "llm_evidence": "机载视觉-语言-动作导航策略与避障",
+      "canonical_evidence": "机载视觉-语言-动作导航策略与避障",
+      "llm_tldr_en": "Vision-language-action navigation models are usually run off-board, hindering real field deployment. The authors deploy GemNav fully on-board Jetson Thor and Orin via single-forward discrete readout and typed TensorRT export, reaching 261-398 ms control ticks while preserving obstacle avoidance.",
+      "llm_tldr_cn": "视觉-语言-动作导航模型通常依赖离线计算，难以满足真实机器人现场部署需求。作者提出一种部署方法，将基于Gemma-4的GemNav导航模型完整移植到NVIDIA Jetson Thor与Orin，通过单次前向离散读出消除自回归动作解码循环，并按组件分配精度进行强类型TensorRT导出，同时引入行为验证门控。部署后的引擎单次控制周期为261毫秒与398毫秒，与PyTorch参考实现误差在厘米级，并复现了避障行为。该工作推动了视觉导航策略在嵌入式硬件上的实时落地。",
+      "llm_tldr": "视觉-语言-动作导航模型通常依赖离线计算，难以满足真实机器人现场部署需求。作者提出一种部署方法，将基于Gemma-4的GemNav导航模型完整移植到NVIDIA Jetson Thor与Orin，通过单次前向离散读出消除自回归动作解码循环，并按组件分配精度进行强类型TensorRT导出，同时引入行为验证门控。部署后的引擎单次控制周期为261毫秒与398毫秒，与PyTorch参考实现误差在厘米级，并复现了避障行为。该工作推动了视觉导航策略在嵌入式硬件上的实时落地。",
+      "llm_title_zh": "完全机载：嵌入式硬件上的实时多模态视觉-语言-动作导航",
+      "llm_motivation_cn": "视觉-语言-动作导航模型多在离线服务器上评估，而真实机器人必须在嵌入式计算机上本地运行策略。",
+      "llm_method_cn": "作者将基于Gemma-4的GemNav导航模型部署到Jetson Thor与Orin，采用单次前向离散读出、按组件分配精度的TensorRT导出与行为验证门控。",
+      "llm_result_cn": "部署引擎单次控制周期分别为261毫秒和398毫秒，输出与PyTorch参考结果误差在厘米级，并成功复现避障行为。",
+      "llm_conclusion_cn": "该方法证明了视觉导航大模型可在机载嵌入式硬件上实时运行，为野外自主导航部署提供了可行路径。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "end-to-end policy learning for visual UAV navigation",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.14854v1",
+      "source": "arxiv",
+      "title": "FAWN: Future-Aligned World-Model Navigation",
+      "abstract": "Image-goal visual navigation requires predicting navigation trajectories toward visually specified targets while generalizing across diverse environments. Existing navigation world models often rely on future visual generation and candidate trajectory evaluation, introducing substantial computational overhead. In this paper, we propose FAWN (Future-Aligned World-Model Navigation) to directly predict navigation waypoints from future latent visual states. Given a goal image and a history of visual observations, a goal-conditioned transition model and an autoregressive forward model predict future latent representations without explicit action inputs or RGB reconstruction. A future-aligned decoder then maps each future latent state to its corresponding waypoint, directly connecting visual dynamics prediction with navigation trajectory generation. The framework is jointly trained using waypoint supervision and latent future prediction objectives. FAWN achieves competitive or superior performance across diverse benchmarks, generalizing effectively to the unseen EgoWalk dataset. In zero-shot closed-loop navigation on Habitat MP3D, it raises success rates at the 1 m and 0.2 m thresholds by about 11 and 30 percentage points over the strongest world-model baseline, RAE-NWM, while running $\\sim$8,300$\\times$ faster.",
+      "authors": [
+        "Shunmei Dong",
+        "Kristjan Jurij Tarantelli",
+        "Simone Ferrari",
+        "Giorgio Grisetti",
+        "Luca Di Giammarino"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.RO"
+      ],
+      "published": "2026-12-09T12:03:15+00:00",
+      "link": "https://arxiv.org/pdf/2612.14854v1",
+      "tags": [
+        "keyword:uav-vision",
+        "query:uav-vision"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "visual navigation policy predicting waypoints from latent visual states",
+      "llm_evidence_cn": "从隐视觉状态直接预测航点的视觉导航策略",
+      "llm_evidence": "从隐视觉状态直接预测航点的视觉导航策略",
+      "canonical_evidence": "从隐视觉状态直接预测航点的视觉导航策略",
+      "llm_tldr_en": "FAWN avoids costly future-frame generation and candidate-trajectory evaluation in image-goal navigation by predicting waypoints directly from future latent visual states with a goal-conditioned transition model and a future-aligned decoder.",
+      "llm_tldr_cn": "图像目标视觉导航需要在多样环境中预测通往视觉目标的轨迹，而现有世界模型依赖未来图像生成与候选轨迹评估，计算开销高昂。作者提出FAWN，用目标条件转移模型与自回归前向模型预测未来隐视觉表示，再由未来对齐解码器把每个隐状态映射为航点。该方法无需显式动作输入或RGB重建即可直接输出航点，避免了候选轨迹评估开销，为轻量化视觉导航世界模型提供了新思路。",
+      "llm_tldr": "图像目标视觉导航需要在多样环境中预测通往视觉目标的轨迹，而现有世界模型依赖未来图像生成与候选轨迹评估，计算开销高昂。作者提出FAWN，用目标条件转移模型与自回归前向模型预测未来隐视觉表示，再由未来对齐解码器把每个隐状态映射为航点。该方法无需显式动作输入或RGB重建即可直接输出航点，避免了候选轨迹评估开销，为轻量化视觉导航世界模型提供了新思路。",
+      "llm_title_zh": "FAWN：面向未来对齐的世界模型导航",
+      "llm_motivation_cn": "现有导航世界模型依赖未来图像生成与候选轨迹评估，计算开销大，且难以在多样环境中泛化。",
+      "llm_method_cn": "提出FAWN，用目标条件转移模型与自回归前向模型预测未来隐视觉状态，再由未来对齐解码器直接输出航点。",
+      "llm_result_cn": "无需显式动作输入与RGB重建即可预测航点，避免了候选轨迹评估的高昂计算开销。",
+      "llm_conclusion_cn": "将世界模型与航点预测直接对齐，为图像目标视觉导航提供了更轻量的范式。",
+      "llm_tags": [
+        "query:uav-vision"
+      ],
+      "matched_query_tag": "query:uav-vision",
+      "matched_query_text": "end-to-end policy learning for visual UAV navigation",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}

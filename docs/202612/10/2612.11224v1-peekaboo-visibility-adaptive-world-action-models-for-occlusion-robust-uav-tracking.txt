@@ -1,0 +1,684 @@
+Title: Peekaboo: Visibility-Adaptive World-Action Models for Occlusion-Robust UAV Tracking
+
+URL Source: https://arxiv.org/pdf/2612.11224v1
+
+Published Time: Tue, 08 Dec 2026 06:24:41 GMT
+
+Number of Pages: 16
+
+Markdown Content:
+# Peekaboo: Visibility-Adaptive World-Action Models for Occlusion-Robust UAV Tracking 
+
+## Zile Guo 1,2,3 Enze Zhu 1,2,3 Zhan Chen 1,2 Kan Wei 1,2,3 Chang Tian 4
+
+## Xiaoxuan Liu 1,2† Lei Wang 1,21Aerospace Information Research Institute, Chinese Academy of Sciences, Beijing, China 
+
+> 2
+
+## Key Laboratory of Target Cognition and Application Technology, Chinese Academy of Sciences, Beijing, China 
+
+> 3
+
+## School of Electronic, Electrical and Communication Engineering, University of Chinese Academy of Sciences, Beijing, China 
+
+> 4
+
+## Beijing University of Chemical Technology, China 
+
+> †Corresponding author
+
+## Abstract 
+
+Unmanned aerial vehicle (UAV) active tracking has shown promise in applications such as public security, search and rescue, and wildlife conservation. However, occlusions en-countered during tracking degrade target observations, re-quiring the UAV to exploit reliable temporal cues to infer target motion and perform corrective maneuvers to restore tracking. Existing UAV tracking benchmarks rarely com-bine expert demonstrations of proactive visibility mainte-nance and occlusion recovery with systematic closed-loop evaluation, making it difficult for models to learn visibility-adaptive prediction and corrective control. We propose 
+
+Peekaboo , a dual–stream world–action framework centered on Visibility-Modulated Adaptive Coordination (VMAC) .VMAC uses target visibility scores to coordinate world mod-eling and action generation, selectively weighting histori-cal world features for action planning while coupling pre-dicted dynamics with control through observation gaps. We further introduce PeekTrack , a benchmark combining four target-motion patterns with five visibility regimes. Peek-Track provides 200K expert-demonstration windows with visibility scores to support Peekaboo’s two-stage visibility curriculum. The fixed test set of 248 held-out routes en-ables systematic closed-loop evaluation of tracking con-tinuity and occlusion recovery, including zero-shot cross-environment generalization. Peekaboo achieves 95.83% reacquisition success rate, exceeding the strongest base-line by 14.58 percentage points, demonstrating effective visibility-adaptive coordination for robust UAV tracking un-der occlusion. 
+
+## 1. Introduction 
+
+Unmanned aerial vehicle (UAV) tracking systems must maintain target visibility through coordinated perception and control. In open environments, buildings and vege-tation create observation gaps where traditional methods fail to maintain tracking continuity. Effective recovery re-quires inferring target motion from visible history and ex-ecuting corrective maneuvers—a visibility-adaptation chal-lenge current methods struggle with. Existing UAV tracking benchmarks primarily provide prerecorded videos and target annotations [5, 25, 35], while resources combining expert demonstrations of visibility maintenance and occlusion recovery, continuous visibility annotations, and systematic closed-loop evaluation remain limited. Existing UAV active tracking methods address perception–control coupling through visibility-aware tra-jectory optimization [20], confidence-aware estimation and planning [27], predictive world models [15], and reinforce-ment learning [26]. Despite these different paradigms, they struggle to adaptively weight temporal evidence as recent observations become unreliable under occlusion and earlier observations grow outdated. Consequently, errors in target inference can propagate into control decisions and delay tar-get reacquisition. This raises a key question: how can ac-tive tracking systems selectively exploit temporal evidence to guide prediction and control as target visibility changes? 
+
+We address this challenge through visibility-adaptive coordination between world modeling and action plan-ning. We propose Peekaboo , a dual-stream architec-ture that separates predictive target-state estimation and multi-step control generation into specialized streams, arXiv:2612.11224v1 [cs.CV] 7 Dec 2026 UAV view at 𝑡 1  
+
+> Occluded
+> UAV view at 𝑡 2
+> Re-acquired
+> UAV view at 𝑡 2
+> Lost
+> Reactive tracking baseline
+> Visibility-adaptive tracking
+> (Peekaboo)
+
+Predict target motion 
+
+from visible history 
+
+Corrective maneuver 
+
+restores visibility Figure 1. Motivation of visibility-adaptive tracking. When a moving target is occluded by roadside trees ( t1), passive tracking loses the target due to degraded observations (dashed trajectory). Our approach exploits reliable temporal cues to infer target motion during occlusion and generates corrective maneuvers to restore visibility ( t2), successfully reacquiring the target (solid trajectory). 
+
+connected by Visibility-Modulated Adaptive Coordina-tion (VMAC) . VMAC regulates cross-stream coordination through visibility-biased attention from world to action and visibility-conditioned gating in both directions, enabling re-liable temporal evidence to guide control while allowing planned actions to ground world predictions. We further in-troduce PeekTrack , a structured motion-occlusion bench-mark for UAV active tracking. PeekTrack systematically combines four target motion patterns with five visibility regimes, ranging from predominantly visible scenes to pro-longed full occlusion, and provides frame-level visibility annotations. The training split comprises 200K windows with temporally aligned observations and visibility scores, target-state ground truth, and expert control demonstrations, supporting Peekaboo’s two-stage visibility curriculum and enabling supervised learning of corrective maneuvers under occlusion. For closed-loop evaluation, PeekTrack defines 248 held-out test routes spanning seen and unseen environ-ments, facilitating systematic assessment of tracking conti-nuity, visibility recovery performance, and zero-shot cross-environment generalization. Experiments demonstrate that Peekaboo achieves strong occlusion recovery, improved occlusion-specific tracking success, and competitive over-all tracking and spatial following across seen and unseen environments. In summary, our contributions are: • We introduce PeekTrack , a benchmark that combines ex-pert demonstrations of proactive visibility maintenance and post-occlusion recovery with unified closed-loop evaluation on 248 held-out routes. • We propose Peekaboo , a dual-stream world–action framework in which VMAC uses target visibility scores to modulate bidirectional information flow between world modeling and action generation. • Closed-loop experiments demonstrate strong occlusion recovery, improved occlusion-specific tracking success, and competitive overall tracking and spatial following across seen and unseen environments. 
+
+## 2. Related Work 
+
+2.1. UAV Active Tracking 
+
+UAV active tracking requires coordinating target estima-tion with motion control to maintain or recover target vis-ibility. Optimization-based and modular systems address this coupling through visibility-aware trajectory optimiza-tion [16, 20], integrated perception and control [23], or confidence-aware estimation and occlusion-recovery plan-ning [27]. These approaches provide effective planning and reacquisition mechanisms, but their performance often de-pends on accurate intermediate target estimates during ob-servation gaps. Learning-based methods couple perception and control more directly [22]. D-VAT and GC-VAT learn tracking policies through reinforcement learning [3, 26], YOPOv2-Tracker predicts motion primitives through differentiable trajectory-cost supervision [21], and TrackVLA jointly learns target recognition and trajectory planning [29]. How-ever, explicitly adapting the use of temporal evidence and the coordination between prediction and control to chang-ing target visibility remains underexplored. 
+
+2.2. Occlusion-Aware Tracking and Recovery 
+
+Occlusion-aware trackers address degraded observations through motion prediction [2], temporal context model-ing [7], and target re-detection [1, 4, 17, 31]. Although these strategies improve robustness in recorded videos, they cannot actively change camera motion to improve future ob-servations. In UAV active tracking, occlusion has been ad-dressed through visibility-aware trajectory optimization and confidence-guided recovery planning [16, 20, 27]. These methods incorporate visibility into state estimation and tra-jectory planning to maintain or recover target observations. 
+
+2.3. World Models for Embodied Control 
+
+World models learn predictive representations of environ-ment dynamics to support planning and decision-making [8, 12]. Dreamer and its variants [9–11] learn policies through imagined trajectories in latent space, while Day-Dreamer [30] extends world model-based learning to phys-ical robots. In autonomous driving, MILE [14] and Think2Drive [18] leverage learned world models for policy learning and planning. For UAV tracking specifically, AaD-Worlds [15] employs altitude-aware dual world models to balance target visibility with flight safety. Despite these ad-vances, maintaining reliable tracking under intermittent ob-servations remains challenging due to the coupling between target-state uncertainty, UAV actions, and future visibility. 
+
+## 3. Method 
+
+3.1. Preliminaries 
+
+At each time step t, the UAV observes T egocentric RGB frames It ∈ RT ×3×H×W and Td depth maps Dt ∈
+
+RTd×1×Hd×Wd from its onboard camera, along with target segmentation masks Mt ∈ { 0, 1}T ×1×H×W . The visibil-ity estimator predicts a visibility score ˆρτ ∈ [0 , 1] for each frame τ ∈ { t − T + 1 , . . . , t } in the historical window. These scores form the sequence bρt = [ˆ ρt−T +1 , . . . , ˆρt]⊤ ∈
+
+[0 , 1] T , whose last element ˆρt is the latest visibility esti-mate. We denote the ground-truth visibility at frame τ by 
+
+ρGT  
+
+> τ
+
+. The UAV state suav  
+
+> t
+
+∈ R13 encodes position, velocity, orientation, and body dimensions, while the control context 
+
+ct includes previously issued commands and their schedul-ing information. Following common practice in egocentric navigation, all geometric quantities are expressed in a UAV-centric frame aligned with the observation-time heading and held fixed throughout the prediction horizon. The target state star = [ δ⊤, g⊤, b⊤, ψ ]⊤ ∈ R10 com-prises relative position δ, geometric features g containing distance, azimuth, and elevation, bounding box dimensions 
+
+b, and relative yaw ψ. This representation captures the tar-get’s geometry with respect to the UAV, serving as both the prediction target for the world stream and the ground-truth supervision signal during training. 
+
+Learning objective. We train a policy πθ on expert demon-strations to map observations and states to future target states and control commands: 
+
+πθ : ( It, Dt, Mt, bρt, suav  
+
+> t
+
+, ct) 7 →
+
+ˆStar  
+
+> t
+
+, ˆAt
+
+
+
+. (1) where ˆStar  
+
+> t
+
+∈ R10 ×ds denotes the predicted sequence of ten future target states, and ˆAt ∈ R10 ×4 is the ten-step control sequence. The training objective jointly optimizes target-state prediction, action imitation, and visibility estimation (Sec. 3.5). 
+
+3.2. Architecture Overview 
+
+Peekaboo comprises two specialized transformer streams operating in parallel (Fig. 2): a world stream W that mod-els target state from multi-modal observations (It, Dt, Mt),and an action stream A that generates control sequences from multi-modal context including visual features, UAV state suav  
+
+> t
+
+, and committed action history ct.
+
+World stream. A visibility-conditioned encoder processes RGB frames and target masks: mask features guide spatial pooling of RGB representations. The pooled visual features are concatenated with depth features from a single-channel ResNet–18, then linearly projected to world-stream dimen-sion dw [13]. Temporal self-attention layers aggregate mo-tion patterns across the T -frame history. A prediction head decodes world features into a sequence of ten future relative target states ˆStar  
+
+> t
+
+at a 1s horizon in the UAV heading frame. A lightweight mask-based estimator infers per-frame visi-bility scores bρt ∈ [0 , 1] T from the input history, providing the visibility signal for VMAC. 
+
+Action stream. Visual and UAV–action features are con-catenated and projected to action-stream dimension da. The committed-action context embedding is then added to each token. Temporal self-attention models action dependencies. A single-trajectory MLP head predicts a sequence of ten continuous 4D control commands ˆut:t+10 ∈ R10 ×4 in the observation-time heading frame. Each command specifies forward, right, and downward velocities together with a rel-ative yaw increment, covering approximately 1 second of future control conditioned on the current command prefix and handover timing. RGB history 𝐼 𝑡    
+
+> Target mask history M𝑡
+> Depth history D𝑡
+> UAV state
+> 𝐬 𝑡 uav
+> Previous action
+> 𝐚 𝑡−1
+> Control context
+> 𝐜 𝑡
+> Visibility score
+> Estimator
+> History Visibility
+> scores ෝ𝝆 𝒕
+> World
+> fusion
+> Action
+> fusion
+> Self-Attn
+> + FFN
+> Self-Attn
+> + FFN
+> Future Target States
+> ෠𝐒 𝑡 tar
+> UAV Commands
+> ෡𝐀 𝑡
+
+Inputs  Modality 
+
+encoders  Dual-stream Transformer stack ×12  Multi-task 
+
+outputs World stream 
+
+Action stream 
+
+> Depth encoder
+> RGB encoder
+> Command context encoder
+> Action encoder
+
+Visibility-Modulated Adaptive Coordination                 
+
+> t−3 t−2 t−1 t
+> World memory
+> t−3 t−2 t−1 t
+> Action latent
+> Action as Q
+> Add visibility bias favoring reliable features
+> World → Action
+> Visibility-biased cross-attention
+> t−3 t−2 t−1 t
+> Updated action
+> 𝐠 𝐴 ො𝜌 𝑡
+> Action →World
+> World as K / V
+> World as Q
+> 𝐠 Wො𝜌 𝑡
+> t−3 t−2 t−1 t
+> Updated World
+
+⊙
+
+⊙
+
+⊙ Visibility -conditione d output gat e
+
+> Updated action as K / V
+> Q–K Similarity
+> Attention Scores
+> Softmax
+> Cross-attention
+> Q–K Similarity
+> Attention Scores
+> Softmax
+
+Figure 2. Overview of the proposed Peekaboo architecture. The world stream predicts future target states, while the action stream generates multi-step control commands. VMAC coordinates bidirectional information exchange by biasing cross-attention toward historically visible temporal features as current observations degrade, enabling the action stream to focus on reliable predictive cues during occlusion. 
+
+Cross-stream coordination. Among the 12 transformer layers in each stream, we apply cross-attention at six layers 
+
+{1, 3, 5, 7, 9, 11 } via Visibility-Modulated Adaptive Co-ordination (VMAC) (§3.3). This allows world features— supervised by future target states—to inform action plan-ning, while action features ground world modeling with planned UAV motion. VMAC adaptively regulates the tem-poral attention distribution in world-to-action flow based on historical visibility, enabling the action planner to preferen-tially leverage reliable predictive cues under occlusion. 
+
+3.3. Visibility-Modulated Adaptive Coordination 
+
+We now detail VMAC, our mechanism for visibility-aware cross-stream attention. 
+
+Motivation. During occlusion, however, the action stream must draw on the world stream’s temporally aggregated fea-tures to plan through the blind gap. A key challenge is that not all historical world features are equally reliable: time steps with low visibility yield noisier representations. This motivates visibility-biased attention : dynamically favor-ing historically visible temporal cues as current observabil-ity degrades, enabling the action planner to focus on trust-worthy predictive features when reactive observations are unavailable. 
+
+Visibility-biased attention logits. Standard cross-attention from action queries to world keys computes attention logits 
+
+S(ℓ)
+
+h ∈ RTq ×Tk for each head h via query-key dot products. At interaction layers, we inject a per-head visibility bias into the world-to-action logits before the softmax: 
+
+eS(ℓ)
+
+h = S(ℓ)
+
+h + γ(ℓ)
+
+h log [ ϵ + (1 − ϵ)bρt] ,γ(ℓ)
+
+h = β(ℓ)0,h + β(ℓ)1,h (1 − ˆρt). (2) where ˆρt ∈ [0 , 1] denotes the latest visibility estimate, bρt ∈
+
+[0 , 1] Tk contains the historical visibility scores associated with the keys, and ϵ = 0 .05 ensures numerical stability of the logarithmic term. The bias is broadcast across query positions, and β(ℓ)0,h , β (ℓ)1,h > 0 are learnable parameters for each layer and attention head. The strength multiplier grows from β(ℓ)0,h under high vis-ibility to β(ℓ)0,h + β(ℓ)1,h under full occlusion, amplifying bias magnitude as current observability drops, while the tempo-ral confidence term log[ ϵ + (1 − ϵ)ˆ ρ] suppresses attention to low-visibility keys. Unlike uniform gating of fused fea-tures, this logit-level modulation differentially weights tem-poral positions based on their historical reliability: as cur-rent visibility decreases, VMAC strengthens the preference for historically visible temporal cues. 
+
+Asymmetric coordination with output gating. We apply visibility bias exclusively to the world-to-action pathway (W → A ). In addition to the logit-level bias, both path-ways use learnable output gates, conditioned on the current visibility and the query stream’s latest temporal feature, that scale cross-attention outputs channel-wise before residual updates. The two streams are updated sequentially at inter-action layers: A(ℓ) = LN 
+
+
+
+A(ℓ−1) + g(ℓ) 
+
+> A
+
+(ˆ ρt)⊙
+
+CA vis 
+
+ A(ℓ−1) , W(ℓ−1) 
+
+,
+
+(3) 
+
+W(ℓ) = LN 
+
+
+
+W(ℓ−1) + g(ℓ) 
+
+> W
+
+(ˆ ρt)⊙
+
+CA  W(ℓ−1) , A(ℓ)
+
+,
+
+(4) where CA vis denotes visibility-biased cross-attention (with logit-level modulation per Eq. (2)) and CA denotes standard cross-attention. Critically, the world stream update uses the refined action features A(ℓ) rather than A(ℓ−1) , establish-ing sequential bidirectional flow: world reasoning first in-forms action planning, then the refined action plan grounds world predictions. The asymmetry—logit-level bias only in 
+
+W → A —reflects their distinct roles: action planning crit-ically depends on reliable predictive cues under occlusion, while ego-motion grounding benefits from the full temporal context regardless of target observability. This asymmetric design preserves task-specific specialization while adapting information flow to changing observability. 
+
+3.4. PeekTrack: A Visibility-Stratified UAV Active Tracking Benchmark 
+
+Existing UAV tracking benchmarks predominantly focus on visual localization in prerecorded sequences or open-loop trajectory prediction [6, 24, 25, 32–34]. While recent simulation-based approaches have advanced occlusion-aware evaluation, assessing active recovery requires sys-tematically examining how target motion, viewpoint ob-struction, and executed UAV actions interact under chang-ing visibility. To this end, we introduce PeekTrack , a visibility-stratified benchmark designed to evaluate active tracking across diverse motion-occlusion conditions. 
+
+Systematic Motion–Occlusion Coverage. PeekTrack combines four target motion patterns—straight motion, speed variation with stop-and-go, turning, and combined turning with speed changes—with five visibility regimes. Predominantly Visible (PV) trajectories maintain ρGT ≥
+
+0.98 throughout. Partial Occlusion (PO) contains no full occlusion but at least one continuous partial occlusion lasting ≥ 0.5 s . Short, Medium, and Long Full Occlu-sion (SFO, MFO, LFO) correspond to maximum contin-uous full-occlusion durations of 0–1 s, 1–2 s, and 2–5 s, respectively. Each trajectory provides visibility scores ρt
+
+computed from target segmentation masks, enabling fine-grained evaluation and visibility-stratified curriculum train-ing. This systematic stratification distinguishes PeekTrack from prior benchmarks where occlusions arise incidentally without explicit regime categorization. 
+
+Recovery-Aware Expert Demonstrations. Beyond nomi-nal target-following trajectories, PeekTrack includes expert demonstrations of active tracking recovery. Starting from perturbed UAV states, the expert executes corrective control commands in the physics simulator to restore target obser-vation while accounting for flight dynamics and surround-ing obstacles. Unlike offline perturbations of reference tra-jectories, these demonstrations capture the closed-loop in-teraction between corrective actions, realized UAV motion, and subsequent visual observations under degraded visibil-ity. 
+
+Closed-Loop Evaluation Protocol. PeekTrack provides 248 held-out evaluation routes spanning seen environments and an unseen environment to assess both route-level and cross-environment generalization. All methods interact with the simulation through executed control commands and receive only egocentric observations, with no access to ground-truth target states. We distinguish occlusion, where obstacles reduce visibility while the target remains within the camera frustum, from out-of-frame events where the tar-get exits the field of view entirely. Evaluation metrics and detailed collection procedures are provided in §4. 
+
+3.5. Training Strategy 
+
+Two-stage visibility curriculum. Training directly on mixed-visibility data forces the model to simultaneously learn basic visuomotor coordination and occlusion reason-ing, leading to interference. We adopt a two-stage curricu-lum: 
+
+Stage 1 trains exclusively on predominantly-visible tra-jectories ( ρGT ≥ 0.98 ) for 80 epochs, allowing the model to acquire fundamental tracking skills and establish baseline cross-stream coordination. Since the visibility estimator is not yet trained in Stage 1, VMAC is conditioned on ground-truth historical visibility during this stage only. 
+
+Stage 2 fine-tunes on the full dataset mixing all visibility strata, teaching the model to adaptively modulate attention under occlusion and maintain prediction accuracy through blind gaps. Stage 2 first warms up the estimator for five epochs, then jointly fine-tunes all modules; at deployment, VMAC relies solely on the mask-based estimates. Stage 2 initializes from the Stage 1 checkpoint with reduced learn-ing rate to avoid catastrophic forgetting. 
+
+Training objectives. The model is trained with frozen VideoMAE visual encoder weights and joint optimization of all other trainable modules [28]. During joint training, the composite loss combines: 
+
+L = αwLworld + αaLaction + αv Lvis , (5) where Lworld combines SmoothL1 regression on relative position and bounding-box size with a cosine loss on rel-ative yaw, averaged over valid prediction steps. Lvis is a weighted MSE between estimated and ground-truth visi-bility over the T input frames, up-weighting low-visibility frames ( w=2 for ρ ≤ 0.95 , w=0 .2 otherwise) to compen-sate for their scarcity. Laction is the action imitation loss (a) Motion Patterns    
+
+> Straight Motion Stop-and-Go Single Turn Turning with speed variation
+
+(b) Occlusion Conditions     
+
+> PV: Predominantly Visible PO: Partial Occlusion SFO: Short Full Occlusion MFO: Medium Full Occlusion
+> target location
+> LFO: Long Full Occlusion
+> target location target location
+> target location
+> target location
+> Visibility score
+> 0% ( occluded )100% (visible)
+
+Figure 3. Overview of the PeekTrack benchmark. The benchmark covers five visibility regimes, and diverse target motion patterns. 
+
+computed over the ten-step control trajectory: 
+
+Laction =
+
+> 10
+
+X
+
+> k=1
+
+wk
+
+"
+
+SmoothL1 
+
+ ˆvk
+
+6 , vGT 
+
+> k
+
+6
+
+
+
++
+
+
+
+1 − cos( ˆψk − ψGT  
+
+> k
+
+)
+
+ #
+
+,
+
+(6) where wk = 0.9k−1/ P10  
+
+> j=1
+
+0.9j−1 exponentially down-weights distant steps, ˆvk and vGT  
+
+> k
+
+are predicted and ground-truth velocities (normalized by 6 m/s), and ˆψk and ψGT  
+
+> k
+
+are predicted and ground-truth heading angles. 
+
+## 4. Experiments 
+
+4.1. Datasets and Evaluation Metrics 
+
+Dataset. We train and evaluate all methods on Peek-Track §3.4. All learned models use the same expert-demonstration training split, and closed-loop evaluation is conducted on the fixed set of 248 held-out routes, includ-ing held-out routes in seen environments and routes in an unseen environment. Target masks are generated by ReferDINO [19] during training, while closed-loop evalu-ation uses simulator-provided ground-truth masks to isolate tracking performance from segmentation errors. 
+
+Evaluation Metrics. We evaluate closed-loop tracking in terms of task completion, visibility maintenance, and oc-clusion recovery. Tracking Success Rate (SR) is the frac-tion of collision-free routes with target visibility ≥ 0.25 
+
+for at least 80% of the prescribed duration and success-ful target tracking at route completion. We report SR R on held-out routes in seen environments and SR E on routes in unseen environments. Occlusion Success Rate (O-SR) uses the same route-level criterion on a predefined subset of occlusion-challenging routes. Visibility Rate (VR) is the time-weighted mean target visibility normalized by the pre-scribed route duration. Reacquisition Success Rate (RSR) is the fraction of target losses due to occlusion that result in sustained reacquisition, with unrecovered events counted as failures. Relative Distance Growth (RDG) measures the average increase in UAV–target distance normalized by the initial tracking distance. 
+
+4.2. Implementation Details 
+
+We train Peekaboo using the AdamW optimizer with a batch size of 32 and weight decay of 10 −5. The loss weights are set to αw = 1 .0, αa = 2 .0, and αv = 1 .0. Stage 1 is trained for 80 epochs with a 5-epoch warm-up and a peak learning rate of 5×10 −5. Stage 2 initializes from the epoch-80 checkpoint of Stage 1 and trains the visibility estimator alone for 5 epochs, followed by 30 epochs of joint training. The learning rates in Stage 2 are 10 −5 for the backbone, 
+
+3 × 10 −5 for the prediction heads, and 10 −4 for the visibil-ity estimator. We employ cosine learning rate decay to 10 −6
+
+and BF16 mixed precision. All experiments are conducted on four NVIDIA RTX PRO 6000 GPUs. Table 1. Closed-loop tracking comparison on PeekTrack. O-SR denotes the tracking success rate on occlusion-challenging scenarios, VR denotes average target visibility, RSR denotes the reacquisition success rate, and RDG denotes relative distance growth. ↑ / ↓ indicate higher / lower is better. Best and second-best results are highlighted in bold and underlined, respectively. Expert (Reference) provides VR and RDG measurements from the expert trajectories used for route collection and is not included in the method ranking. All values are reported in %.                                                                             
+
+> Route-Level Generalization Environment-Level Generalization Method Paradigm SR ↑O-SR ↑VR ↑RSR ↑RDG ↓SR ↑O-SR ↑VR ↑RSR ↑RDG ↓
+> Expert (Reference) –––91.98 –0.00 ––85.28 –5.15 Eva-Tracker [20] Trajectory Optimization 14.52 18.18 40.01 65.00 35.89 8.87 10.00 52.20 62.75 21.52
+> Elastic Tracker [16] Trajectory Optimization 52.42 45.45 71.56 81.25 71.04 27.42 31.00 60.75 72.00 44.20 YOPOv2-Tracker [21] Learning-based Planning 29.84 28.28 66.14 68.89 111.70 27.42 27.00 64.66 64.81 38.81 OA-VAT [27] Modular Tracking + Planning
+> 63.71 70.71 81.71 75.00 125.22 26.61 31.00 64.52 50.00 56.25
+> Peekaboo (Ours) World–Action Model 52.42 56.57 67.33 95.83 89.91 28.23 27.00 60.64 65.45 41.82
+
+4.3. Closed-Loop Tracking Performance 
+
+Table 1 compares Peekaboo with existing tracking methods under route-level and environment-level generalization set-tings. On held-out routes in seen environments, OA-VAT achieves the highest SR, O-SR, and VR, but at the cost of the largest RDG, reaching 125.22%. Qualitative results in Fig. 4 show that OA-VAT often maintains visibility through near-stationary rotations rather than sustained spatial fol-lowing, which partly accounts for its large distance growth. Peekaboo instead shows its clearest advantage in occlusion recovery. It matches Elastic Tracker in SR and improves O-SR by 11.12 percentage points, while attaining the high-est RSR of 95.83%, exceeding Elastic Tracker and OA-VAT by 14.58 and 20.83 percentage points, respectively. Fig-ure 4 further illustrates Peekaboo’s corrective maneuvers for restoring target visibility after occlusion. In the unseen Neighborhood environment, SR decreases for all methods. Peekaboo achieves the highest SR of 28.23%, although its lead over Elastic Tracker is only 0.81 percentage points, and maintains a lower RDG than Elas-tic Tracker and OA-VAT. Nevertheless, Elastic Tracker sur-passes Peekaboo on O-SR and RSR by 4.00 and 6.55 per-centage points, respectively. Peekaboo therefore provides competitive overall tracking and spatial following in unseen environments, while its occlusion-specific performance still trails Elastic Tracker. Overall, these results highlight the need to evaluate target observability, occlusion recovery, and spatial following jointly in closed-loop active tracking. 
+
+4.4. Ablation Study 
+
+Effect of VMAC Components. Table 2 examines the roles of visibility-conditioned attention modulation and channel-wise output gating. Using either mechanism alone does not consistently improve generalization to unseen routes and 
+
+Table 2. Ablation of VMAC components. We examine the in-dividual and combined effects of channel-wise output gating and visibility-conditioned attention modulation. All values are re-ported in %.                           
+
+> Attention Mechanism SR R↑SR E↑O-SR ↑VR ↑RSR ↑
+> Standard Cross-Attention 37.90 16.13 30.15 60.93 64.79 Gated Cross-Attention 26.61 22.58 25.63 59.18 65.98 Visibility-Modulated 37.90 16.13 25.63 60.74 63.12
+> Peekaboo (full VMAC) 52.42 28.23 41.71 64.60 79.61
+
+environments. In particular, gating alone substantially re-duces SR R, while attention modulation alone leaves both 
+
+SR R and SR E unchanged. Combining the two mecha-nisms yields the best overall generalization performance: compared with standard cross-attention, VMAC improves 
+
+SR R and SR E by 14.52 and 12.10 percentage points, re-spectively, with consistent gains in O-SR and VR. This complementarity is consistent with the distinct roles of the two mechanisms. Attention modulation selects rele-vant world features under changing visibility. Output gating regulates their injection into action planning. VMAC also achieves the highest RSR of 79.61%, indicating improved occlusion recovery alongside stronger generalization to un-seen routes and environments. These gains suggest that ef-fective recovery requires coordinating both stages of cross-stream interaction: attention modulation increases access to reliable historical world features, whereas output gating regulates their influence on action planning. Without this joint regulation, selectively retrieved information may be insufficiently integrated, or unfiltered cross-stream features may interfere with control. 
+
+Effect of Training Strategies. Table 3 shows that two-(a) Active Viewpoint Adjustment        
+
+> Peekaboo
+> t = 𝑡 0t = 𝑡 1t = 𝑡 2t = 𝑡 3
+> Elastic
+> Tracker
+
+(b) Spatial Following vs. Rotational Observation 
+
+> Peekaboo
+> OA-VAT
+
+(c) Tracking through a Turn and Occlusion 
+
+> Peekaboo
+> YOPOv2 Tracker
+
+(d) Local Recovery from Tree Occlusion                      
+
+> Peekaboo
+> YOPOv2
+> Tracker
+> t = 𝑡 0t = 𝑡 1t = 𝑡 2t = 𝑡 3
+> t = 𝑡 0t = 𝑡 1t = 𝑡 2t = 𝑡 3
+> t = 𝑡 0t = 𝑡 1t = 𝑡 2t = 𝑡 3
+
+Figure 4. Qualitative comparison of closed-loop tracking under occlusion. UAV observations and corresponding UAV–target trajectories highlight differences in active viewpoint adjustment, spatial following, and target reacquisition across methods. Table 3. Ablation of training strategies. We evaluate the ef-fects of the two-stage curriculum and visibility loss reweighting (VisRW) on closed-loop tracking. All values are reported in %. 
+
+Training Strategy SR R↑ SR E ↑ O-SR ↑ VR ↑ RSR ↑
+
+Single-stage Joint Training 34.68 23.39 28.64 60.30 62.63 Two-stage Training 50.00 29.84 41.21 64.26 72.82 
+
+Peekaboo (Two-stage VisRW) 52.42 28.23 41.71 64.60 79.61 
+
+stage training accounts for most of the improvement over single-stage training, increasing SR R from 34.68% to 50.00% and O-SR from 28.64% to 41.21%, while also improving SR E , VR, and RSR. These gains suggest that learning stable tracking and control behaviors under high visibility before adapting to mixed-visibility conditions pro-vides a more effective optimization path than jointly learn-ing all behaviors from the outset. Visibility reweighting provides targeted benefits, im-proving RSR from 72.82% to 79.61% and SR R from 50.00% to 52.42%, with marginal changes in O-SR and VR and a slight decrease in SR E . Visibility reweighting addresses the scarcity of occlusion windows in the train-ing data. Since most tracking windows contain little or no occlusion, the unweighted visibility-prediction loss is dominated by high-visibility cases and may not adequately capture visibility degradation. Increasing the contribution of low-visibility windows encourages the model to better learn these rare but critical changes. The resulting 6.79 percentage-point gain in RSR provides direct evidence of improved occlusion recovery. The slight decrease in SR E ,however, suggests a mild trade-off in cross-environment generalization. This may be because upweighting scarce occlusion windows amplifies environment-specific patterns in the training scenes. Overall, staged optimization deliv-ers the dominant gain, whereas visibility reweighting fur-ther improves recovery at a slight cost in SR E .5. Conclusion 
+
+We presented Peekaboo, a visibility-adaptive world–action framework for UAV active tracking under occlusion. By coordinating predictive world modeling with action genera-tion, VMAC enables the model to exploit reliable historical observations when current visual evidence degrades, while regulating cross-stream information exchange for control. We further introduced PeekTrack, a benchmark provid-ing visibility-stratified expert demonstrations and system-atic closed-loop evaluation across diverse motion–occlusion conditions and environments. Experiments demonstrate strong occlusion recovery, with Peekaboo achieving a95.83% reacquisition success rate on held-out routes, ex-ceeding the strongest baseline by 14.58 percentage points. Results demonstrate that visibility-adaptive coordination improves occlusion recovery in UAV active tracking, while PeekTrack provides a foundation for future research on ro-bust tracking and recovery under degraded observations. 
+
+## References 
+
+[1] Kenan Dai, Yunhua Zhang, Dong Wang, Jianhua Li, Huchuan Lu, and Xiaoyun Yang. High-performance long-term tracking with meta-updater. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2020. 3 [2] Patrick Dendorfer, Vladimir Yugay, Aljosa Osep, and Laura Leal-Taix´ e. Quo vadis: Is trajectory forecasting the key to-wards long-term multi-object tracking? In Advances in Neu-ral Information Processing Systems , pages 15657–15671, 2022. 3 [3] Alberto Dionigi, Simone Felicioni, Mirko Leomanni, and Gabriele Costante. D-vat: End-to-end visual active tracking for micro aerial vehicles. IEEE Robotics and Automation Letters , 9(6):5046–5053, 2024. 3 [4] Carl Doersch, Yi Yang, Mel Vecerik, Dilara Gokay, Ankush Gupta, Yusuf Aytar, Joao Carreira, and Andrew Zisserman. Tapir: Tracking any point with per-frame initialization and temporal refinement. In Proceedings of the IEEE/CVF In-ternational Conference on Computer Vision (ICCV) , pages 10061–10072, 2023. 3 [5] Dawei Du, Yuankai Qi, Hongyang Yu, Yifan Yang, Kaiwen Duan, Guorong Li, Weigang Zhang, Qingming Huang, and Qi Tian. The unmanned aerial vehicle benchmark: Object detection and tracking. In Proceedings of the European Con-ference on Computer Vision (ECCV) , 2018. 1 [6] Heng Fan, Liting Lin, Fan Yang, Peng Chu, Ge Deng, Sijia Yu, Hexin Bai, Yong Xu, Chunyuan Liao, and Haibin Ling. Lasot: A high-quality benchmark for large-scale single ob-ject tracking. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2019. 5[7] Ruopeng Gao and Limin Wang. Memotr: Long-term memory-augmented transformer for multi-object tracking. In 
+
+Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) , pages 9901–9910, 2023. 3 [8] Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Ville-gas, David Ha, Honglak Lee, and James Davidson. Learning latent dynamics for planning from pixels. In Proceedings of the 36th International Conference on Machine Learning ,pages 2555–2565, 2019. 3 [9] Danijar Hafner, Timothy Lillicrap, Mohammad Norouzi, and Jimmy Ba. Mastering atari with discrete world models. arXiv preprint arXiv:2010.02193 , 2020. 3 [10] Danijar Hafner, Timothy P. Lillicrap, Jimmy Ba, and Mo-hammad Norouzi. Dream to control: Learning behav-iors by latent imagination. In 8th International Confer-ence on Learning Representations, ICLR 2020, Addis Ababa, Ethiopia, April 26-30, 2020 , 2020. [11] Danijar Hafner, Jurgis Pasukonis, Jimmy Ba, and Timothy Lillicrap. Mastering diverse domains through world models. 
+
+arXiv preprint arXiv:2301.04104 , 2023. 3 [12] Nick Hansen, Hao Su, and Xiaolong Wang. Td-mpc2: Scal-able, robust world models for continuous control. In In-ternational Conference on Learning Representations , pages 47376–47405, 2024. 3 [13] Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Deep residual learning for image recognition. In Proceed-ings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR) , 2016. 3 [14] Anthony Hu, Gianluca Corrado, Nicolas Griffiths, Zachary Murez, Corina Gurau, Hudson Yeo, Alex Kendall, Roberto Cipolla, and Jamie Shotton. Model-based imitation learning for urban driving. In Advances in Neural Information Pro-cessing Systems , pages 20703–20716, 2022. 3 [15] Guyue Hu, Haoming Liu, Siyuan Song, Chenglong Li, Feng Chen, and Jin Tang. Detrack: A benchmark and altitude-aware dual world model for drone-embodied tracking, 2026. 1, 3 [16] Jialin Ji, Neng Pan, Chao Xu, and Fei Gao. Elastic tracker: A spatio-temporal trajectory planner for flexible aerial track-ing. In 2022 International Conference on Robotics and Au-tomation (ICRA) , pages 47–53. IEEE, 2022. 2, 3, 7 [17] Nikita Karaev, Yuri Makarov, Jianyuan Wang, Natalia Neverova, Andrea Vedaldi, and Christian Rupprecht. Co-tracker3: Simpler and better point tracking by pseudo-labelling real videos. In Proceedings of the IEEE/CVF In-ternational Conference on Computer Vision (ICCV) , pages 6013–6022, 2025. 3 [18] Qifeng Li, Xiaosong Jia, Shaobo Wang, and Junchi Yan. Think2drive: Efficient reinforcement learning by thinking with latent world model for autonomous driving (in carla-v2). In European conference on computer vision , pages 142– 158. Springer, 2024. 3 [19] Tianming Liang, Kun-Yu Lin, Chaolei Tan, Jianguo Zhang, Wei-Shi Zheng, and Jian-Fang Hu. Referdino: Referring video object segmentation with visual grounding founda-tions. In Proceedings of the IEEE/CVF International Confer-ence on Computer Vision (ICCV) , pages 20009–20019, 2025. 6[20] Yue Lin, Yang Liu, Dong Wang, and Huchuan Lu. Eva-tracker: Esdf-update-free, visibility-aware planning with tar-get reacquisition for robust aerial tracking. arXiv preprint arXiv:2602.12549 , 2026. 1, 2, 3, 7 [21] Junjie Lu, Yulin Hui, Xuewei Zhang, Wencan Feng, Hong-ming Shen, Zhiyu Li, and Bailing Tian. Yopov2-tracker: An end-to-end agile tracking and navigation framework. IEEE Transactions on Robotics , 42:3449–3468, 2026. 3, 7 [22] Wenhan Luo, Peng Sun, Fangwei Zhong, Wei Liu, Tong Zhang, and Yizhou Wang. End-to-end active object track-ing and its real-world deployment via reinforcement learn-ing. IEEE Transactions on Pattern Analysis and Machine Intelligence , 42(6):1317–1332, 2020. 3 [23] Alaa Maalouf, Ninad Jadhav, Krishna Murthy Jatavallab-hula, Makram Chahine, Daniel M. Vogt, Robert J. Wood, Antonio Torralba, and Daniela Rus. Follow anything: Open-set detection, tracking, and following in real-time. IEEE Robotics and Automation Letters , 9(4):3283–3290, 2024. 2 [24] Matthias Mueller, Neil Smith, and Bernard Ghanem. ABenchmark and Simulator for UAV Tracking. In European Conference on Computer Vision , pages 445–461, 2016. 5 [25] Matthias Muller, Adel Bibi, Silvio Giancola, Salman Al-subaihi, and Bernard Ghanem. Trackingnet: A large-scale dataset and benchmark for object tracking in the wild. In 
+
+Proceedings of the European Conference on Computer Vi-sion (ECCV) , 2018. 1, 5 [26] Haowei Sun, Jinwu Hu, Zhirui Zhang, Haoyuan Tian, Xinze Xie, Yufeng Wang, Xiaohua Xie, Yun Lin, Zhuliang Yu, and Mingkui Tan. Open-world drone active tracking with goal-centered rewards. Advances in Neural Information Process-ing Systems , 38:147712–147747, 2025. 1, 3 [27] Haowei Sun, Kai Zhou, Hao Gao, Shiteng Zhang, Jinwu Hu, Xutao Wen, Qixiang Ye, and Mingkui Tan. Instance-level vi-sual active tracking with occlusion-aware planning. In Pro-ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 42494–42504, 2026. 1, 2, 3, 7 [28] Zhan Tong, Yibing Song, Jue Wang, and Limin Wang. Videomae: Masked autoencoders are data-efficient learners for self-supervised video pre-training. In Advances in Neural Information Processing Systems , pages 10078–10093, 2022. 5[29] Shaoan Wang, Jiazhao Zhang, Minghan Li, Jiahang Liu, Anqi Li, Kui Wu, Fangwei Zhong, Junzhi Yu, Zhizheng Zhang, and He Wang. Trackvla: Embodied visual tracking in the wild. In Proceedings of The 9th Conference on Robot Learning , pages 4139–4164, 2025. 3 [30] Philipp Wu, Alejandro Escontrela, Danijar Hafner, Pieter Abbeel, and Ken Goldberg. Daydreamer: World models for physical robot learning. In Conference on robot learning ,pages 2226–2240. PMLR, 2023. 3 [31] You Wu, Xucheng Wang, Xiangyang Yang, Mengyuan Liu, Dan Zeng, Hengzhou Ye, and Shuiwang Li. Learning occlusion-robust vision transformers for real-time uav track-ing. In Proceedings of the IEEE/CVF Conference on Com-puter Vision and Pattern Recognition (CVPR) , pages 17103– 17113, 2025. 3 [32] Jingtao Ye, Kexin Zhang, Xunchi Ma, Yuechan Li, Guang-ming Zhu, Peiyi Shen, Linhua Jiang, Xiangdong Zhang, and Liang Zhang. Breaking smooth-motion assumptions: A uav benchmark for multi-object tracking in complex and adverse conditions. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 13594–13603, 2026. 5 [33] Pengyu Zhang, Jie Zhao, Dong Wang, Huchuan Lu, and Xiang Ruan. Visible-thermal uav tracking: A large-scale benchmark and new baseline. In 2022 IEEE/CVF Confer-ence on Computer Vision and Pattern Recognition (CVPR) ,pages 8876–8885. IEEE, 2022. [34] Yang Zheng, Adam W. Harley, Bokui Shen, Gordon Wet-zstein, and Leonidas J. Guibas. Pointodyssey: A large-scale synthetic dataset for long-term point tracking. In Proceed-ings of the IEEE/CVF International Conference on Com-puter Vision (ICCV) , pages 19855–19865, 2023. 5 [35] Pengfei Zhu, Longyin Wen, Dawei Du, Xiao Bian, Heng Fan, Qinghua Hu, and Haibin Ling. Detection and tracking meet drones challenge. IEEE Transactions on Pattern Anal-ysis and Machine Intelligence , 44(11):7380–7399, 2022. 1 Appendix 
+
+## A. Implementation and Evaluation Details 
+
+A.1. Training and Inference Details 
+
+Architecture and Parameterization. Peekaboo takes T =10 RGB and target mask frames at 320 × 576 resolution to-gether with the Td = 3 latest depth frames at 160 ×288 . The world stream uses hidden dimension dw = 1152 with 12 at-tention heads, and the action stream uses da = 640 with 8 heads. The visibility estimator maps pooled target masks to per-frame scores via a lightweight MLP, while each output gate is produced by a compact MLP conditioned on the lat-est query feature and ˆρt. The attention bias parameters β(l)0,h 
+
+and β(l)1,h use Softplus parameterization to enforce positivity. To encode the control context ct, a 640-dimensional GRU processes up to 8 committed command segments along with the time offset until the predicted action sequence begins execution. The resulting embedding is added to all action tokens. 
+
+Closed-Loop Evaluation Protocol. During closed-loop evaluation, all methods start from the same saved initial UAV and camera state under identical scene conditions and control subsequent UAV motion autonomously. Each roll-out runs until the prescribed duration Dr and terminates early with executed duration τr < D r only if a collision occurs or the UAV exceeds the 80 m altitude limit. Tempo-rary occlusion or out-of-frame events do not end the rollout, allowing policies to attempt target recovery. 
+
+Shared Target Observations. To ensure a fair comparison during closed-loop evaluation, all methods receive target observations derived from a shared visible-target ground-truth mask. At each step, the simulator provides a binary mask containing only the target’s visible pixels, synchro-nized with the egocentric RGB and depth frames. Each method maps this mask to its native input interface. Peek-aboo and its variants directly process the binary mask, whereas OA-VAT takes the tight 2D bounding box enclos-ing the visible region. Elastic Tracker, Eva-Tracker, and YOPOv2-Tracker obtain target position measurements by back-projecting valid depth samples within the mask using the camera calibration and UAV pose. Under partial oc-clusion, observations for all methods are therefore derived solely from the visible target region. During full occlusion or out-of-frame events, the mask becomes empty, requir-ing each policy to rely on its own prediction and recovery mechanism. 
+
+Inference Efficiency. We benchmark model forward la-tency with batch size 1 under BF16 mixed precision on a single NVIDIA RTX PRO 6000 GPU, covering the full vi-sual encoders and dual-stream network. A single forward pass outputting all 10 future actions takes 28.34 ms on av-erage, corresponding to 35.28 forward passes per second. 
+
+Code and Benchmark Availability. We will publicly release the PeekTrack benchmark, along with the com-plete training, inference, and evaluation code, model check-points, and configurations. 
+
+A.2. Evaluation Metrics 
+
+Let R denote a set of evaluation routes, corresponding to either an individual split or the combined 248 evalua-tion routes. For each route r, Dr and τr denote the pre-scribed and executed durations, respectively, and ρr (t) de-notes ground-truth target visibility. We set ρr (t) = 0 for 
+
+t > τ r . Let cr indicate collision-free route completion, and define Vr = R Dr 
+
+> 0
+
+I[ρr (t) ≥ 0.25] dt . The route success indicator is 
+
+sr = cr I[Vr ≥ 0.8Dr ]
+
+· I
+
+
+
+min    
+
+> t∈[Dr−0.3,D r]
+
+ρr (t) ≥ 0.80 
+
+
+
+. (7) Tracking Success Rate (SR) is the mean of sr over R, while Occlusion Success Rate (O-SR) applies the same criterion to the fixed occlusion-challenging subset Rocc , containing 99 seen and 100 unseen routes. Visibility Rate (VR) aggregates target visibility over the prescribed route durations: 
+
+VR( R) = 
+
+P
+
+> r∈R
+
+R τr 
+
+> 0
+
+ρr (t) dt 
+
+P 
+
+> r∈R
+
+Dr
+
+. (8) For Reacquisition Success Rate (RSR), we consider occlusion-induced loss events with visibility ρ ≤ 0.05 sus-tained for at least 0.2 s, where the cause is determined at loss onset. Successful reacquisition requires visibility ρ ≥ 0.25 
+
+and a visible-area ratio of at least 10 −4, both sustained for 
+
+0.5 s. Let E(R) denote the resulting event set. Then 
+
+RSR( R) = 
+
+P 
+
+> e∈E (R)
+
+I[e is recovered ]
+
+|E (R)| . (9) Events remain active until sustained recovery or termina-tion, including when occlusion is followed by an out-of-frame interval. Initially unacquired targets are excluded, and RSR is undefined when no qualifying event occurs. Finally, Relative Distance Growth (RDG) measures pos-itive changes in horizontal UAV–target distance: 
+
+RDG( R) = 1
+
+|R| 
+
+X
+
+> r∈R
+
+1
+
+NrNrX
+
+> k=1
+
+(dr,k − dr, 0)+
+
+dr, 0
+
+, (10) where (x)+ = max(0 , x ), dr, 0 is the initial distance, and 
+
+Nr is the number of executed samples at 10 Hz. Route-level values are averaged equally without extrapolating beyond termination. Table 4. Training window distribution across trajectory-level visibility regimes. Regimes reflect the visibility category of each source trajectory rather than the instantaneous visibility of individual windows.                                                                                                              
+
+> Metric PV PO SFO MFO LFO Total
+> Windows 88,935 70,960 12,495 9,080 13,030 194,500
+> Share (%) 45.72 36.48 6.42 4.67 6.70 100.00
+> Table 5. Motion–occlusion distribution of the PeekTrack evaluation splits. Core routes in both splits form a balanced 4×5grid with 6 routes per cell, supplemented by 4 Corner Challenge routes.
+> Route-Level Generalization Environment-Level Generalization Motion Pattern PV PO SFO MFO LFO Total PV PO SFO MFO LFO Total Straight / Lane Change 6666630 6666630 Stop-and-Go 6666630 6666630 Turning 6666630 6666630 Turn + Speed 6666630 6666630 Corner Challenge 100034010034
+> Total 25 24 24 24 27 124 24 25 24 24 27 124
+
+## B. PeekTrack Benchmark Details 
+
+B.1. Dataset Construction and Splits 
+
+We build PeekTrack in ProjectAirSim using Unreal Engine 5.2. For each annotated frame, ground-truth visibility ρGT 
+
+> t
+
+is computed as the ratio of the target’s visible segmenta-tion pixels in the rendered scene to its full unoccluded pixel area rendered at the same camera and target poses. Peek-Track includes 1,375 distinct training routes collected in the seen environment. Along the same road segments, we col-lect multiple target motion patterns and occlusion regimes to prevent models from associating specific scenes with par-ticular motion or occlusion conditions. Held-out evaluation routes in the seen environment are placed on road segments excluded from training. To construct each evaluation route, we first specify the target vehicle’s road path, speed profile, and occluder layout. Based on trial-collected frames and ground-truth visibility, we iteratively refine the UAV’s ref-erence following viewpoint. Once the route is verified, we fix its expert reference trajectory and assign the visibility regime according to the occlusion durations observed along that trajectory. Each route is then saved with its fixed scene setup, target trajectory, initial UAV and camera state, and prescribed duration Dr .
+
+B.2. Training and Evaluation Distributions 
+
+Table 4 reports the distribution of the 194,500 training win-dows generated from the 1,375 training routes across the five trajectory-level visibility regimes. Predominantly vis-ible and partially occluded trajectories account for the ma-jority of windows, whereas full-occlusion regimes represent a smaller share, motivating the two-stage visibility curricu-lum and visibility loss reweighting in the main paper. Table 5 summarizes the motion–occlusion breakdown of the seen and unseen evaluation splits. As defined in the main paper, the core routes in both splits form a balanced 
+
+4 × 5 grid with 6 routes per cell, enabling joint evaluation across unoccluded and occluded conditions under diverse motion patterns. In addition, each split includes 4 Corner Challenge routes dominated by prolonged full occlusion to further evaluate tracking robustness in complex scenarios. 
+
+B.3. Expert Demonstration Collection 
+
+Nominal Tracking and Active Recovery. All expert demonstrations are generated automatically by a privileged tracking controller with access to simulator states, followed by manual verification to ensure collision-free and natu-ral tracking behavior. Specifically, the controller uses the target’s velocity, image position, and distance to output smooth 3D velocity and yaw commands, keeping the tar-get near the image center at a desired following distance and flight height. When target visibility stays low over con-secutive frames, including under partial occlusion, the ex-pert checks whether small lateral or vertical shifts provide a clearer view than continued normal tracking. It moves to a new viewpoint only if the shift improves visibility while keeping safe obstacle clearance and a suitable tracking dis-tance. Once visibility stabilizes, the UAV resumes normal tracking. 
+
+Corrective Perturbations. To collect corrective actions from off-nominal states, we inject brief random offsets into the executed forward speed, lateral speed, or yaw during selected rollouts, either at random times or near turns. The offset magnitude and duration are uniformly sampled within fixed ranges. After the simulator updates the UAV to the perturbed state, the expert recomputes a corrective com-Table 6. Tracking success rate (SR ↑) across target motion patterns. Each split includes 30 routes for Straight, Stop-and-Go (Stop-Go), Turning, and Turn + Speed (Turn+Spd), and 4 routes for Corner Challenge (Corner). ↑ indicates higher is better. Best and second-best results are highlighted in bold and underlined, respectively. All values are reported in %.                                                              
+
+> Route-Level Generalization Environment-Level Generalization Method Straight Stop-Go Turning Turn+Spd Corner Straight Stop-Go Turning Turn+Spd Corner Eva-Tracker 23.33 26.67 3.33 6.67 0.00 13.33 16.67 3.33 3.33 0.00 Elastic Tracker 66.67 90.00 26.67 33.33 0.00 33.33 26.67 33.33 20.00 0.00 YOPOv2-Tracker 46.67 20.00 30.00 23.33 25.00 26.67 33.33 16.67 33.33 25.00
+> OA-VAT 50.00 73.33 70.00 63.33 50.00 43.33 53.33 6.67 6.67 0.00
+> Peekaboo (Ours) 63.33 70.00 43.33 33.33 50.00 46.67 43.33 6.67 20.00 0.00
+
+Table 7. Tracking success rate (SR ↑) across occlusion regimes. Route counts per regime follow Table 5. ↑ indicates higher is better. Best and second-best results are highlighted in bold and underlined, respectively. All values are reported in %.                                                              
+
+> Route-Level Generalization Environment-Level Generalization Method PV PO SFO MFO LFO PV PO SFO MFO LFO Eva-Tracker 0.00 29.17 25.00 20.83 0.00 4.17 12.00 12.50 12.50 3.70 Elastic Tracker 80.00 62.50 50.00 41.67 29.63 12.50 36.00 33.33 41.67 14.81 YOPOv2-Tracker 36.00 29.17 29.17 29.17 25.93 29.17 36.00 16.67 29.17 25.93
+> OA-VAT 36.00 58.33 87.50 91.67 48.15 8.33 52.00 33.33 33.33 7.41
+> Peekaboo (Ours) 36.00 58.33 62.50 62.50 44.44 33.33 40.00 33.33 33.33 3.70
+
+mand. We record the expert command before the offset as the action label and align it with the observations and target states to form training windows. 
+
+## C. Performance across Motion–Occlusion Conditions 
+
+C.1. Route-Level Generalization 
+
+Performance across Motion Patterns. Table 6 shows that Peekaboo maintains balanced tracking performance across both linear and turning maneuvers in the seen environment, reaching 63.33% on Straight and 43.33% on Turning while tying for first on Corner Challenge at 50.00%. Although Elastic Tracker excels on linear motions, its success drops to 26.67% on Turning and 0.00% on Corner Challenge, which may reflect the fragility of reactive trajectory optimization when rapid heading changes coincide with occlusions. OA-VAT achieves higher success on turning routes, though as noted in the main paper, this may largely stem from near-stationary yaw observation rather than active spatial fol-lowing. By coupling target-state prediction with multi-step control, Peekaboo handles complex turns and corner occlu-sions more reliably without resorting to passive hovering. 
+
+Performance across Occlusion Regimes. Table 7 high-lights that Peekaboo’s advantage becomes increasingly evi-dent as occlusion severity grows. On PV and PO routes, re-active optimization in Elastic Tracker is sufficient to main-tain high tracking success. Once full occlusion occurs, however, Elastic Tracker degrades steadily from 50.00% on SFO to 29.63% on LFO, whereas Peekaboo consis-tently surpasses it across all full-occlusion regimes, achiev-ing 62.50% on both SFO and MFO and 44.44% on LFO, closely approaching OA-VAT’s 48.15%. This contrast sug-gests that visibility-adaptive coordination is most valuable when current observations fail and control must rely on his-torical temporal evidence. 
+
+Occlusion Reacquisition. Table 8 further confirms Peeka-boo’s strength in target recovery, where it achieves the high-est RSR across every occlusion regime, reaching 83.33% on PO, 92.86% on MFO, and 100.00% on both SFO and LFO. Notably, while OA-VAT recovers well from brief oc-clusions, its reacquisition rate drops to 50.00% under LFO. This might be because passive rotational tracking can wait for a target to re-emerge after short gaps, but struggles when extended occlusions require active viewpoint shifts. Peekaboo instead leverages reliable historical cues through VMAC to infer target motion and execute corrective ma-neuvers across long observation gaps. 
+
+Spatial Following. Table 9 evaluates spatial following via RDG over actual executed durations. Peekaboo main-tains tight following on linear motions, achieving the low-est RDG on Stop-and-Go at 20.90% and ranking second on Straight at 33.51%, while consistently outperforming OA-VAT and YOPOv2-Tracker across all four core motion pat-terns. Although Eva-Tracker reports the lowest RDG over-all, this might be largely a byproduct of frequent early ter-Table 8. Reacquisition success rate (RSR ↑) across occlusion regimes in the seen environment. Recovered over total occlusion-induced loss events are shown in parentheses alongside each percentage. ↑ indicates higher is better. Best and second-best results are highlighted in bold and underlined, respectively. All values are reported in %.                                   
+
+> Method PO ( n= 24 )SFO ( n= 24 )MFO ( n= 24 )LFO ( n= 27 )
+> Eva-Tracker 25.00 (1/4) 100.00 (13/13) 58.33 (7/12) 45.45 (5/11) Elastic Tracker 75.00 (3/4) 85.71 (12/14) 62.50 (5/8) 100.00 (6/6) YOPOv2-Tracker 20.00 (1/5) 81.25 (13/16) 61.54 (8/13) 81.82 (9/11) OA-VAT 0.00 (0/1) 93.75 (15/16) 88.24 (15/17) 50.00 (9/18)
+> Peekaboo (Ours) 83.33 (5/6) 100.00 (16/16) 92.86 (13/14) 100.00 (12/12)
+
+Table 9. Relative distance growth (RDG ↓) across target motion patterns in the seen environment. Values are measured over executed durations, including unsuccessful and early-terminated routes. ↓ indicates lower is better. Best and second-best results are highlighted in bold and underlined, respectively. All values are reported in %.                                    
+
+> Method Straight ( n= 30 )Stop-and-Go ( n= 30 )Turning ( n= 30 )Turn + Speed ( n= 30 )Corner Challenge ( n= 4 )
+> Eva-Tracker 23.01 23.61 29.00 46.36 197.54
+> Elastic Tracker 38.20 26.04 116.78 84.12 213.69 YOPOv2-Tracker 63.65 37.16 185.10 142.28 251.16 OA-VAT 66.59 64.48 187.82 165.74 247.18
+> Peekaboo (Ours) 33.51 20.90 139.84 138.28 293.19
+
+minations that truncate trajectories before substantial dis-tance growth accumulates. On Corner Challenge, Peeka-boo’s higher RDG might be because it sustains active re-covery maneuvers over longer rollouts rather than losing the target early. 
+
+C.2. Environment-Level Generalization 
+
+Performance across Motion Patterns. Table 6 shows that environment shift degrades all methods, with distinct fail-ure modes across motion patterns. Peekaboo transfers best on linear trajectories, leading on Straight at 46.67% and re-maining strong on Stop-and-Go at 43.33%, which suggests that longitudinal following generalizes well to novel appear-ances. However, its success drops to 6.67% on Turning and 0.00% on Corner Challenge. This degradation might be be-cause coupled lateral and yaw maneuvers are more sensitive to unfamiliar road layouts and obstacle placements without prior scene exposure. 
+
+Performance across Occlusion Regimes. Table 7 re-veals that Peekaboo generalizes effectively from unoc-cluded scenes through medium occlusions, leading on PV and SFO at 33.33% while ranking second on PO at 40.00% and MFO at 33.33%. This indicates that short- to medium-horizon visibility adaptation transfers across environments. Its primary bottleneck emerges under prolonged full occlu-sion, where success drops to 3.70% on LFO, trailing Elastic Tracker and YOPOv2-Tracker. This might be because ex-tended blind gaps in an unseen environment allow predic-tion drift to compound with unfamiliar obstacle geometry, which likely contributes to the unseen-environment O-SR gap observed in the main paper. 
+
+## D. Analysis of Visibility-Adaptive Coordina-tion 
+
+D.1. Visibility-Guided Attention Redistribution 
+
+To examine how the visibility bias operates inside VMAC without confounding effects from separate model weights, we keep the queries, keys, and attention masks fixed within the same forward pass of the full model and measure the change in W → A attention probabilities before and after applying the bias. Figure 5 visualizes these head-averaged probability shifts at layer 11 across three representative stages of a full-occlusion recovery rollout, alongside the corresponding historical ground-truth and predicted visibil-ity. The bias redistributes attention consistently in the in-tended direction across occlusion transitions. Before oc-clusion, when recent frames remain clearly visible, the attention redistribution is minimal. During full occlu-sion, the bias suppresses recently occluded keys and shifts weight toward earlier visible frames, increasing the atten-tion mass placed by the latest query on high-visibility his-torical frames by 0.327 percentage points. After target reac-quisition, the redistribution shifts back toward newly visi-ble recent observations, raising the attention mass on high-visibility frames by 0.423 percentage points. Although the per-layer shift is modest rather than a drastic reallocation, it consistently guides cross-stream aggregation toward reli-able temporal evidence across all six interaction layers and 02468Historical query index 
+
+Pre-occlusion 
+
+> 02468
+
+Full occlusion 
+
+> 02468
+
+Recovered             
+
+> 02468Historical key index GT Predicted
+> 02468Historical key index GT Predicted
+> 02468Historical key index GT Predicted
+> −0.20
+> −0.15
+> −0.10
+> −0.05 0.00 0.05 0.10 0.15 0.20 Attention di ff erence, pp
+> 0.0 0.5 1.0 Visibility
+
+Figure 5. Head-averaged W → A attention probability shifts at layer 11 induced by the visibility bias before occlusion, during full occlusion, and after reacquisition, together with historical ground-truth and predicted visibility. 0.0 0.5 1.0 Gate activation 
+
+Pre-occlusion GT 1.00, Pred 0.91 
+
+Full occlusion GT 0.00, Pred 0.16 
+
+Recovered GT 1.00, Pred 0.90                   
+
+> 1357911 Interaction layer 012Update ratio
+> 1357911 Interaction layer
+> 1357911 Interaction layer
+> W→A (gated) A→W (gated) W→A (ungated) A→W (ungated)
+
+Figure 6. Layer-wise gate activations and cross-stream feature update ratios for W → A and A → W before occlusion, during full occlusion, and after reacquisition. Shaded bands denote mean ± SD across channels; solid and dashed curves denote gated and ungated cross-attention updates, respectively. 
+
+acts in concert with dynamic output gating, aligning with the complementary gains observed in the main-paper abla-tion. 
+
+D.2. Asymmetric and Dynamic Output Gating 
+
+We further analyze the bidirectional output gates across all six interaction layers along the same recovery rollout. Figure 6 reports the channel-averaged gate activations and cross-stream feature update ratios, defined as the norm ra-tio between the gated cross-attention update and the exist-ing stream representation. Two structural properties stand out. First, both gates actively regulate cross-stream feature injection, keeping update ratios around 0.39 to 0.42 across stages. Second, the two directions exhibit clear asymmetry: 
+
+W → A maintains a higher average gate activation around 0.40 compared with roughly 0.23 for A → W , matching the asymmetric coordination design where world features pro-vide stronger guidance to action planning while action cues update the world stream more conservatively. Because channel-averaged gate magnitudes vary little across stages, we test whether the gates perform context-dependent dynamic modulation or merely act as static chan-nel scalers. On 32 fixed inputs sampled from 8 evaluation routes, we replace the dynamic output gates with static per-Table 10. Prediction deviations under static output gating. De-viations are measured relative to the full model when replacing dy-namic output gates with static per-channel reference values across 32 fixed inputs from 8 routes.             
+
+> Prediction Deviation Mean P90
+> Forward velocity MAE (m/s) 0.134 0.312 Lateral velocity MAE (m/s) 0.186 0.483 Vertical velocity MAE (m/s) 0.016 0.073 Yaw MAE (deg) 0.472 1.203 Future target position shift (m) 0.927 2.234
+
+layer, per-channel reference values computed from 32 in-puts on 8 disjoint routes and measure the resulting devia-tion from the full model. Replacing dynamic gating with fixed channel weights causes substantial representation and output shifts: the post-residual LayerNorm feature repre-sentations change by an average relative L2 difference of 12.26% for W → A and 12.50% for A → W . Table 10 sum-marizes the resulting action and target-position deviations, with mean shifts of 0.134 m/s in forward velocity, 0.186 m/s in lateral velocity, 0.472 ◦ in yaw, and 0.927 m in pre-dicted future target position. These results confirm that the output gates perform meaningful input-dependent modula-tion conditioned on the evolving stream context rather than static scaling.
